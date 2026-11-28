@@ -27,6 +27,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 ARG BASE_IMAGE
 RUN apt-get update && apt-get install --no-install-recommends -y \
             build-essential \
+            nasm \
             make \
             cmake \
             automake \
@@ -185,7 +186,7 @@ ARG SDL_OPS="-Wl,-z,relro,-z,now,-z,noexecstack -fPIE -pie -fstack-protector-str
 RUN --mount=type=secret,id=gitconfig,target=/root/.gitconfig,required=false if [ "$ov_use_binary" == "0" ] ; then true ; else exit 0 ; fi ; git clone https://github.com/$ov_repo.git /openvino && cd /openvino && git checkout $ov_branch && git submodule update --init --recursive
 WORKDIR /openvino/build
 RUN if [ "$ov_use_binary" == "0" ]; then \
-    cmake -DCMAKE_BUILD_TYPE=$CMAKE_BUILD_TYPE -DENABLE_PYTHON=ON -DENABLE_SAMPLES=0 -DCMAKE_CXX_FLAGS=" ${SDL_OPS} -Wno-error=parentheses " -DENABLE_CPPLINT=OFF -DENABLE_INTEL_NPU_PROTOPIPE=OFF -DENABLE_SYSTEM_LEVEL_ZERO=OFF .. && \
+    cmake -DCMAKE_BUILD_TYPE=$CMAKE_BUILD_TYPE -DENABLE_PYTHON=ON -DENABLE_SAMPLES=0 -DCMAKE_CXX_FLAGS=" ${SDL_OPS} -Wno-error=parentheses " -DENABLE_CPPLINT=OFF -DENABLE_INTEL_NPU_PROTOPIPE=OFF -DGPU_RT_TYPE=COMBINED -DBUILD_SHARED_LIBS=ON .. && \
     make --jobs=$JOBS && \
     make install ; \
     fi
@@ -238,7 +239,7 @@ RUN mkdir -p /opt/intel/openvino/python/openvino_tokenizers/lib ; \
     ln -s /ovms/lib/libopenvino_tokenizers.so /opt/intel/openvino/python/openvino_tokenizers/lib/libopenvino_tokenizers.so
 # hadolint ignore=DL3003
 RUN if [ "$ov_use_binary" == "0" ]; then true ; else exit 0 ; fi ; \
-    cd /openvino_tokenizers && cmake -DCMAKE_BUILD_TYPE=$CMAKE_BUILD_TYPE -DCMAKE_CXX_FLAGS=" ${SDL_OPS} " -S ./ -B ./build/ && cmake --build ./build/ --parallel $JOBS && cp /openvino_tokenizers/build/src/lib*.so /opt/intel/openvino/runtime/lib/intel64/ && \
+    cd /openvino_tokenizers && cmake -DCMAKE_BUILD_TYPE=$CMAKE_BUILD_TYPE -DCMAKE_CXX_FLAGS=" ${SDL_OPS} " -DCMAKE_INSTALL_BINDIR=bin -DCMAKE_INSTALL_INCLUDEDIR=include -S ./ -B ./build/ && cmake --build ./build/ --parallel $JOBS && cp /openvino_tokenizers/build/src/lib*.so /opt/intel/openvino/runtime/lib/intel64/ && \
     cp build/python/* /opt/intel/openvino/python/openvino_tokenizers/
 ARG ov_genai_branch=master
 ARG ov_genai_repo=openvinotoolkit/openvino.genai
@@ -262,8 +263,12 @@ RUN apt-get update ; \
 WORKDIR /ovms
 # GPU testing in build img
 COPY ./install_ubuntu_gpu_drivers.sh /tmp/install_gpu_drivers.sh
-ARG INSTALL_DRIVER_VERSION="26.31.39395"
+COPY ./install_ubuntu_level_zero_loader.sh /usr/local/bin/install_level_zero_loader.sh
+COPY versions.mk /usr/local/share/ovms-versions.mk
+ARG INSTALL_DRIVER_VERSION
 RUN /tmp/install_gpu_drivers.sh && \
+    bash /usr/local/bin/install_level_zero_loader.sh && \
+    rm -f /usr/local/bin/install_level_zero_loader.sh /usr/local/share/ovms-versions.mk && \
     groupadd --gid 5000 ovms && \
     useradd --home-dir /home/ovms --create-home --uid 5000 --gid 5000 --groups 39,44 --shell /bin/bash --skel /dev/null ovms
 # GPU testing in build img
@@ -273,6 +278,7 @@ COPY .bazelrc .user.bazelr[c] .bazelversion WORKSPACE /ovms/
 COPY external /ovms/external/
 # This path is required for namespace to setup Python dependencies for testing the binding
 COPY src/BUILD /ovms/src/BUILD
+COPY src/mediapipe_internal/BUILD src/mediapipe_internal/runtime_plugin.bzl /ovms/src/mediapipe_internal/
 COPY src/python/binding/BUILD /ovms/src/python/binding/BUILD
 COPY src/python/binding/tests/requirements.txt /ovms/src/python/binding/tests/requirements.txt
 
@@ -371,10 +377,10 @@ ARG CAPI_FLAGS="--strip=always --config mp_off --//:distro=ubuntu"
 ARG JOBS=40
 ARG FUZZER_BUILD=0
 WORKDIR /ovms
-RUN --mount=type=secret,id=gitconfig,target=/root/.gitconfig,required=false bazel build --jobs=$JOBS ${CAPI_FLAGS} //src:ovms_shared
+RUN --mount=type=secret,id=gitconfig,target=/root/.gitconfig,required=false bazel build --jobs=$JOBS ${CAPI_FLAGS} //src:ovms_shared //src:ovms_optional_plugins
 
 # C-API benchmark app
-RUN --mount=type=secret,id=gitconfig,target=/root/.gitconfig,required=false if [ "$FUZZER_BUILD" == "0" ]; then bazel build --jobs=$JOBS ${CAPI_FLAGS} //src:capi_benchmark && ./bazel-bin/src/capi_benchmark --niter 2 --nstreams 1 --servable_name "dummy"; fi;
+RUN --mount=type=secret,id=gitconfig,target=/root/.gitconfig,required=false if [ "$FUZZER_BUILD" == "0" ]; then bazel build --jobs=$JOBS ${CAPI_FLAGS} //src:capi_benchmark && ./bazel-bin/src/capi_benchmark --config_path /ovms/src/test/configs/config_cpu_dummy.json --niter 2 --nstreams 1 --servable_name "dummy"; fi;
 
 ARG FUZZER_BUILD=0
 # C api app with bazel
@@ -414,7 +420,6 @@ RUN if [ -f /ovms_release/lib/libovms_shared.so ] ; then mv /ovms_release/lib/li
 
 FROM $BASE_IMAGE as release
 ARG INSTALL_RPMS_FROM_URL=
-ARG INSTALL_DRIVER_VERSION="26.31.39395"
 ARG GPU=0
 ARG NPU=0
 ENV DEBIAN_FRONTEND=noninteractive
@@ -431,9 +436,10 @@ WORKDIR /
 
 COPY release_files/drivers /drivers
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-ARG INSTALL_DRIVER_VERSION="26.31.39395"
+ARG INSTALL_DRIVER_VERSION
 COPY ./install_ubuntu_gpu_drivers.sh /tmp/install_gpu_drivers.sh
-# hadolint ignore=DL3003,SC2164
+COPY ./install_ubuntu_level_zero_loader.sh /usr/local/bin/install_level_zero_loader.sh
+COPY versions.mk /usr/local/share/ovms-versions.mk
 RUN apt-get update ; \
     if [ "$BASE_OS" == "ubuntu26" ]; then apt-get install -y --no-install-recommends curl ca-certificates libxml2-16; else apt-get install -y --no-install-recommends curl ca-certificates libxml2; fi || exit 1; \
     # espeak-ng shared library + data are shipped inside /ovms by the Bazel
@@ -442,32 +448,11 @@ RUN apt-get update ; \
     if [ "$GPU" == "1" ] ; then \
     /tmp/install_gpu_drivers.sh || exit 1; \
     fi ; \
-    if [ "$NPU" == "1" ] ; then \
-        mkdir /tmp/npu_deps && cd /tmp/npu_deps ; \
-        apt-get update && apt-get install -y --no-install-recommends libtbb12 && \
-        if [[ "$BASE_IMAGE" == *"22.04"* ]] ; then \
-            curl -fL -O https://github.com/intel/linux-npu-driver/releases/download/v1.26.0/linux-npu-driver-v1.26.0.20251125-19665715237-ubuntu2204.tar.gz && \
-            echo "cfdbcc9adc1ea20d498ebd9cbdb5c212f6fc940e1034ef7a72e239a8636f653a  linux-npu-driver-v1.26.0.20251125-19665715237-ubuntu2204.tar.gz" | sha256sum -c - && \
-            tar -xf linux-npu-driver-v1.26.0.20251125-19665715237-ubuntu2204.tar.gz && \
-            curl -fL -O https://github.com/oneapi-src/level-zero/releases/download/v1.24.2/level-zero_1.24.2+u22.04_amd64.deb && \
-            echo "7c304e93835d96025c90f6a3d8f2ce5edf142c24da9f4871113a4f0225fef22e  level-zero_1.24.2+u22.04_amd64.deb" | sha256sum -c - || exit 1 ; \
-        elif [[ "$BASE_IMAGE" == *"26.04"* ]] ; then \
-            curl -fL -O https://github.com/intel/linux-npu-driver/releases/download/v1.38.0/linux-npu-driver-v1.38.0.20260910-34487311128-ubuntu2604.tar.gz && \
-            echo "83685e6d92f4db1ca65e442846d487c7feb1335634b33994292ceb38f933bcc7  linux-npu-driver-v1.38.0.20260910-34487311128-ubuntu2604.tar.gz" | sha256sum -c - && \
-            tar -xf linux-npu-driver-v1.38.0.20260910-34487311128-ubuntu2604.tar.gz && \
-            curl --retry 5 --retry-all-errors --retry-delay 2 -fL -O https://snapshot.ppa.launchpadcontent.net/kobuk-team/intel-graphics/ubuntu/20260830T100000Z/pool/main/l/level-zero-loader/libze1_1.32.0-1~26.04~ppa1_amd64.deb && \
-            echo "ddd80bf4c5cef21716bc1d7370cc055dc8803451c6e644a98d3dd534d91bc1b2  libze1_1.32.0-1~26.04~ppa1_amd64.deb" | sha256sum -c - || exit 1 ; \
-        else \
-            curl -fL -O https://github.com/intel/linux-npu-driver/releases/download/v1.38.0/linux-npu-driver-v1.38.0.20260910-34487311128-ubuntu2404.tar.gz && \
-            echo "1efcd4b60c22abee751d8f2705962cbcc2a569de45c7e0e670cf08afbfcdc1d2  linux-npu-driver-v1.38.0.20260910-34487311128-ubuntu2404.tar.gz" | sha256sum -c - && \
-            tar -xf linux-npu-driver-v1.38.0.20260910-34487311128-ubuntu2404.tar.gz && \
-            curl --retry 5 --retry-all-errors --retry-delay 2 -fL -O https://snapshot.ppa.launchpadcontent.net/kobuk-team/intel-graphics/ubuntu/20260830T100000Z/pool/main/l/level-zero-loader/libze1_1.32.0-1~24.04~ppa1_amd64.deb && \
-            echo "d4001dc474d3cb74ded50a449b9f646cfdfbb31e69e70b8af38f2d18273dfce1  libze1_1.32.0-1~24.04~ppa1_amd64.deb" | sha256sum -c - || exit 1 ; \
-        fi ; \
-        dpkg -i ./*.deb || exit 1; rm -Rf /tmp/npu_deps ; \
+    if [[ "$GPU" == "1" || "$NPU" == "1" ]]; then \
+        bash /usr/local/bin/install_level_zero_loader.sh || exit 1; \
     fi ; \
     apt-get clean ; \
-    rm -rf /tmp/install_gpu_drivers.sh && \
+    rm -rf /tmp/install_gpu_drivers.sh /usr/local/bin/install_level_zero_loader.sh /usr/local/share/ovms-versions.mk && \
     rm -rf /var/lib/apt/lists/* && rm -rf /tmp/* && \
     groupadd --gid 5000 ovms && \
     useradd --home-dir /home/ovms --create-home --uid 5000 --gid 5000 --groups 39,44 --shell /bin/bash --skel /dev/null ovms
@@ -488,13 +473,7 @@ RUN apt-get update -y ; \
 
 ENV LD_LIBRARY_PATH=/ovms/lib
 ENV PATH="$PATH:/ovms/bin"
-# When espeak-ng data is present in the package, point runtime to it.
-# Keep this conditional to avoid exporting a non-existent path when
-# espeak support is disabled.
-# Install a default OpenCV pre-decode pixel guard so oversized image
-# headers are rejected before allocation. ~1GB decoded budget / 16 B worst-case per pixel.
-# Only set when unset so operators can override.
-ENTRYPOINT ["/bin/bash", "-c", "if [ -d /ovms/share/espeak-ng-data ]; then export ESPEAK_DATA_PATH=/ovms/share/espeak-ng-data; fi; if [ -z \"$OPENCV_IO_MAX_IMAGE_PIXELS\" ]; then export OPENCV_IO_MAX_IMAGE_PIXELS=67108864; fi; exec /ovms/bin/ovms \"$@\"", "--"]
+ENTRYPOINT ["/ovms/bin/ovms"]
 
 RUN echo "The source code of added GPL components is stored in https://storage.openvinotoolkit.org/repositories/openvino/ci_dependencies/container_gpl_sources/" > /ovms/thirdparty-licenses/GPL.txt
 USER ovms

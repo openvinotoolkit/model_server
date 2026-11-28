@@ -100,7 +100,9 @@ pipeline {
                 git_diff = sh (script: "git diff --name-only HEAD^..HEAD", returnStdout: true).trim()
               }
 
-              if (git_diff =~ /src|third_party|external|(\n|^)Dockerfile|(\n|^)Makefile|\.c|\.h|\.bazel|\.bzl|\.groovy|BUILD|create_package\.sh|WORKSPACE|(\n|^)run_unit_tests\.sh|versions\.mk/) {
+                def composerInputs = /(?m)^(prepare_llm_models\.sh|install_ubuntu_(gpu_drivers|level_zero_loader)\.sh|tests\/functional\/(docker_compose_(demo_probe|smoke_test)\.py|utils\/ports\.py)|demos\/classification_using_paddlepaddle_model\/python\/download_model\.py)$|^(tests\/docker_compose_fixtures|tools\/docker_image_composer)\//
+                if ((git_diff =~ /src|third_party|external|(\n|^)Dockerfile|(\n|^)Makefile|\.c|\.h|\.bazel|\.bzl|\.groovy|BUILD|create_package\.sh|WORKSPACE|(\n|^)run_unit_tests\.sh|versions\.mk/) ||
+                  (git_diff =~ composerInputs)) {
                   image_build_needed = "true"
               }
               if (git_diff =~ /(\n|^)client/) {
@@ -358,6 +360,25 @@ pipeline {
                   }
                 }
                 }
+                timeout(time: 5, unit: 'MINUTES') {
+                  withGithubStageStatus('jenkins/oncommit/composer-tests-linux', 'Linux composer smoke tests') {
+                    try {
+                      sh """#!/bin/bash
+set -o pipefail
+rm -f -- docker_compose_smoke_report.log docker_compose_smoke.log
+{
+bash tools/docker_image_composer/prepare_models.sh && \\
+TEST_LLM_PATH="${HOME}/ovms_models/llm_models_ovms/OVMS_C" \\
+python3 -m tests.functional.docker_compose_smoke_test openvino/model_server:${shortCommit} \\
+  all --skip-pull --allow-cpu-fallback --demo \\
+  --report docker_compose_smoke_report.log
+} 2>&1 | tee docker_compose_smoke.log
+"""
+                    } finally {
+                      archiveArtifacts allowEmptyArchive: true, artifacts: 'docker_compose_smoke_report.log,docker_compose_smoke.log'
+                    }
+                  }
+                }
               } 
               }
             }
@@ -437,12 +458,16 @@ pipeline {
                   script {
                     withGithubStageStatus('jenkins/oncommit/doc-tests-linux', 'Linux doc tests') {
                       println "Running on NODE = ${env.NODE_NAME}"
-                      checkout scm
+                      def ovms_c_repo_path = ""
+                      dir ('documentation_source') {
+                        deleteDir()
+                        checkout scm
+                        ovms_c_repo_path = sh(returnStdout:true, script: "pwd").strip()
+                      }
                       dir ('documentation_tests') {
                         checkout scmGit(branches: [[name: validation_branch]], userRemoteConfigs: [[credentialsId: 'workflow-lab', url: 'https://github.com/intel-innersource/frameworks.ai.openvino.model-server.tests.git']])
                         sh "pwd"
                         def pwd = sh(returnStdout:true, script: "pwd").strip()
-                        def ovms_c_repo_path = sh(returnStdout:true, script: "cd .. && pwd").strip()
                         def test_doc_files_str = test_doc_files_linux.split('\n').collect { 'U-' + it }.join(' or ')
                         sh "make create-venv TT_OVMS_C_REPO_PATH=${ovms_c_repo_path} && rm -f tests/functional && ln -s ${ovms_c_repo_path}/tests/functional tests/functional"
                         def cmd_venv_activate = ". .venv/bin/activate"
