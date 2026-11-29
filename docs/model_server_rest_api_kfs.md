@@ -298,51 +298,44 @@ $request_output =
 
 > Note: In `tensor_data` elements may be presented in their multi-dimensional representation, or as a flattened one-dimensional representation. Before inference execution tensor data is flattened, and only elements count in `tensor_data` is validated.
 
-Besides numerical values, it is possible to pass encoded images using Binary Data extension:
+### Binary Data Extension
 
-As a JPEG / PNG encoded images - in this case binary encoded data is loaded by OVMS using OpenCV which then converts it to OpenVINO-friendly data format for inference. Input is treated as encoded image when datatype is `BYTES` and the model has 4 shape dimensions. Every batch the BYTES input needs to be preceded by 4 bytes, little endian, that contains its size.
+The binary data extension sends tensor buffers after the JSON request instead of encoding their values in JSON. Set `Inference-Header-Content-Length` to the JSON length in bytes and `Content-Length` to the entire body length. Binary buffers follow the JSON immediately in input order; an input's `parameters.binary_data_size` gives its buffer length in bytes.
 
-```JSON
-Content-Type: application/octet-stream
-Inference-Header-Content-Length: <xx>
-Content-Length: <xx+9472>
-{
-"model_name" : "my_model",
-"inputs" : [
-   {
-      "name" : "model_input",
-      "shape" : [ 1 ],
-      "datatype" : "BYTES"
-   }
-]
-}
-<0x00250000 (9472 as four bytes little endian)><9472 bytes of data for model_input tensor>
+For encoded JPEG or PNG images, use `BYTES` and prefix each image with its four-byte little-endian length. OVMS decodes these inputs for compatible models. See the [encoded image guide](binary_input.md) for model requirements and gRPC and REST client examples.
+
+#### Raw Numeric Tensors
+
+Raw numeric tensors are different from encoded image files: the binary buffer contains the entire array in the specified numeric datatype and shape, with no per-element length prefixes or image decoding. The shape, datatype, and memory layout must match the model's effective input. Model-configured preprocessing may still apply. The buffer size is the number of elements multiplied by the datatype size; for numeric inputs OVMS can calculate it when `binary_data_size` is omitted.
+
+For example, this sends a `[1, 2]` FP32 tensor to a model named `my_model` with input `model_input` using `requests` and `numpy`:
+
+```python
+import json
+import numpy as np
+import requests
+
+tensor = np.array([[1.0, 2.0]], dtype="<f4")
+data = tensor.tobytes(order="C")
+header = json.dumps({
+  "inputs": [{
+    "name": "model_input",
+    "shape": list(tensor.shape),
+    "datatype": "FP32",
+    "parameters": {"binary_data_size": len(data)},
+  }],
+}).encode("utf-8")
+response = requests.post(
+  "http://localhost:8000/v2/models/my_model/infer",
+  data=header + data,
+  headers={
+    "Content-Type": "application/octet-stream",
+    "Inference-Header-Content-Length": str(len(header)),
+  },
+)
+response.raise_for_status()
+print(response.json())
 ```
-
-
-As a raw data - it means it won't be preprocessed by OVMS. To send raw data using Binary Data extension use other data types than `BYTES`.
-
-```JSON
-Content-Type: application/octet-stream
-Inference-Header-Content-Length: <xx>
-Content-Length: <xx+(3 x 1080000)>
-{
-"model_name" : "my_model",
-"inputs" : [
-   {
-      "name" : "model_input",
-      "shape" : [ 3, 300, 300, 3 ],
-      "datatype" : "FP32"
-   },
-
-]
-}
-<3240000 bytes of the whole data batch for model_input tensor>
-```
-
-*sending strings inside binary extension also require preceding every batch by 4 bytes, little endian, that contains its size.
-
-Check [how binary data is handled in OpenVINO Model Server](./binary_input.md) for more information.
 
 
 **Response Format**
@@ -419,7 +412,7 @@ Content-Length: <yy+16>
 
 For detailed description of request and response contents see [KServe API docs](https://github.com/kserve/kserve/blob/master/docs/predict-api/v2/required_api.md#inference).
 
-> Note: More efficient way of running inference via REST is sending data in a binary format outside of the JSON object, by using [binary data extension](./binary_input_kfs.md).
+> Note: Sending data outside the JSON object using the [binary data extension](#binary-data-extension) can reduce request size and processing overhead.
 
 > Note: Using //.. at the end of request URI results in truncated path, which might result in different response than expected.
 

@@ -168,7 +168,20 @@ OpenCV decodes encoded input images for inference. It is generally faster and
 supports more image formats than the built-in stb_image fallback. Without
 OpenCV, OVMS can still decode supported formats such as JPEG and PNG, but
 OpenCV-only formats and OpenCV-backed MediaPipe calculators are unavailable.
-See [Optional OpenCV decoding](binary_input.md#optional-opencv-decoding).
+See the [encoded image guide](binary_input.md) for request and model requirements.
+
+The image decoder is selected on the first encoded-image request. If the OpenCV
+plugin loads, decoding failures are returned to the client without retrying
+with stb_image. Otherwise the fallback is used. Formats such as WebP, JPEG 2000,
+and PFM require the OpenCV plugin and corresponding codecs. Image dimensions
+and the per-request pixel budget are checked regardless of backend; see
+[image decoding limits](parameters.md).
+
+The decoder plugin is `libovms_opencv_image_decoder.so` on Linux and
+`ovms_opencv_image_decoder.dll` on Windows. Install a plugin matching the OVMS
+and OpenVINO build alongside the OVMS library, or in the release package's
+`lib` directory, with its OpenCV dependencies discoverable by the OS loader.
+Restart OVMS after installing or replacing it.
 
 To remove the bundled OpenCV libraries and plugins, stop OVMS and run the
 following from the directory containing the extracted `ovms` folder.
