@@ -52,13 +52,21 @@ CASES += [(component, level) for component in ("gpu", "npu") for level in ("smok
 
 def run_smoke(context, full_image, component, image, container, work_dir, device_args):
     features = {component} - {"base"}
+    features.add("python")
     if component in ("gpu", "npu"):
         features.add("onnx")
     flags = [f"--{name}" for name in ARTIFACTS if name in features]
     composer = probe.ROOT / "compose.py"
     command = [sys.executable, str(composer), "--full-image", full_image, "--output-name", image,
                "--work-dir", str(work_dir), "--skip-pull", *flags]
-    subprocess.run(command, check=True, timeout=900)
+    result = subprocess.run(command, capture_output=True, text=True, check=False, timeout=900)
+    if result.returncode:
+        output = "\n".join(part for part in (result.stdout, result.stderr) if part)
+        raise RuntimeError(
+            f"Composer exited with status {result.returncode}: {' '.join(command)}\n{output[-8000:]}"
+        )
+    print(result.stdout, end="", flush=True)
+    print(result.stderr, end="", file=sys.stderr, flush=True)
 
     target_device = "GPU" if component == "gpu" and device_args else "CPU"
     server_args = ["--model_path", "/models/dummy.xml", "--model_name", "dummy", "--target_device", target_device]

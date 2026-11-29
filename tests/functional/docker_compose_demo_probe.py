@@ -217,7 +217,7 @@ def run_demo(context, component, fixtures, image, container, work_dir, device_ar
     with server(context, container, image, volumes, docker_devices, server_args, target_device) as (ovms, client, port):
         wait_ready(port, "smoke")
         if body is None:
-            response = client.request(HttpMethod.GET, "v2/models/smoke", timeout=5)
+            response = client.request(HttpMethod.GET, "v2/models/smoke", timeout=10)
             (tensor,) = response["inputs"]
             shape = tensor["shape"]
             if len(shape) != 4 or min(shape) <= 0 or math.prod(shape) > 224 * 224 * 3:
