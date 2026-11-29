@@ -1,3 +1,19 @@
+#
+# Copyright (c) 2026 Intel Corporation
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
 import json
 import os
 import subprocess
@@ -40,13 +56,16 @@ def run_smoke(context, full_image, component, image, container, work_dir, device
         features.add("onnx")
     flags = [f"--{name}" for name in ARTIFACTS if name in features]
     composer = probe.ROOT / "compose.py"
-    subprocess.run([sys.executable, str(composer), "--full-image", full_image, "--output-name", image,
-                    "--work-dir", str(work_dir), "--skip-pull", *flags], check=True, timeout=900)
+    command = [sys.executable, str(composer), "--full-image", full_image, "--output-name", image,
+               "--work-dir", str(work_dir), "--skip-pull", *flags]
+    subprocess.run(command, check=True, timeout=900)
 
     target_device = "GPU" if component == "gpu" and device_args else "CPU"
     server_args = ["--model_path", "/models/dummy.xml", "--model_name", "dummy", "--target_device", target_device]
     mounts = probe.mount(probe.ROOT / "src/test/dummy/1", "/models")
-    with probe.server(context, container, image, mounts, device_args, server_args, target_device) as (ovms, client, port):
+    with probe.server(
+        context, container, image, mounts, device_args, server_args, target_device
+    ) as (ovms, client, port):
         probe.wait_ready(port, "dummy")
         for feature in features:
             for artifact in ARTIFACTS[feature]:
@@ -56,8 +75,13 @@ def run_smoke(context, full_image, component, image, container, work_dir, device
                 assert exit_code == 0 and output.strip(), f"missing component artifact: {pattern}"
         body = json.dumps({"inputs": [{"name": "b", "shape": [1, 10], "datatype": "FP32",
                                        "data": list(range(10))}]}).encode()
-        response = client.request(HttpMethod.POST, "v2/models/dummy/infer", data=body,
-                      headers={"Content-Type": "application/json"}, timeout=15)
+        response = client.request(
+            HttpMethod.POST,
+            "v2/models/dummy/infer",
+            data=body,
+            headers={"Content-Type": "application/json"},
+            timeout=15,
+        )
         assert response.get("outputs"), "dummy inference response did not contain outputs"
 
 

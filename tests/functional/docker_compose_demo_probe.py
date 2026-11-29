@@ -217,7 +217,8 @@ def run_demo(context, component, fixtures, image, container, work_dir, device_ar
     with server(context, container, image, volumes, docker_devices, server_args, target_device) as (ovms, client, port):
         wait_ready(port, "smoke")
         if body is None:
-            (tensor,) = client.request(HttpMethod.GET, "v2/models/smoke", timeout=5)["inputs"]
+            response = client.request(HttpMethod.GET, "v2/models/smoke", timeout=5)
+            (tensor,) = response["inputs"]
             shape = tensor["shape"]
             if len(shape) != 4 or min(shape) <= 0 or math.prod(shape) > 224 * 224 * 3:
                 raise ValueError(f"unexpected classifier input shape: {shape}")
@@ -225,7 +226,10 @@ def run_demo(context, component, fixtures, image, container, work_dir, device_ar
             body = json.dumps({"inputs": [tensor]}).encode()
         headers = {"Content-Type": "application/json"}
         if header_length is not None:
-            headers = {"Content-Type": "application/octet-stream", "Inference-Header-Content-Length": str(header_length)}
+            headers = {
+                "Content-Type": "application/octet-stream",
+                "Inference-Header-Content-Length": str(header_length),
+            }
         response = client.request(HttpMethod.POST, endpoint.lstrip("/"), data=body, headers=headers,
                                   timeout=30, raw_response=True)
         validate_response(model_component, response.content, repo_fixture)
