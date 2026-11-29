@@ -94,15 +94,6 @@ make release_image JOBS=2
 ```
 <hr />
 
-### `MEDIAPIPE_DISABLE`
-
-When set to `0`, OpenVINO&trade Model Server will be built with [MediaPipe](mediapipe.md) support. Default value: `0`.
-
-Example:
-```text
-make release_image MEDIAPIPE_DISABLE=1
-```
-
 ### `GPU`
 
 When set to `1`, OpenVINO&trade Model Server will be built with the drivers required by [GPU plugin](https://docs.openvino.ai/2026/openvino-workflow/running-inference/inference-devices-and-modes/gpu-device.html) support. Default value: `0`.

@@ -161,6 +161,60 @@ does not guarantee that every model's chat template will render successfully.
 
 For runtime diagnostics, see [Python Runtime Setup and Troubleshooting](python_runtime_setup_and_troubleshooting.md).
 
+
+## Optional OpenCV Integration
+
+OpenCV decodes encoded input images for inference. It is generally faster and
+supports more image formats than the built-in stb_image fallback. Without
+OpenCV, OVMS can still decode supported formats such as JPEG and PNG, but
+OpenCV-only formats and OpenCV-backed MediaPipe calculators are unavailable.
+See [Optional OpenCV decoding](binary_input.md#optional-opencv-decoding).
+
+To remove the bundled OpenCV libraries and plugins, stop OVMS and run the
+following from the directory containing the extracted `ovms` folder.
+
+On Linux:
+
+```text
+rm -f ovms/lib/libopencv*.so* ovms/lib/libovms_opencv_image_decoder.so \
+  ovms/lib/libovms_opencv_calculators.so
+```
+
+On Windows, in Command Prompt:
+
+```text
+del /Q ovms\opencv_world*.dll ovms\ovms_opencv_image_decoder.dll ovms\ovms_opencv_calculators.dll
+```
+
+## Optional eSpeak Integration
+
+eSpeak NG provides phonemization for Kokoro speech generation in multiple
+languages and a fallback for uncommon English words. Without it, Kokoro remains
+available for English, but non-English phonemization and the English fallback
+are unavailable. See [speech generation language options](model_server_rest_api_text_to_speech.md).
+
+To remove the bundled eSpeak library and language data, stop OVMS and run the
+following from the directory containing the extracted `ovms` folder.
+
+On Linux:
+
+```text
+rm -f ovms/lib/libespeak-ng.so*
+rm -rf ovms/share/espeak-ng-data
+```
+
+On Windows, in Command Prompt:
+
+```text
+del /Q ovms\espeak-ng.dll
+if exist ovms\espeak-ng-data rmdir /S /Q ovms\espeak-ng-data
+```
+
+Removing bundled files does not remove libraries or eSpeak data installed
+elsewhere on the system. OVMS may still find those through the system library
+search path or `ESPEAK_DATA_PATH`.
+
+
 ## Test the Deployment
 
 Download a ResNet50 model (use `curl.exe` instead of `curl` in Windows PowerShell):
