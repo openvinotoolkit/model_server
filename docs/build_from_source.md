@@ -2,6 +2,8 @@
 
 This document gives information how to build docker images and the binary package from source with different variants.
 
+To customize an existing release image without recompiling, see [Composing a Custom Model Server Image](image_composer.md).
+
 ## Prerequisites
 
 1. [Docker Engine](https://docs.docker.com/engine/) with Buildx CLI plugin or Podman.
