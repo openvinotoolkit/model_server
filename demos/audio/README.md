@@ -30,7 +30,7 @@ Supported models and variants:
 
 SpeechT5 remains supported for existing deployments.
 
-For Kokoro requests, `language` selects the phonemization path. Supported values are `en-us`, `en-gb`, `es`, `fr-fr`, `it`, `pt-br`, and `hi`; the default is `en-us`.
+Supported languages are model specific; check the model card of the deployed model.
 
 ### Model preparation
 This demo uses the official OpenVINO model [OpenVINO/Kokoro-82M-int8-ov](https://huggingface.co/OpenVINO/Kokoro-82M-int8-ov) available on HuggingFace.
@@ -74,7 +74,7 @@ docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
 :::
 ::::
 
-For Kokoro on NPU, add `--device /dev/accel --group-add=$(stat -c "%g" /dev/dri/render* | head -n 1)` to the Docker command, use the `openvino/model_server:latest-gpu` image, and set `--target_device NPU`. On bare metal, use the same selected model arguments with local repository paths.
+For deployment on NPU, add `--device /dev/accel --group-add=$(stat -c "%g" /dev/dri/render* | head -n 1)` to the Docker command, use the `openvino/model_server:latest-gpu` image, and set `--target_device NPU`. On bare metal, use the same selected model arguments with local repository paths.
 
 ### Request Generation
 
