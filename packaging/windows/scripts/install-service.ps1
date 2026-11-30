@@ -17,6 +17,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$InstallDir,
     [Parameter(Mandatory = $true)][string]$DataDir,
+    [string]$ServiceName = "ovms",
     [string]$SetupLogPath = (Join-Path (Split-Path -Parent $PSScriptRoot) "setup.log"),
     [switch]$AllowUserWritableServiceLocation
 )
@@ -66,6 +67,7 @@ if (-not (Test-IsAdministrator)) {
             "-File", ('"{0}"' -f $PSCommandPath),
             "-InstallDir", ('"{0}"' -f $InstallDir),
             "-DataDir", ('"{0}"' -f $DataDir),
+            "-ServiceName", ('"{0}"' -f $ServiceName),
             "-SetupLogPath", ('"{0}"' -f $SetupLogPath)
         )
         if ($AllowUserWritableServiceLocation) {
@@ -215,29 +217,30 @@ try {
         $binPath += " --port $($settings.grpcPort) --grpc_bind_address `"$($settings.bindAddress)`""
     }
 
-    $existing = Get-Service ovms -ErrorAction SilentlyContinue
+    $existing = Get-Service $ServiceName -ErrorAction SilentlyContinue
     if ($existing) {
-        Write-SetupLog -Message "[INFO] Existing OVMS service is present; will stop and reinstall service." -LogPath $SetupLogPath
+        Write-SetupLog -Message "[INFO] Existing OVMS service '$ServiceName' is present; will stop and reinstall service." -LogPath $SetupLogPath
         if ($existing.Status -ne "Stopped") {
             Write-SetupLog -Message "[INFO] Stopping running OVMS service before reinstall." -LogPath $SetupLogPath
-            Stop-Service ovms -ErrorAction SilentlyContinue
+            Stop-Service $ServiceName -ErrorAction SilentlyContinue
         }
-        & (Join-Path $PSScriptRoot "uninstall-service.ps1") -SetupLogPath $SetupLogPath
+        & (Join-Path $PSScriptRoot "uninstall-service.ps1") -ServiceName $ServiceName -SetupLogPath $SetupLogPath
         $existing = $null
     }
 
-    Write-SetupLog -Message "[INFO] Creating Windows service with binPath: $binPath" -LogPath $SetupLogPath
-    $createOutput = & sc.exe create ovms binPath= $binPath obj= "NT AUTHORITY\LocalService" DisplayName= "OpenVINO Model Server" start= demand 2>&1
+    $displayName = if ($ServiceName -eq "ovms") { "OpenVINO Model Server" } else { "OpenVINO Model Server ($ServiceName)" }
+    Write-SetupLog -Message "[INFO] Creating Windows service '$ServiceName' with binPath: $binPath" -LogPath $SetupLogPath
+    $createOutput = & sc.exe create $ServiceName binPath= $binPath obj= "NT AUTHORITY\LocalService" DisplayName= $displayName start= demand 2>&1
     foreach ($line in $createOutput) {
         Write-SetupLog -Message $line.ToString() -LogPath $SetupLogPath
     }
     if ($LASTEXITCODE -ne 0) {
-        throw "Failed to create ovms service."
+        throw "Failed to create $ServiceName service."
     }
 
-    $service = Get-Service ovms -ErrorAction SilentlyContinue
+    $service = Get-Service $ServiceName -ErrorAction SilentlyContinue
     if (-not $service) {
-        throw "OVMS service was not created successfully; Get-Service ovms returned no service object."
+        throw "OVMS service was not created successfully; Get-Service $ServiceName returned no service object."
     }
 
     try {
@@ -254,17 +257,17 @@ try {
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText($settingsPath, ($settings | ConvertTo-Json -Depth 10), $utf8NoBom)
 
-    $service = Get-Service ovms -ErrorAction SilentlyContinue
+    $service = Get-Service $ServiceName -ErrorAction SilentlyContinue
     if (-not $service) {
         throw "OVMS service disappeared after installation."
     }
 
     if ($service.Status -ne "Running") {
         Write-SetupLog -Message "[INFO] Starting OVMS service." -LogPath $SetupLogPath
-        Start-Service ovms -ErrorAction Stop
+        Start-Service $ServiceName -ErrorAction Stop
     }
 
-    $service = Get-Service ovms -ErrorAction SilentlyContinue
+    $service = Get-Service $ServiceName -ErrorAction SilentlyContinue
     if (-not $service -or $service.Status -ne "Running") {
         throw "OVMS service did not reach Running state after startup attempt."
     }
@@ -282,7 +285,7 @@ try {
         $environmentValues += "ESPEAK_DATA_PATH=$env:ESPEAK_DATA_PATH"
     }
 
-    $serviceRegistryPath = "SYSTEM\CurrentControlSet\Services\ovms"
+    $serviceRegistryPath = "SYSTEM\CurrentControlSet\Services\$ServiceName"
     $serviceRegistryKey = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($serviceRegistryPath)
     if ($null -eq $serviceRegistryKey) {
         throw "Failed to open OVMS service registry key: HKLM\\$serviceRegistryPath"
@@ -294,7 +297,7 @@ try {
     Write-SetupLog -Message "[ERROR] OVMS service installation failed: $($_.Exception.Message)" -LogPath $SetupLogPath
     try {
         Write-SetupLog -Message "[INFO] Attempting OVMS service cleanup after failure." -LogPath $SetupLogPath
-        & (Join-Path $PSScriptRoot "uninstall-service.ps1") -SetupLogPath $SetupLogPath
+        & (Join-Path $PSScriptRoot "uninstall-service.ps1") -ServiceName $ServiceName -SetupLogPath $SetupLogPath
     } catch {
         Write-SetupLog -Message "[WARN] OVMS service cleanup also failed: $($_.Exception.Message)" -LogPath $SetupLogPath
     }

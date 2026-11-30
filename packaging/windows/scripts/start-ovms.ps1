@@ -28,11 +28,12 @@ if (-not (Test-Path $settingsPath)) {
 $settings = Get-Content $settingsPath -Raw | ConvertFrom-Json
 $runtimePath = Join-Path $DataDir "runtime.json"
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$serviceName = if (-not [string]::IsNullOrWhiteSpace([string]$settings.serviceName)) { [string]$settings.serviceName } else { "ovms" }
 
-$service = Get-Service ovms -ErrorAction SilentlyContinue
+$service = Get-Service $serviceName -ErrorAction SilentlyContinue
 if ($service -and $settings.runMode -eq "service") {
     if ($service.Status -ne "Running") {
-        Start-Service ovms
+        Start-Service $serviceName
     }
     Write-Host "[INFO] OVMS service is running."
     exit 0

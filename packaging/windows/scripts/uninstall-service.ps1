@@ -15,6 +15,7 @@
 #
 
 param(
+    [string]$ServiceName = "ovms",
     [string]$SetupLogPath = (Join-Path (Split-Path -Parent $PSScriptRoot) "setup.log")
 )
 
@@ -48,24 +49,24 @@ function Write-SetupLog {
 }
 
 try {
-    Write-SetupLog -Message "[INFO] Removing existing OVMS service if present." -LogPath $SetupLogPath
+    Write-SetupLog -Message "[INFO] Removing existing OVMS service '$ServiceName' if present." -LogPath $SetupLogPath
 
-    $service = Get-Service ovms -ErrorAction SilentlyContinue
+    $service = Get-Service $ServiceName -ErrorAction SilentlyContinue
     if ($service) {
         if ($service.Status -ne "Stopped") {
             Write-SetupLog -Message "[INFO] Stopping existing OVMS service before deletion." -LogPath $SetupLogPath
-            Stop-Service ovms -ErrorAction SilentlyContinue
+            Stop-Service $ServiceName -ErrorAction SilentlyContinue
         }
-        $deleteOutput = & sc.exe delete ovms 2>&1
+        $deleteOutput = & sc.exe delete $ServiceName 2>&1
         foreach ($line in $deleteOutput) {
             Write-SetupLog -Message $line.ToString() -LogPath $SetupLogPath
         }
         if ($LASTEXITCODE -ne 0) {
-            throw "Failed to delete ovms service."
+            throw "Failed to delete $ServiceName service."
         }
     }
 
-    $serviceRegistryPath = "SYSTEM\CurrentControlSet\Services\ovms"
+    $serviceRegistryPath = "SYSTEM\CurrentControlSet\Services\$ServiceName"
     $serviceRegistryKey = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($serviceRegistryPath, $true)
     if ($null -ne $serviceRegistryKey) {
         $serviceRegistryKey.DeleteValue("Environment", $false)

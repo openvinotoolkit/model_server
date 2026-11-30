@@ -26,9 +26,10 @@ $runtimePath = Join-Path $DataDir "runtime.json"
 if (Test-Path $settingsPath) {
     $settings = Get-Content $settingsPath -Raw | ConvertFrom-Json
     if ($settings.runMode -eq "service") {
-        $service = Get-Service ovms -ErrorAction SilentlyContinue
+        $serviceName = if (-not [string]::IsNullOrWhiteSpace([string]$settings.serviceName)) { [string]$settings.serviceName } else { "ovms" }
+        $service = Get-Service $serviceName -ErrorAction SilentlyContinue
         if ($service -and $service.Status -ne "Stopped") {
-            Stop-Service ovms -ErrorAction Stop
+            Stop-Service $serviceName -ErrorAction Stop
             Write-Host "[INFO] Stopped OVMS service."
             exit 0
         }

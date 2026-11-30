@@ -20,6 +20,7 @@ param(
     [string]$ModelRepositoryPath = "",
     [ValidateSet("system", "embedded", "none")][string]$PythonVariant = "none",
     [string]$RunMode = "user-login",
+    [string]$ServiceName = "ovms",
     [int]$RestPort = 8000,
     [int]$GrpcPort = 0,
     [string]$BindAddress = "127.0.0.1",
@@ -281,6 +282,7 @@ $settings = [ordered]@{
     bindAddress = $effectiveBindAddress
     logLevel = $effectiveLogLevel
     runMode = $effectiveRunMode
+    serviceName = $ServiceName
 }
 
 $tmpSettings = "$settingsPath.tmp"

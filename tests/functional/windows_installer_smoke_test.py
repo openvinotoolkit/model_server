@@ -6,10 +6,12 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 import json
 import math
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -17,6 +19,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -30,7 +33,7 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "docker_compose_fixtures"
-BASE_CASES = ("invalid-mode", "python-none", "system-python", "embedded-python", "components-flag")
+BASE_CASES = ("invalid-mode", "python-none", "system-python", "embedded-python", "components-flag", "service")
 COMPONENTS = (
     "core",
     "python_system",
@@ -150,6 +153,112 @@ def wait_model_ready(base_url: str, model: str, process: subprocess.Popen, timeo
             last_error = str(error)
         time.sleep(1)
     raise RuntimeError(f"OVMS {model} model readiness timeout: {last_error}")
+
+
+def is_admin() -> bool:
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except (AttributeError, OSError):
+        return False
+
+
+def wait_service_ready(url: str, timeout: int = 45) -> None:
+    deadline = time.monotonic() + timeout
+    last_error = ""
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=2) as response:
+                if 200 <= response.status < 500:
+                    return
+        except Exception as error:
+            last_error = str(error)
+        time.sleep(1)
+    raise RuntimeError(f"OVMS service readiness timeout: {last_error}")
+
+
+def get_service_status(service_name: str) -> str:
+    result = run(["powershell.exe", "-NoProfile", "-Command",
+                  f"(Get-Service -Name '{service_name}' -ErrorAction SilentlyContinue).Status"], timeout=30)
+    return result.stdout.strip()
+
+
+def service_lifecycle_check(installer: Path, work_root: Path) -> str:
+    """End-to-end Windows service lifecycle check (install-service.ps1 / uninstall-service.ps1)
+    using a unique service name, %ProgramData% data directory, and REST/gRPC ports per run.
+    This isolation is required so the test can run safely even when multiple Jenkins PR builds
+    share the same Windows CI host concurrently: the production installer always uses the fixed
+    service name "ovms" and a fixed %ProgramData%\\OVMS data directory, which would collide if
+    two concurrent jobs both tried to install/uninstall the real service on the same host."""
+    suffix = uuid.uuid4().hex[:8]
+    service_name = f"ovms-smoke-{suffix}"
+    program_data = Path(os.environ.get("ProgramData", r"C:\ProgramData"))
+    data_dir = program_data / f"OVMS-smoke-{suffix}"
+    # The Windows service account requires a non-user-writable install location, so
+    # Test-ProtectedServiceLocation rejects installs under %TEMP% (used by every other
+    # MULTIINSTANCE case here). Install the package payload under %ProgramData% instead.
+    install_work_root = program_data / f"OVMS-smoke-{suffix}-bin"
+    install_work_root.mkdir(parents=True, exist_ok=True)
+
+    install_dir = install_component(installer, install_work_root, "none", "core,python_none", ("ovms.exe",))
+    try:
+        rest_port = free_port()
+        grpc_port = free_port()
+        while grpc_port == rest_port:
+            grpc_port = free_port()
+
+        log_path = work_root / "service_setup.log"
+        scripts_dir = install_dir / "scripts"
+
+        configure_result = run([
+            "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+            "-File", str(scripts_dir / "configure-ovms.ps1"),
+            "-InstallDir", str(install_dir), "-DataDir", str(data_dir),
+            "-RunMode", "service", "-ServiceName", service_name,
+            "-RestPort", str(rest_port), "-GrpcPort", str(grpc_port),
+            "-PythonVariant", "none", "-SetupLogPath", str(log_path),
+        ])
+        if configure_result.returncode:
+            raise RuntimeError(f"configure-ovms.ps1 failed: {configure_result.stdout[-2000:]}")
+
+        install_result = run([
+            "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+            "-File", str(scripts_dir / "install-service.ps1"),
+            "-InstallDir", str(install_dir), "-DataDir", str(data_dir),
+            "-ServiceName", service_name, "-SetupLogPath", str(log_path),
+            "-AllowUserWritableServiceLocation",
+        ])
+        if install_result.returncode:
+            raise RuntimeError(f"install-service.ps1 failed: {install_result.stdout[-2000:]}\n"
+                              f"setup log tail:\n{read_text(log_path) if log_path.is_file() else ''}")
+
+        status = get_service_status(service_name)
+        if status != "Running":
+            raise RuntimeError(f"service '{service_name}' status after install was '{status}', expected 'Running'")
+
+        wait_service_ready(f"http://127.0.0.1:{rest_port}/v2")
+
+        uninstall_result = run([
+            "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+            "-File", str(scripts_dir / "uninstall-service.ps1"),
+            "-ServiceName", service_name, "-SetupLogPath", str(log_path),
+        ])
+        if uninstall_result.returncode:
+            raise RuntimeError(f"uninstall-service.ps1 failed: {uninstall_result.stdout[-2000:]}")
+
+        status_after_removal = get_service_status(service_name)
+        if status_after_removal:
+            raise RuntimeError(f"service '{service_name}' still present after uninstall-service.ps1 "
+                              f"(status={status_after_removal!r})")
+
+        return (f"Service '{service_name}' installed, served /v2 on REST {rest_port}, and was "
+                f"cleanly uninstalled (isolated DataDir {data_dir})")
+    finally:
+        run(["powershell.exe", "-NoProfile", "-Command",
+             f"Stop-Service -Name '{service_name}' -ErrorAction SilentlyContinue; "
+             f"sc.exe delete '{service_name}' | Out-Null"], timeout=30)
+        shutil.rmtree(data_dir, ignore_errors=True)
+        uninstall(install_dir)
+        shutil.rmtree(install_work_root, ignore_errors=True)
 
 
 def start_and_check(install_dir: Path) -> str:
@@ -407,6 +516,17 @@ def check_case(case: str, installer: Path) -> list[tuple[str, bool, str]]:
                     ("ovms.exe", "openvino_paddle_frontend.dll",
                      "openvino_tensorflow_frontend.dll", "openvino_tensorflow_lite_frontend.dll"))
                 return [("", True, level1)]
+
+            if case == "service":
+                if not is_admin():
+                    return [("", True,
+                             "SKIP-ready: installing/uninstalling a Windows service requires an "
+                             "elevated (Administrator) session")]
+                try:
+                    summary = service_lifecycle_check(installer, work_root)
+                    return [("", True, summary)]
+                except Exception as error:
+                    return [("", False, str(error))]
 
             if case in COMPONENTS:
                 if case == "python_system":
@@ -777,7 +897,13 @@ def level2_component_check(component: str, install_dir: Path) -> str:
                 except RuntimeError as error:
                     last_error = str(error)
                     if "Mediapipe is not loaded yet" not in last_error:
-                        raise
+                        log_tail = ""
+                        if log_path.is_file():
+                            log_tail = "\n".join(
+                                log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-40:])
+                        raise RuntimeError(
+                            f"base LLM completion request failed: {last_error}\n"
+                            f"OVMS log tail:\n{log_tail}") from error
                 time.sleep(1)
             if payload is None:
                 log_tail = ""

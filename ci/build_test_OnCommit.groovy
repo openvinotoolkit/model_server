@@ -607,26 +607,28 @@ python3 -m tests.functional.docker_compose_smoke_test openvino/model_server:${sh
                 }
               }
             }
-          }
-        }
-        stage("Windows installer CLI tests") {
-          agent {
-            label "${agent_name_windows}"
-          }
-          when { expression { win_image_build_needed == "true" } }
-          steps {
-            script {
-              timeout(time: 45, unit: 'MINUTES') {
-                lock(resource: 'ovms-windows-installer-tests') {
-                  withGithubStageStatus('jenkins/oncommit/windows-installer-cli-tests', 'Windows installer CLI tests') {
-                    unstash 'ovms-windows-package'
-                    try {
-                      def exitCode = bat(returnStatus: true, script: "python -m tests.functional.windows_installer_smoke_test --installer dist\\windows\\OVMS-Setup.exe --report windows_installer_smoke_report.md > windows_installer_smoke_test.log 2>&1\nset \"rc=%errorlevel%\"\n@if exist windows_installer_smoke_test.log type windows_installer_smoke_test.log\n@exit /b %rc%")
-                      if (exitCode != 0) {
-                        error "Windows installer CLI tests failed with exit code ${exitCode}"
+            stage("Windows installer CLI tests") {
+              agent {
+                label "${agent_name_windows}"
+              }
+              when { expression { win_image_build_needed == "true" } }
+              steps {
+                script {
+                  timeout(time: 45, unit: 'MINUTES') {
+                    lock(resource: 'ovms-windows-installer-tests') {
+                      withGithubStageStatus('jenkins/oncommit/windows-installer-cli-tests', 'Windows installer CLI tests') {
+                        println "Running Windows installer CLI tests: NODE_NAME = ${env.NODE_NAME}"
+                        // Parallel stages on one node get separate workspaces, so restore the package built earlier
+                        unstash 'ovms-windows-package'
+                        try {
+                          def exitCode = bat(returnStatus: true, script: "python -m tests.functional.windows_installer_smoke_test --installer dist\\windows\\OVMS-Setup.exe --report windows_installer_smoke_report.md > windows_installer_smoke_test.log 2>&1\nset \"rc=%errorlevel%\"\n@if exist windows_installer_smoke_test.log type windows_installer_smoke_test.log\n@exit /b %rc%")
+                          if (exitCode != 0) {
+                            error "Windows installer CLI tests failed with exit code ${exitCode}"
+                          }
+                        } finally {
+                          archiveArtifacts allowEmptyArchive: true, artifacts: 'windows_installer_smoke_report.md,windows_installer_smoke_test.log,*.log'
+                        }
                       }
-                    } finally {
-                      archiveArtifacts allowEmptyArchive: true, artifacts: 'windows_installer_smoke_report.md,windows_installer_smoke_test.log,*.log'
                     }
                   }
                 }
