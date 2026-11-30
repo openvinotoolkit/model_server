@@ -48,12 +48,11 @@ mkdir -p "${MODEL_CACHE_DIR:-${HOME}/ovms-openhands/models}"
 Select the Compose profile based on whether a render device is present, then start the services. The GPU profile passes `/dev/dri` to OVMS; the CPU profile does not:
 
 ```bash
-if ls /dev/dri/render* >/dev/null 2>&1; then
-  export COMPOSE_PROFILES=gpu
-  export GPU_DEVICE_GID="$(stat -c '%g' /dev/dri/render* | head -n 1)"
-else
-  export COMPOSE_PROFILES=cpu
-fi
+export COMPOSE_PROFILES="$(if ls /dev/dri/render* >/dev/null 2>&1; then printf gpu; else printf cpu; fi)"
+export GPU_DEVICE_GID="$(stat -c '%g' /dev/dri/render* 2>/dev/null | head -n 1)"
+```
+
+```bash
 docker compose -f compose.yaml up -d
 ```
 
