@@ -141,9 +141,11 @@ print(response.json())
 
 See the [REST API reference](model_server_rest_api_kfs.md#binary-data-extension) for the HTTP request format and raw numeric tensors. Complete clients with batching and output handling are available for [gRPC](../client/python/kserve-api/samples/grpc_infer_binary_resnet.py) and [REST](../client/python/kserve-api/samples/http_infer_binary_resnet.py), with instructions in the [samples README](../client/python/kserve-api/samples/README.md).
 
+
 ### Optional OpenCV decoding
 
 OVMS uses an optional OpenCV plugin to decode images, or stb_image when the plugin is unavailable. The fallback supports JPEG and PNG, including grayscale, alpha, and 16-bit PNG; other formats may require OpenCV and its codecs. Decoder and resize implementations can produce slightly different pixel values. See [OpenCV deployment](deploying_server_baremetal.md#optional-opencv-integration) and [image decoding limits](parameters.md).
+
 
 ## MediaPipe Graphs
 
