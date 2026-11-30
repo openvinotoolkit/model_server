@@ -86,13 +86,13 @@ Select the model to show the matching request examples:
 **cURL**
 ```bash
 curl http://localhost:8000/v1/audio/speech \
+  -o speech.wav \
   -H "Content-Type: application/json" \
   -d '{
     "model": "Kokoro-82M-int8-ov",
     "voice": "af_alloy",
     "input": "The quick brown fox jumped over the lazy dog."
-  }' \
-  -o speech.wav
+  }'
 ```
 
 **OpenAI Python client**
@@ -113,13 +113,13 @@ with client.audio.speech.with_streaming_response.create(
 **cURL**
 ```text
 curl http://localhost:8000/v1/audio/speech \
+  -o designed_voice.wav \
   -H "Content-Type: application/json" \
   -d '{
     "model": "qwen3-tts-voicedesign",
     "instructions": "A calm, clear adult voice with a warm conversational tone.",
     "input": "Welcome to OpenVINO Model Server."
-  }' \
-  -o designed_voice.wav
+  }'
 ```
 
 **OpenAI Python client**
