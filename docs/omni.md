@@ -5,7 +5,7 @@ OpenVINO Model Server supports **Qwen3-Omni** models — multimodal models that 
 ## Supported Models
 
 - Qwen3-Omni Dense (INT4/INT8/FP16/FP32)
-- Qwen3-Omni MoE (INT4/INT8/FP16/FP32) - **does not work yet**
+- Qwen3-Omni MoE (INT4/INT8/FP16/FP32)
 
 A preconverted model is available at [OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov](https://huggingface.co/OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov). Hugging Face access is required while the model repository is private.
 
