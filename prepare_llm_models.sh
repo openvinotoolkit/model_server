@@ -17,8 +17,8 @@
 
 set -e
 
-if [ -z "$1" ]; then
-  echo "Error: No directory specified."
+if [[ -z ${1:-} ]]; then
+  echo "Usage: $0 <llm-model-directory> [docker]" >&2
   exit 1
 fi
 
@@ -37,7 +37,7 @@ STT_MODEL="OpenVINO/whisper-tiny-int4-ov"
 QWEN3_MODEL="OpenVINO/Qwen3-8B-int4-ov"
 LLAMA3_MODEL="OpenVINO/Llama-3.1-8B-Instruct-FastDraft-150M-int8-ov"
 HERMES3_MODEL="NousResearch/Hermes-3-Llama-3.1-8B"
-PHI4_MODEL="OpenVINO/Phi-4-mini-instruct-int4-ov"
+PHI4_MODEL="OpenVINO/Phi-4-reasoning-int4-ov"
 MISTRAL_MODEL="OpenVINO/Mistral-7B-Instruct-v0.3-int4-ov"
 GPT_OSS_MODEL="OpenVINO/gpt-oss-20b-int4-ov"
 DEVSTRAL_MODEL="unsloth/Devstral-Small-2507"
@@ -51,7 +51,7 @@ if [ "$(python3 -c 'import sys; print(sys.version_info[1])')" -le "8" ]; then ec
 
 echo "Downloading LLM testing models to directory $1"
 export PIP_EXTRA_INDEX_URL="https://download.pytorch.org/whl/cpu https://storage.openvinotoolkit.org/simple/wheels/nightly"
-if [ "$2" = "docker" ]; then
+if [ "${2:-}" = "docker" ]; then
     export PATH=$PATH:/opt/intel/openvino/python/bin
     python3 -m pip install sentence_transformers==5.3.0
 else

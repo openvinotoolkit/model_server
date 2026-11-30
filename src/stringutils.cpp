@@ -29,7 +29,7 @@
 
 namespace ovms {
 
-std::string joins(const std::vector<std::string>& listOfStrings, const std::string delimiter) {
+std::string joins(const std::vector<std::string>& listOfStrings, const std::string& delimiter) {
     std::stringstream ss;
     auto it = listOfStrings.cbegin();
     if (it == listOfStrings.end()) {
@@ -316,6 +316,17 @@ void escapeSpecialCharacters(std::string& text) {
         }
     }
     text = std::move(escaped);
+}
+
+bool isAlphanumericOrUnderscore(const std::string& name) {
+    for (char c : name) {
+        const bool isAllowed = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                               (c >= '0' && c <= '9') || c == '_';
+        if (!isAllowed) {
+            return false;
+        }
+    }
+    return true;
 }
 
 }  // namespace ovms

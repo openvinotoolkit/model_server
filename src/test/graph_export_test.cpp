@@ -663,6 +663,33 @@ TEST_F(GraphCreationTest, positiveDraftAndFuse) {
     assertCreatedGraphEquals(hfSettings, expectedDraftAndFuseGraphContents);
 }
 
+TEST_F(GraphCreationTest, draftModelPathWithWindowsSeparators) {
+    ovms::HFSettingsImpl hfSettings;
+    hfSettings.task = ovms::TEXT_GENERATION_GRAPH;
+    ovms::TextGenGraphSettingsImpl graphSettings;
+    graphSettings.draftModelPath = R"(D:\Work\test\draft)";
+    hfSettings.graphSettings = std::move(graphSettings);
+
+    const std::string graphContents = createGraphAndReadContents(hfSettings);
+#ifdef _WIN32
+    EXPECT_NE(graphContents.find(R"(draft_models_path: "D:/Work/test/draft")"), std::string::npos);
+#else
+    EXPECT_NE(graphContents.find(R"(draft_models_path: "D:\\Work\\test\\draft")"), std::string::npos);
+#endif
+}
+
+TEST_F(GraphCreationTest, draftSourceModelWithWindowsSeparators) {
+    ovms::HFSettingsImpl hfSettings;
+    hfSettings.task = ovms::TEXT_GENERATION_GRAPH;
+    ovms::TextGenGraphSettingsImpl graphSettings;
+    graphSettings.draftModelDirName = R"(D:\Work\test\draft)";
+    hfSettings.graphSettings = std::move(graphSettings);
+
+    const std::string graphContents = createGraphAndReadContents(hfSettings);
+    EXPECT_NE(graphContents.find(R"(draft_models_path: "D--Work-test-draft")"), std::string::npos);
+    EXPECT_EQ(ovms::GraphExport::getDraftModelDirectoryName(R"(D:\Work\test\draft)"), "D--Work-test-draft");
+}
+
 const std::string expectedDraftEagle3GraphContents = R"(
     input_stream: "HTTP_REQUEST_PAYLOAD:input"
     output_stream: "HTTP_RESPONSE_PAYLOAD:output"
@@ -969,6 +996,22 @@ TEST_F(GraphCreationTest, chatTemplateEngineIsEmittedOnlyWhenExplicit) {
 
     std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings).chatTemplateEngine = "MINJA";
     EXPECT_NE(createGraphAndReadContents(hfSettings).find("chat_template_engine: MINJA"), std::string::npos);
+}
+
+TEST_F(GraphCreationTest, inputVisionIsEmittedOnlyWhenExplicit) {
+    ovms::HFSettingsImpl hfSettings;
+    hfSettings.task = ovms::TEXT_GENERATION_GRAPH;
+    hfSettings.graphSettings = ovms::TextGenGraphSettingsImpl{};
+
+    EXPECT_EQ(createGraphAndReadContents(hfSettings).find("input_vision:"), std::string::npos);
+
+    auto& graphSettings = std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings);
+    graphSettings.inputVideoFps = 1.5F;
+    graphSettings.inputVideoMaxFrames = 8;
+    const std::string contents = createGraphAndReadContents(hfSettings);
+    EXPECT_NE(contents.find("input_vision: {"), std::string::npos);
+    EXPECT_NE(contents.find("video_fps: 1.5,"), std::string::npos);
+    EXPECT_NE(contents.find("video_max_frames: 8,"), std::string::npos);
 }
 
 TEST_F(GraphCreationTest, positivePluginConfigOne) {
