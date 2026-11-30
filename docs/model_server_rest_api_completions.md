@@ -7,12 +7,12 @@ OpenVINO Model Server includes now the `completions` endpoint using OpenAI API.
 Please see the [OpenAI API Reference](https://platform.openai.com/docs/api-reference/completions) for more information on the API.
 The endpoint is exposed via a path:
 
-<b>http://server_name:port/v3/completions</b>
+<b>http://server_name:port/v1/completions</b>
 
 ### Example request
 
 ```
-curl http://localhost/v3/completions \
+curl http://localhost:8000/v1/completions \
   -H "Content-Type: application/json" \
   -d '{
     "model": "llama3",
