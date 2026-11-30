@@ -1,0 +1,64 @@
+services:
+  ovms-llm: &ovms
+    profiles: [cpu]
+    image: ${OVMS_IMAGE:-openvino/model_server:weekly}
+    container_name: ovms-llm
+    entrypoint: []
+    user: "${HOST_UID:?Set HOST_UID}:${HOST_GID:?Set HOST_GID}"
+    ports:
+      - "127.0.0.1:${OVMS_REST_PORT:-8000}:8000"
+    volumes:
+      - "${MODEL_CACHE_DIR:-${HOME}/ovms-openhands/models}:/models:rw"
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      MODEL_ID: ${MODEL_ID:-OpenVINO/Qwen3.8-27B-int8-ov}
+      TARGET_DEVICE: ${TARGET_DEVICE:-}
+      http_proxy: ${http_proxy:-}
+      https_proxy: ${https_proxy:-}
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      no_proxy: ${no_proxy:-}
+      NO_PROXY: ${NO_PROXY:-}
+    command:
+      - /bin/bash
+      - -c
+      - |
+        args=(--model_repository_path /models --source_model "$$MODEL_ID"
+          --model_name ovms-model --task text_generation --rest_port 8000)
+        if [[ -n "$$TARGET_DEVICE" ]]; then
+          args+=(--target_device "$$TARGET_DEVICE")
+        fi
+        exec ovms "$${args[@]}"
+    restart: unless-stopped
+
+  ovms-llm-gpu:
+    <<: *ovms
+    profiles: [gpu]
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "${GPU_DEVICE_GID:-GPU_DEVICE_GID_not_set}"
+    networks:
+      default:
+        aliases:
+          - ovms-llm
+
+  openhands:
+    image: ghcr.io/openhands/agent-canvas:1.46.0
+    container_name: openhands
+    ports:
+      - "127.0.0.1:${OPENHANDS_PORT:-3000}:8000"
+    environment:
+      AGENT_CANVAS_ALLOW_LAN_SESSION_KEY: "true"
+      http_proxy: ${http_proxy:-}
+      https_proxy: ${https_proxy:-}
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      no_proxy: ${no_proxy:+${no_proxy},}localhost,127.0.0.1,ovms-llm
+      NO_PROXY: ${NO_PROXY:+${NO_PROXY},}localhost,127.0.0.1,ovms-llm
+    volumes:
+      - openhands-data:/home/openhands/.openhands
+    restart: unless-stopped
+
+volumes:
+  openhands-data:
