@@ -27,7 +27,7 @@ Supported models and variants:
 - **Kokoro** - primary example in this demo; uses predefined speaker embeddings from the model's `voices/` directory.
 - **Qwen3 TTS CustomVoice** - selects a model-defined speaker with `voice` and optionally accepts `instructions` to guide delivery.
 - **Qwen3 TTS VoiceDesign** - creates a voice from `instructions`; no `voice` is required.
-- **Qwen3 TTS Base** - not supported because reference-audio inputs are outside the OpenAI-compatible `audio/speech` request schema.
+- **Qwen3 TTS Base** - for now not supported because reference-audio inputs are outside the OpenAI-compatible `audio/speech` request schema.
 
 SpeechT5 remains supported for existing deployments.
 
@@ -58,19 +58,6 @@ docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
   --model_repository_path /models \
   --model_name Kokoro-82M-int8-ov \
   --target_device CPU
-```
-:::
-:::{tab-item} Qwen3 TTS CustomVoice
-:sync: Qwen3 TTS CustomVoice
-```bash
-mkdir -p ${HOME}/models
-docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
-  -v ${HOME}/models:/models:rw openvino/model_server:latest \
-  --rest_port 8000 \
-  --source_model <ovms_model> \
-  --model_repository_path /models \
-  --model_name qwen3-tts-customvoice \
-  --task text2speech
 ```
 :::
 :::{tab-item} Qwen3 TTS VoiceDesign
@@ -120,35 +107,6 @@ with client.audio.speech.with_streaming_response.create(
     input="The quick brown fox jumped over the lazy dog.",
 ) as response:
     response.stream_to_file("speech.wav")
-```
-:::
-:::{tab-item} Qwen3 TTS CustomVoice
-:sync: Qwen3 TTS CustomVoice
-**cURL**
-```bash
-curl http://localhost:8000/v1/audio/speech \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "qwen3-tts-customvoice",
-    "voice": "<model-speaker>",
-    "instructions": "Speak warmly and at a measured pace.",
-    "input": "Welcome to OpenVINO Model Server."
-  }' \
-  -o custom_voice.wav
-```
-
-**OpenAI Python client**
-```python
-from openai import OpenAI
-
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="not_used")
-with client.audio.speech.with_streaming_response.create(
-    model="qwen3-tts-customvoice",
-    voice="<model-speaker>",
-    instructions="Speak warmly and at a measured pace.",
-    input="Welcome to OpenVINO Model Server.",
-) as response:
-    response.stream_to_file("custom_voice.wav")
 ```
 :::
 :::{tab-item} Qwen3 TTS VoiceDesign

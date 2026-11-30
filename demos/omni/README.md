@@ -1,8 +1,8 @@
 # Omni Pipeline Demo {#ovms_demos_omni}
 
-Example clients for Qwen3-Omni models served by OpenVINO Model Server. The native Omni pipeline accepts text, images, and audio and can return both text and generated speech.
+This demo shows how to deploy Qwen3-Omni models in OpenVINO Model Server and use the OpenAI-compatible `chat/completions` and `responses` endpoints. The model accepts text, images, and audio as input and can return text and generated speech.
 
-This demo uses the preconverted [OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov](https://huggingface.co/OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov) model. Hugging Face access is required while the model repository is private.
+Here is an example with the preconverted [OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov](https://huggingface.co/OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov) model.
 
 ## Prerequisites
 
@@ -26,7 +26,6 @@ docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/models:r
   openvino/model_server:weekly --rest_port 8000 \
   --source_model OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov \
   --model_repository_path /models \
-  --model_name qwen3-omni \
   --task text_generation
 ```
 
@@ -38,7 +37,6 @@ docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/models:r
 ovms --rest_port 8000 \
   --source_model OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov \
   --model_repository_path <models-directory> \
-  --model_name qwen3-omni \
   --task text_generation
 ```
 
@@ -66,7 +64,7 @@ curl http://localhost:8000/v1/models
 curl http://localhost:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "qwen3-omni",
+    "model": "OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov",
     "messages": [
       {"role": "user", "content": "What is OpenVINO?"}
     ],
@@ -79,7 +77,7 @@ curl http://localhost:8000/v1/chat/completions \
 curl http://localhost:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "qwen3-omni",
+    "model": "OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov",
     "messages": [
       {"role": "user", "content": "Say three sentences about France."}
     ],
@@ -100,7 +98,7 @@ from openai import OpenAI
 
 client = OpenAI(base_url="http://localhost:8000/v1", api_key="unused")
 response = client.responses.create(
-    model="qwen3-omni",
+    model="OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov",
     input="Tell me three facts about OpenVINO.",
     max_output_tokens=256,
     extra_body={
@@ -131,7 +129,7 @@ client = OpenAI(base_url="http://localhost:8000/v1", api_key="unused")
 
 with sd.OutputStream(samplerate=24000, channels=1, dtype="int16") as output:
     with client.responses.stream(
-        model="qwen3-omni",
+        model="OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov",
         input="Tell me three facts about OpenVINO.",
         max_output_tokens=256,
         extra_body={
@@ -167,7 +165,7 @@ with open("../common/static/images/gorilla.jpeg", "rb") as image_file:
     image_data = base64.b64encode(image_file.read()).decode()
 
 response = client.responses.create(
-    model="qwen3-omni",
+    model="OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov",
     input=[{
         "role": "user",
         "content": [
