@@ -15,12 +15,15 @@
 //*****************************************************************************
 #pragma once
 
-#include <cstddef>
+#include <gtest/gtest.h>
+#include <openvino/genai/generation_config.hpp>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "src/llm/apis/openai_request.hpp"
+#include "src/port/rapidjson_document.hpp"
 
 namespace ovms::test {
 
@@ -33,28 +36,6 @@ enum class PromptState {
     NotApplicable,  // Prompt state is not relevant to this case.
     Ordinary,       // The rendered prompt does not end inside a reasoning segment.
     OpenReasoning,  // The rendered prompt ends inside an unfinished reasoning segment.
-};
-
-enum class ToolSet {
-    None,                // OpenAIRequest contains no function tools.
-    EchoOnly,            // A single echo function is available (GPT-OSS cases).
-    EchoAndOther,        // Two functions are available to test selection among tools.
-    WeatherOnly,         // A single weather function is available (Mistral/Qwen3-Coder cases).
-    WeatherAndForecast,  // Two related functions are available to test tool alternatives.
-};
-
-enum class GrammarRoot {
-    Absent,                    // No structured-output grammar should be configured.
-    ToolGrammar,               // Root is the format's triggered tool grammar.
-    ReasoningThenToolGrammar,  // Root is an unfinished reasoning tag followed by tool grammar.
-    AssistantTurnGrammar,      // Root constrains assistant-turn paths, including tool and non-tool messages.
-};
-
-enum class CallPolicy {
-    NotApplied,      // No tool-guidance grammar is expected.
-    OptionalCalls,   // Guidance is active, but the model may answer without calling a tool.
-    AtLeastOneCall,  // tool_choice="required"; one or more calls are allowed.
-    ExactlyOneCall,  // A named function choice; exactly one call to that function is required.
 };
 
 inline constexpr std::string_view echoArgumentsSchema =
@@ -82,17 +63,33 @@ struct ToolGuidanceInput {
     std::string_view selectedFunctionName;
 };
 
-struct ExpectedToolGrammar {
-    GrammarRoot root;
-    CallPolicy callPolicy;
-    std::size_t selectableTools;
-};
-
-struct ToolGuidanceCase {
+struct SerializedToolGrammarCase {
     const char* name;
     ToolGuidanceInput input;
-    ExpectedToolGrammar expected;
+    std::string_view expectedGrammarJson;  // Structural-tag JSON; empty when no grammar should be configured.
 };
+
+// Compares parsed JSON so formatting and key order do not matter; prints the actual grammar on mismatch.
+inline void expectGrammarJson(const ov::genai::GenerationConfig& config, std::string_view expectedGrammarJson) {
+    ASSERT_EQ(config.structured_output_config.has_value(), !expectedGrammarJson.empty());
+    if (expectedGrammarJson.empty()) {
+        return;
+    }
+    using SOC = ov::genai::StructuredOutputConfig;
+    ASSERT_TRUE(config.structured_output_config->structural_tags_config.has_value());
+    const auto& structuralTag = std::get<SOC::StructuralTag>(*config.structured_output_config->structural_tags_config);
+    const std::string actualGrammarJson = std::visit(
+        [](const auto& tag) { return SOC::structural_tag_to_json(tag); }, structuralTag);
+    rapidjson::Document actual;
+    actual.Parse(actualGrammarJson.c_str());
+    ASSERT_FALSE(actual.HasParseError()) << actualGrammarJson;
+    rapidjson::Document expected;
+    expected.Parse(std::string(expectedGrammarJson).c_str());
+    ASSERT_FALSE(expected.HasParseError()) << "Expected grammar is not valid JSON";
+    const rapidjson::Value& actualValue = actual;
+    EXPECT_TRUE(actualValue == expected) << "Actual grammar JSON:\n"
+                                         << actualGrammarJson;
+}
 
 inline OpenAIRequest makeToolGuidanceRequest(const ToolGuidanceInput& input) {
     OpenAIRequest request;

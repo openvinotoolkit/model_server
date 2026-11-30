@@ -14,7 +14,6 @@
 // limitations under the License.
 //*****************************************************************************
 #include <gtest/gtest.h>
-#include <algorithm>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -30,41 +29,218 @@ using namespace ovms::test;
 
 namespace {
 
-class GptOssToolGuidanceConfigTest : public ::testing::TestWithParam<ToolGuidanceCase> {};
+// One step of an assistant turn; fragment() below defines the grammar each step stands for.
+enum class Step {
+    ToolCall,                    // Exactly one call to any selectable tool.
+    AnalysisMessage,             // One analysis message.
+    CommentaryMessage,           // One commentary message.
+    MoreAnalysisThenCommentary,  // Any number of analysis messages, then any number of commentary messages.
+    MoreCommentary,              // Any number of commentary messages.
+    FinalAnswer,                 // Exactly one final message; ends the turn.
+    FollowUpsWithToolCalls,      // After a call: any commentary, further tool-call, or final messages.
+    FollowUpsWithoutToolCalls,   // After a call: any commentary or final messages, but no further calls.
+};
 
-const std::vector<ToolGuidanceCase> gptOssGrammarCases{
+using Path = std::vector<Step>;
+
+struct GptOssGrammarCase {
+    const char* name;
+    ToolGuidanceInput input;
+    std::vector<Path> expectedPaths;  // Alternative ways the assistant turn may unfold; empty when no grammar is expected.
+};
+
+class GptOssToolGuidanceConfigTest : public ::testing::TestWithParam<GptOssGrammarCase> {};
+
+const std::vector<GptOssGrammarCase> gptOssGrammarCases{
     {"NoChoiceIgnoresServerFlag",
         {ToolChoiceMode::None, ServerGuidance::Enabled, PromptState::NotApplicable,
             {{"echo", echoArgumentsSchema}, {"other", otherArgumentsSchema}}, {}},
-        {GrammarRoot::Absent, CallPolicy::NotApplied, 0}},
+        {}},
     {"AutoWithServerGuidanceDisabled",
         {ToolChoiceMode::Auto, ServerGuidance::Disabled, PromptState::NotApplicable,
             {{"echo", echoArgumentsSchema}, {"other", otherArgumentsSchema}}, {}},
-        {GrammarRoot::Absent, CallPolicy::NotApplied, 0}},
+        {}},
     {"AutoWithServerGuidanceEnabled",
         {ToolChoiceMode::Auto, ServerGuidance::Enabled, PromptState::NotApplicable,
             {{"echo", echoArgumentsSchema}, {"other", otherArgumentsSchema}}, {}},
-        {GrammarRoot::AssistantTurnGrammar, CallPolicy::OptionalCalls, 2}},
+        {{Step::ToolCall, Step::FollowUpsWithToolCalls},
+            {Step::AnalysisMessage, Step::MoreAnalysisThenCommentary, Step::ToolCall, Step::FollowUpsWithToolCalls},
+            {Step::AnalysisMessage, Step::MoreAnalysisThenCommentary, Step::FinalAnswer},
+            {Step::CommentaryMessage, Step::MoreCommentary, Step::ToolCall, Step::FollowUpsWithToolCalls},
+            {Step::CommentaryMessage, Step::MoreCommentary, Step::FinalAnswer},
+            {Step::FinalAnswer}}},
     {"AutoWithNoTools",
         {ToolChoiceMode::Auto, ServerGuidance::Enabled, PromptState::NotApplicable, {}, {}},
-        {GrammarRoot::Absent, CallPolicy::NotApplied, 0}},
+        {}},
     {"RequiredIgnoresServerFlag",
         {ToolChoiceMode::Required, ServerGuidance::Disabled, PromptState::NotApplicable,
             {{"echo", echoArgumentsSchema}, {"other", otherArgumentsSchema}}, {}},
-        {GrammarRoot::AssistantTurnGrammar, CallPolicy::AtLeastOneCall, 2}},
+        {{Step::ToolCall, Step::FollowUpsWithToolCalls},
+            {Step::AnalysisMessage, Step::MoreAnalysisThenCommentary, Step::ToolCall, Step::FollowUpsWithToolCalls},
+            {Step::CommentaryMessage, Step::MoreCommentary, Step::ToolCall, Step::FollowUpsWithToolCalls}}},
     {"RequiredWithServerGuidanceEnabled",
         {ToolChoiceMode::Required, ServerGuidance::Enabled, PromptState::NotApplicable,
             {{"echo", echoArgumentsSchema}, {"other", otherArgumentsSchema}}, {}},
-        {GrammarRoot::AssistantTurnGrammar, CallPolicy::AtLeastOneCall, 2}},
+        {{Step::ToolCall, Step::FollowUpsWithToolCalls},
+            {Step::AnalysisMessage, Step::MoreAnalysisThenCommentary, Step::ToolCall, Step::FollowUpsWithToolCalls},
+            {Step::CommentaryMessage, Step::MoreCommentary, Step::ToolCall, Step::FollowUpsWithToolCalls}}},
     {"NamedIgnoresServerFlag",
         {ToolChoiceMode::NamedFunction, ServerGuidance::Disabled, PromptState::NotApplicable,
             {{"echo", echoArgumentsSchema}}, "echo"},
-        {GrammarRoot::AssistantTurnGrammar, CallPolicy::ExactlyOneCall, 1}},
+        {{Step::ToolCall, Step::FollowUpsWithoutToolCalls},
+            {Step::AnalysisMessage, Step::MoreAnalysisThenCommentary, Step::ToolCall, Step::FollowUpsWithoutToolCalls},
+            {Step::CommentaryMessage, Step::MoreCommentary, Step::ToolCall, Step::FollowUpsWithoutToolCalls}}},
     {"NamedWithServerGuidanceEnabled",
         {ToolChoiceMode::NamedFunction, ServerGuidance::Enabled, PromptState::NotApplicable,
             {{"echo", echoArgumentsSchema}}, "echo"},
-        {GrammarRoot::AssistantTurnGrammar, CallPolicy::ExactlyOneCall, 1}},
+        {{Step::ToolCall, Step::FollowUpsWithoutToolCalls},
+            {Step::AnalysisMessage, Step::MoreAnalysisThenCommentary, Step::ToolCall, Step::FollowUpsWithoutToolCalls},
+            {Step::CommentaryMessage, Step::MoreCommentary, Step::ToolCall, Step::FollowUpsWithoutToolCalls}}},
 };
+
+std::string jsonString(std::string_view text) {
+    std::string json = "\"";
+    for (const char character : text) {
+        if (character == '"' || character == '\\') {
+            json += '\\';
+            json += character;
+        } else if (character == '\n') {
+            json += "\\n";
+        } else {
+            json += character;
+        }
+    }
+    return json + "\"";
+}
+
+std::string listOf(const std::vector<std::string>& items) {
+    std::string list = "[";
+    for (const auto& item : items) {
+        if (list.size() > 1) {
+            list += ",";
+        }
+        list += item;
+    }
+    return list + "]";
+}
+
+std::string tag(std::string_view begin, const std::string& content, std::string_view end) {
+    return R"({"type":"tag","begin":)" + jsonString(begin) + R"(,"content":)" + content + R"(,"end":)" + jsonString(end) + "}";
+}
+
+std::string regex(std::string_view pattern) {
+    return R"({"type":"regex","pattern":)" + jsonString(pattern) + "}";
+}
+
+std::string ebnf(std::string_view rules) {
+    return R"({"type":"grammar","grammar":)" + jsonString(rules) + "}";
+}
+
+std::string oneOf(const std::vector<std::string>& alternatives) {
+    return R"({"type":"or","elements":)" + listOf(alternatives) + "}";
+}
+
+std::string inOrder(const std::vector<std::string>& elements) {
+    return R"({"type":"sequence","elements":)" + listOf(elements) + "}";
+}
+
+std::string messages(const std::vector<std::string>& allowed, bool atLeastOne, bool stopAfterFirst) {
+    return R"({"type":"tags_with_separator","separator":"","tags":)" + listOf(allowed) +
+           R"(,"at_least_one":)" + (atLeastOne ? "true" : "false") +
+           R"(,"stop_after_first":)" + (stopAfterFirst ? "true" : "false") + "}";
+}
+
+const std::string anyText = R"({"type":"any_text"})";
+const std::string analysisMessage = tag("<|start|>assistant<|channel|>analysis<|message|>", anyText, "<|end|>");
+const std::string commentaryMessage = tag("<|start|>assistant<|channel|>commentary<|message|>", anyText, "<|end|>");
+const std::vector<std::string> finalMessages{
+    tag("<|start|>assistant<|channel|>final<|message|>", anyText, "<|return|>"),
+    tag("<|start|>assistant<|message|>", anyText, "<|return|>")};
+
+const std::string analysisThenCommentaryRules = R"(root ::= analysis* commentary*
+analysis ::= "<|start|>assistant<|channel|>analysis<|message|>" body "<|end|>"
+commentary ::= "<|start|>assistant<|channel|>commentary<|message|>" body "<|end|>"
+body ::= "" | [^<] body | "<" after-open
+after-open ::= "" | "<" after-open | "|" after-pipe | [^<|] body
+after-pipe ::= "" | "<" after-open | "e" after-e | [^<e] body
+after-e ::= "" | "<" after-open | "n" after-n | [^<n] body
+after-n ::= "" | "<" after-open | "d" after-d | [^<d] body
+after-d ::= "" | "<" after-open | "|" after-end-pipe | [^<|] body
+after-end-pipe ::= "" | "<" after-open | [^<>] body
+)";
+
+const std::string commentaryOnlyRules = R"(root ::= commentary*
+commentary ::= "<|start|>assistant<|channel|>commentary<|message|>" body "<|end|>"
+body ::= "" | [^<] body | "<" after-open
+after-open ::= "" | "<" after-open | "|" after-pipe | [^<|] body
+after-pipe ::= "" | "<" after-open | "e" after-e | [^<e] body
+after-e ::= "" | "<" after-open | "n" after-n | [^<n] body
+after-n ::= "" | "<" after-open | "d" after-d | [^<d] body
+after-d ::= "" | "<" after-open | "|" after-end-pipe | [^<|] body
+after-end-pipe ::= "" | "<" after-open | [^<>] body
+)";
+
+// Each tool can be called with its recipient right after the role, or after a commentary or analysis channel.
+std::vector<std::string> toolCallMessages(const OpenAIRequest& request) {
+    std::vector<std::string> calls;
+    for (const auto& [name, schema] : request.toolNameSchemaMap) {
+        const std::string arguments = R"({"type":"json_schema","json_schema":)" + schema.stringRepr + "}";
+        calls.push_back(tag("<|start|>assistant to=functions." + name,
+            inOrder({regex(R"(([ \t]+<\|channel\|>(commentary|analysis)([ \t]+json)?[ \t]*|[ \t]*)(<\|constrain\|>json)?<\|message\|>)"), arguments}),
+            "<|call|>"));
+        for (const std::string channel : {"commentary", "analysis"}) {
+            calls.push_back(tag("<|start|>assistant<|channel|>" + channel + " to=functions." + name,
+                inOrder({regex(R"([ \t]*(<\|constrain\|>json)?<\|message\|>)"), arguments}),
+                "<|call|>"));
+        }
+    }
+    return calls;
+}
+
+std::string fragment(Step step, const OpenAIRequest& request) {
+    const std::vector<std::string> toolCalls = toolCallMessages(request);
+    switch (step) {
+    case Step::ToolCall:
+        return oneOf(toolCalls);
+    case Step::AnalysisMessage:
+        return oneOf({analysisMessage});
+    case Step::CommentaryMessage:
+        return oneOf({commentaryMessage});
+    case Step::MoreAnalysisThenCommentary:
+        return ebnf(analysisThenCommentaryRules);
+    case Step::MoreCommentary:
+        return ebnf(commentaryOnlyRules);
+    case Step::FinalAnswer:
+        return messages(finalMessages, true, true);
+    case Step::FollowUpsWithToolCalls: {
+        std::vector<std::string> allowed{commentaryMessage};
+        allowed.insert(allowed.end(), toolCalls.begin(), toolCalls.end());
+        allowed.insert(allowed.end(), finalMessages.begin(), finalMessages.end());
+        return messages(allowed, false, false);
+    }
+    case Step::FollowUpsWithoutToolCalls: {
+        std::vector<std::string> allowed{commentaryMessage};
+        allowed.insert(allowed.end(), finalMessages.begin(), finalMessages.end());
+        return messages(allowed, false, false);
+    }
+    }
+    return {};
+}
+
+std::string expectedGrammarJson(const std::vector<Path>& paths, const OpenAIRequest& request) {
+    if (paths.empty()) {
+        return {};
+    }
+    std::vector<std::string> alternatives;
+    for (const auto& path : paths) {
+        std::vector<std::string> steps;
+        for (const Step step : path) {
+            steps.push_back(fragment(step, request));
+        }
+        alternatives.push_back(inOrder(steps));
+    }
+    return oneOf(alternatives);
+}
 
 #ifdef _WIN32
 const std::string gptOssTokenizerPath = getWindowsRepoRootPath() + "\\src\\test\\llm_testing\\OpenVINO\\gpt-oss-20b-int4-ov";
@@ -99,112 +275,13 @@ std::unique_ptr<ov::genai::Tokenizer> GptOssGrammarValidationTest::tokenizer;
 }  // namespace
 
 TEST_P(GptOssToolGuidanceConfigTest, BuildsExpectedGrammarForInput) {
-    using SOC = ov::genai::StructuredOutputConfig;
     const auto& testCase = GetParam();
     SCOPED_TRACE(testCase.name);
     const OpenAIRequest request = makeToolGuidanceRequest(testCase.input);
-    const bool namedChoice = testCase.expected.callPolicy == CallPolicy::ExactlyOneCall;
     const bool guidanceEnabled = testCase.input.serverGuidance == ServerGuidance::Enabled;
     GenerationConfigBuilder configBuilder{{}, "gptoss", guidanceEnabled, DecodingMethod::STANDARD};
     configBuilder.configureStructuredGeneration(request, {}, "gptoss");
-    const auto& config = configBuilder.getConfig();
-    ASSERT_EQ(config.structured_output_config.has_value(), testCase.expected.root == GrammarRoot::AssistantTurnGrammar);
-    if (testCase.expected.root == GrammarRoot::Absent)
-        return;
-
-    const auto& tag = std::get<SOC::StructuralTag>(*config.structured_output_config->structural_tags_config);
-    const auto initialMessages = std::get<std::shared_ptr<SOC::Union>>(tag);
-    ASSERT_FALSE(initialMessages->elements.empty());
-    bool foundTool = false;
-    bool foundReasoning = false;
-    bool foundFinal = false;
-    for (const auto& branch : initialMessages->elements) {
-        const auto sequence = std::get<std::shared_ptr<SOC::Concat>>(branch);
-        if (const auto* finalAnswer = std::get_if<std::shared_ptr<SOC::TagsWithSeparator>>(&sequence->elements.front())) {
-            foundFinal = true;
-            EXPECT_EQ(testCase.expected.callPolicy, CallPolicy::OptionalCalls);
-            EXPECT_EQ(sequence->elements.size(), 1);
-            EXPECT_TRUE((*finalAnswer)->at_least_one);
-            EXPECT_TRUE((*finalAnswer)->stop_after_first);
-            ASSERT_FALSE((*finalAnswer)->tags.empty());
-            for (const auto& message : (*finalAnswer)->tags) {
-                EXPECT_EQ(message.end, "<|return|>");
-                EXPECT_TRUE(std::holds_alternative<SOC::AnyText>(message.content));
-            }
-            continue;
-        }
-        const auto firstMessages = std::get<std::shared_ptr<SOC::Union>>(sequence->elements.front());
-        ASSERT_FALSE(firstMessages->elements.empty());
-        for (const auto& firstMessage : firstMessages->elements) {
-            const auto first = std::get<std::shared_ptr<SOC::Tag>>(firstMessage);
-            EXPECT_EQ(first->begin.find("<|start|>assistant"), 0);
-            if (first->end == "<|call|>") {
-                foundTool = true;
-                EXPECT_NE(first->begin.find("to=functions."), std::string::npos);
-                if (namedChoice) {
-                    EXPECT_NE(first->begin.find("functions.echo"), std::string::npos);
-                }
-                const auto body = std::get<std::shared_ptr<SOC::Concat>>(first->content);
-                const auto argumentsSchema = std::get<SOC::JSONSchema>(body->elements.back()).value;
-                const std::string recipientPrefix = "to=functions.";
-                const auto recipientPos = first->begin.find(recipientPrefix);
-                ASSERT_NE(recipientPos, std::string::npos);
-                const auto toolName = first->begin.substr(recipientPos + recipientPrefix.size());
-                const auto expectedTool = std::find_if(testCase.input.tools.begin(), testCase.input.tools.end(),
-                    [&toolName](const ToolDefinition& tool) { return tool.name == toolName; });
-                ASSERT_NE(expectedTool, testCase.input.tools.end());
-                EXPECT_EQ(argumentsSchema, expectedTool->parametersSchema);
-                const auto afterCall = std::get<std::shared_ptr<SOC::TagsWithSeparator>>(sequence->elements.back());
-                bool allowsAnotherCall = false;
-                for (const auto& message : afterCall->tags) {
-                    allowsAnotherCall = allowsAnotherCall || message.end == "<|call|>";
-                }
-                EXPECT_EQ(allowsAnotherCall, !namedChoice);
-            } else if (first->end == "<|end|>") {
-                foundReasoning = true;
-                EXPECT_TRUE(std::holds_alternative<SOC::AnyText>(first->content));
-                ASSERT_GE(sequence->elements.size(), 3);
-                const auto& preamble = std::get<SOC::EBNF>(sequence->elements[1]).value;
-                if (first->begin.find("<|channel|>commentary") != std::string::npos) {
-                    EXPECT_NE(preamble.find("root ::= commentary*"), std::string::npos);
-                    EXPECT_EQ(preamble.find("root ::= analysis* commentary*"), std::string::npos);
-                } else {
-                    EXPECT_NE(preamble.find("root ::= analysis* commentary*"), std::string::npos);
-                }
-                if (sequence->elements.size() == 4) {
-                    const auto toolCalls = std::get<std::shared_ptr<SOC::Union>>(sequence->elements[2]);
-                    ASSERT_FALSE(toolCalls->elements.empty());
-                    for (const auto& call : toolCalls->elements) {
-                        EXPECT_EQ(std::get<std::shared_ptr<SOC::Tag>>(call)->end, "<|call|>");
-                    }
-                    const auto afterCall = std::get<std::shared_ptr<SOC::TagsWithSeparator>>(sequence->elements[3]);
-                    for (const auto& message : afterCall->tags) {
-                        if (message.end == "<|end|>") {
-                            EXPECT_EQ(message.begin.find("<|channel|>analysis"), std::string::npos);
-                        }
-                    }
-                } else {
-                    EXPECT_EQ(testCase.expected.callPolicy, CallPolicy::OptionalCalls);
-                    foundFinal = true;
-                    const auto finalAnswer = std::get<std::shared_ptr<SOC::TagsWithSeparator>>(sequence->elements[2]);
-                    EXPECT_TRUE(finalAnswer->at_least_one);
-                    EXPECT_TRUE(finalAnswer->stop_after_first);
-                    EXPECT_TRUE(finalAnswer->separator.empty());
-                    ASSERT_FALSE(finalAnswer->tags.empty());
-                    for (const auto& finalMessage : finalAnswer->tags) {
-                        EXPECT_EQ(finalMessage.end, "<|return|>");
-                    }
-                }
-            } else {
-                foundFinal = true;
-                EXPECT_EQ(first->end, "<|return|>");
-                EXPECT_EQ(testCase.expected.callPolicy, CallPolicy::OptionalCalls);
-            }
-        }
-    }
-    EXPECT_TRUE(foundTool);
-    EXPECT_TRUE(foundReasoning);
-    EXPECT_EQ(foundFinal, testCase.expected.callPolicy == CallPolicy::OptionalCalls);
+    expectGrammarJson(configBuilder.getConfig(), expectedGrammarJson(testCase.expectedPaths, request));
 }
 
 TEST(GptOssGrammarFailureTest, ExplicitChoiceDoesNotFallBackWhenGrammarSetupFails) {
@@ -259,4 +336,4 @@ TEST_F(GptOssGrammarValidationTest, ExplicitChoicesRejectUnsupportedToolSchema) 
 
 INSTANTIATE_TEST_SUITE_P(ExplicitScenarios, GptOssToolGuidanceConfigTest,
     ::testing::ValuesIn(gptOssGrammarCases),
-    [](const ::testing::TestParamInfo<ToolGuidanceCase>& info) { return info.param.name; });
+    [](const ::testing::TestParamInfo<GptOssGrammarCase>& info) { return info.param.name; });

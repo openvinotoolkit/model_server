@@ -29,48 +29,137 @@ namespace {
 const std::string parameterlessFunctionSchema =
     R"({"additionalProperties":false,"properties":{},"type":"object"})";
 
-const std::vector<ToolGuidanceCase> qwen3CoderGrammarCases{
+const std::vector<SerializedToolGrammarCase> qwen3CoderGrammarCases{
     {"AutoGuidanceDisabled",
         {ToolChoiceMode::Auto, ServerGuidance::Disabled, PromptState::Ordinary,
             {{"weather", weatherAndForecastArgumentsSchema}, {"forecast", weatherAndForecastArgumentsSchema}}, {}},
-        {GrammarRoot::Absent, CallPolicy::NotApplied, 0}},
+        ""},
     {"AutoGuidanceEnabled",
         {ToolChoiceMode::Auto, ServerGuidance::Enabled, PromptState::Ordinary,
             {{"weather", weatherAndForecastArgumentsSchema}, {"forecast", weatherAndForecastArgumentsSchema}}, {}},
-        {GrammarRoot::ToolGrammar, CallPolicy::OptionalCalls, 2}},
+        R"json({
+  "type": "triggered_tags",
+  "triggers": ["<tool_call>"],
+  "tags": [
+    {"type": "tag", "begin": "<tool_call>\n<function=forecast>\n",
+     "content": {"type": "qwen_xml_parameter", "json_schema": {"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}},
+     "end": "\n</function>\n</tool_call>"},
+    {"type": "tag", "begin": "<tool_call>\n<function=weather>\n",
+     "content": {"type": "qwen_xml_parameter", "json_schema": {"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}},
+     "end": "\n</function>\n</tool_call>"}
+  ],
+  "at_least_one": false,
+  "stop_after_first": false
+})json"},
     {"AutoGuidanceWithOpenReasoning",
         {ToolChoiceMode::Auto, ServerGuidance::Enabled, PromptState::OpenReasoning,
             {{"weather", weatherAndForecastArgumentsSchema}, {"forecast", weatherAndForecastArgumentsSchema}}, {}},
-        {GrammarRoot::ReasoningThenToolGrammar, CallPolicy::OptionalCalls, 2}},
+        R"json({
+  "type": "sequence",
+  "elements": [
+    {"type": "tag", "begin": "", "content": {"type": "any_text"}, "end": "</think>"},
+    {
+      "type": "triggered_tags",
+      "triggers": ["<tool_call>"],
+      "tags": [
+        {"type": "tag", "begin": "<tool_call>\n<function=forecast>\n",
+         "content": {"type": "qwen_xml_parameter", "json_schema": {"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}},
+         "end": "\n</function>\n</tool_call>"},
+        {"type": "tag", "begin": "<tool_call>\n<function=weather>\n",
+         "content": {"type": "qwen_xml_parameter", "json_schema": {"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}},
+         "end": "\n</function>\n</tool_call>"}
+      ],
+      "at_least_one": false,
+      "stop_after_first": false
+    }
+  ]
+})json"},
     {"AutoGuidanceEnabledWithoutTools",
         {ToolChoiceMode::Auto, ServerGuidance::Enabled, PromptState::Ordinary, {}, {}},
-        {GrammarRoot::Absent, CallPolicy::NotApplied, 0}},
+        ""},
     {"RequiredChoiceIgnoresDisabledFlag",
         {ToolChoiceMode::Required, ServerGuidance::Disabled, PromptState::Ordinary,
             {{"weather", weatherAndForecastArgumentsSchema}, {"forecast", weatherAndForecastArgumentsSchema}}, {}},
-        {GrammarRoot::ToolGrammar, CallPolicy::AtLeastOneCall, 2}},
+        R"json({
+  "type": "triggered_tags",
+  "triggers": ["<tool_call>"],
+  "tags": [
+    {"type": "tag", "begin": "<tool_call>\n<function=forecast>\n",
+     "content": {"type": "qwen_xml_parameter", "json_schema": {"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}},
+     "end": "\n</function>\n</tool_call>"},
+    {"type": "tag", "begin": "<tool_call>\n<function=weather>\n",
+     "content": {"type": "qwen_xml_parameter", "json_schema": {"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}},
+     "end": "\n</function>\n</tool_call>"}
+  ],
+  "at_least_one": true,
+  "stop_after_first": false
+})json"},
     {"RequiredChoiceClosesOpenReasoningFirst",
         {ToolChoiceMode::Required, ServerGuidance::Disabled, PromptState::OpenReasoning,
             {{"weather", weatherAndForecastArgumentsSchema}, {"forecast", weatherAndForecastArgumentsSchema}}, {}},
-        {GrammarRoot::ReasoningThenToolGrammar, CallPolicy::AtLeastOneCall, 2}},
+        R"json({
+  "type": "sequence",
+  "elements": [
+    {"type": "tag", "begin": "", "content": {"type": "any_text"}, "end": "</think>"},
+    {
+      "type": "triggered_tags",
+      "triggers": ["<tool_call>"],
+      "tags": [
+        {"type": "tag", "begin": "<tool_call>\n<function=forecast>\n",
+         "content": {"type": "qwen_xml_parameter", "json_schema": {"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}},
+         "end": "\n</function>\n</tool_call>"},
+        {"type": "tag", "begin": "<tool_call>\n<function=weather>\n",
+         "content": {"type": "qwen_xml_parameter", "json_schema": {"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}},
+         "end": "\n</function>\n</tool_call>"}
+      ],
+      "at_least_one": true,
+      "stop_after_first": false
+    }
+  ]
+})json"},
     {"NamedChoiceIgnoresDisabledFlag",
         {ToolChoiceMode::NamedFunction, ServerGuidance::Disabled, PromptState::Ordinary,
             {{"weather", weatherAndForecastArgumentsSchema}}, "weather"},
-        {GrammarRoot::ToolGrammar, CallPolicy::ExactlyOneCall, 1}},
+        R"json({
+  "type": "triggered_tags",
+  "triggers": ["<tool_call>"],
+  "tags": [
+    {"type": "tag", "begin": "<tool_call>\n<function=weather>\n",
+     "content": {"type": "qwen_xml_parameter", "json_schema": {"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}},
+     "end": "\n</function>\n</tool_call>"}
+  ],
+  "at_least_one": true,
+  "stop_after_first": true
+})json"},
     {"NamedChoiceClosesOpenReasoningFirst",
         {ToolChoiceMode::NamedFunction, ServerGuidance::Disabled, PromptState::OpenReasoning,
             {{"weather", weatherAndForecastArgumentsSchema}}, "weather"},
-        {GrammarRoot::ReasoningThenToolGrammar, CallPolicy::ExactlyOneCall, 1}},
+        R"json({
+  "type": "sequence",
+  "elements": [
+    {"type": "tag", "begin": "", "content": {"type": "any_text"}, "end": "</think>"},
+    {
+      "type": "triggered_tags",
+      "triggers": ["<tool_call>"],
+      "tags": [
+        {"type": "tag", "begin": "<tool_call>\n<function=weather>\n",
+         "content": {"type": "qwen_xml_parameter", "json_schema": {"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}},
+         "end": "\n</function>\n</tool_call>"}
+      ],
+      "at_least_one": true,
+      "stop_after_first": true
+    }
+  ]
+})json"},
 };
 
 }  // namespace
 
-class Qwen3CoderToolGuidanceConfigTest : public ::testing::TestWithParam<ToolGuidanceCase> {};
+class Qwen3CoderToolGuidanceConfigTest : public ::testing::TestWithParam<SerializedToolGrammarCase> {};
 
 TEST_P(Qwen3CoderToolGuidanceConfigTest, BuildsExpectedGrammarForInput) {
     const auto& testCase = GetParam();
     SCOPED_TRACE(testCase.name);
-    using SOC = ov::genai::StructuredOutputConfig;
     const OpenAIRequest request = makeToolGuidanceRequest(testCase.input);
 
     const std::string prompt = testCase.input.promptState == PromptState::OpenReasoning ? "<think>\n" : "";
@@ -80,45 +169,12 @@ TEST_P(Qwen3CoderToolGuidanceConfigTest, BuildsExpectedGrammarForInput) {
     const bool guidanceEnabled = testCase.input.serverGuidance == ServerGuidance::Enabled;
     GenerationConfigBuilder builder{{}, "qwen3coder", guidanceEnabled, DecodingMethod::STANDARD};
     builder.configureStructuredGeneration(request, context, "qwen3");
-    const auto& config = builder.getConfig();
-    const bool grammarExpected = testCase.expected.root != GrammarRoot::Absent;
-    ASSERT_EQ(config.structured_output_config.has_value(), grammarExpected);
-    if (!grammarExpected)
-        return;
-
-    const auto& root = std::get<SOC::StructuralTag>(*config.structured_output_config->structural_tags_config);
-    std::shared_ptr<SOC::TriggeredTags> tags;
-    if (testCase.expected.root == GrammarRoot::ReasoningThenToolGrammar) {
-        const auto sequence = std::get<std::shared_ptr<SOC::Concat>>(root);
-        ASSERT_EQ(sequence->elements.size(), 2);
-        const auto reasoning = std::get<std::shared_ptr<SOC::Tag>>(sequence->elements[0]);
-        EXPECT_TRUE(reasoning->begin.empty());
-        EXPECT_EQ(reasoning->end, "</think>");
-        EXPECT_TRUE(std::holds_alternative<SOC::AnyText>(reasoning->content));
-        tags = std::get<std::shared_ptr<SOC::TriggeredTags>>(sequence->elements[1]);
-    } else {
-        tags = std::get<std::shared_ptr<SOC::TriggeredTags>>(root);
-    }
-
-    EXPECT_EQ(testCase.expected.root == GrammarRoot::ReasoningThenToolGrammar,
-        testCase.input.promptState == PromptState::OpenReasoning);
-    ASSERT_EQ(tags->triggers, std::vector<std::string>{"<tool_call>"});
-    ASSERT_EQ(tags->tags.size(), testCase.expected.selectableTools);
-    EXPECT_EQ(tags->at_least_one, testCase.expected.callPolicy == CallPolicy::AtLeastOneCall ||
-                                      testCase.expected.callPolicy == CallPolicy::ExactlyOneCall);
-    EXPECT_EQ(tags->stop_after_first, testCase.expected.callPolicy == CallPolicy::ExactlyOneCall);
-    for (const auto& tag : tags->tags) {
-        EXPECT_EQ(tag.end, "\n</function>\n</tool_call>");
-        EXPECT_EQ(std::get<SOC::QwenXMLParametersFormat>(tag.content).json_schema, weatherAndForecastArgumentsSchema);
-    }
-    if (testCase.expected.callPolicy == CallPolicy::ExactlyOneCall) {
-        EXPECT_EQ(tags->tags.front().begin, "<tool_call>\n<function=weather>\n");
-    }
+    expectGrammarJson(builder.getConfig(), testCase.expectedGrammarJson);
 }
 
 INSTANTIATE_TEST_SUITE_P(ExplicitScenarios, Qwen3CoderToolGuidanceConfigTest,
     ::testing::ValuesIn(qwen3CoderGrammarCases),
-    [](const ::testing::TestParamInfo<ToolGuidanceCase>& info) { return info.param.name; });
+    [](const ::testing::TestParamInfo<SerializedToolGrammarCase>& info) { return info.param.name; });
 
 struct ParameterlessSchemaCase {
     const char* name;
@@ -133,7 +189,6 @@ const std::vector<ParameterlessSchemaCase> parameterlessSchemaCases{
 class Qwen3CoderParameterlessSchemaConfigTest : public ::testing::TestWithParam<ParameterlessSchemaCase> {};
 
 TEST_P(Qwen3CoderParameterlessSchemaConfigTest, UsesEmptyParameterBlock) {
-    using SOC = ov::genai::StructuredOutputConfig;
     const auto& testCase = GetParam();
     SCOPED_TRACE(testCase.name);
     rapidjson::Document schemaDoc;
@@ -145,15 +200,17 @@ TEST_P(Qwen3CoderParameterlessSchemaConfigTest, UsesEmptyParameterBlock) {
     request.toolNameSchemaMap.emplace("clock", ToolSchemaWrapper{parsedSchema, parameterlessFunctionSchema});
     GenerationConfigBuilder builder{{}, "qwen3coder", false, DecodingMethod::STANDARD};
     builder.configureStructuredGeneration(request, {}, "");
-    ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
-    const auto& structuralTag = std::get<SOC::StructuralTag>(*builder.getConfig().structured_output_config->structural_tags_config);
-    const auto tags = std::get<std::shared_ptr<SOC::TriggeredTags>>(structuralTag);
-    ASSERT_EQ(tags->tags.size(), 1);
-    EXPECT_EQ(tags->tags.front().begin, "<tool_call>\n<function=clock>\n");
-    EXPECT_EQ(std::get<SOC::Regex>(tags->tags.front().content).value, R"([ \t\r\n]*)");
-    EXPECT_EQ(tags->tags.front().end, "\n</function>\n</tool_call>");
-    EXPECT_TRUE(tags->at_least_one);
-    EXPECT_FALSE(tags->stop_after_first);
+    expectGrammarJson(builder.getConfig(), R"json({
+  "type": "triggered_tags",
+  "triggers": ["<tool_call>"],
+  "tags": [
+    {"type": "tag", "begin": "<tool_call>\n<function=clock>\n",
+     "content": {"type": "regex", "pattern": "[ \\t\\r\\n]*"},
+     "end": "\n</function>\n</tool_call>"}
+  ],
+  "at_least_one": true,
+  "stop_after_first": false
+})json");
     EXPECT_EQ(request.toolNameSchemaMap.at("clock").stringRepr, parameterlessFunctionSchema);
 }
 
@@ -162,16 +219,21 @@ INSTANTIATE_TEST_SUITE_P(ParsedSchemaPointer, Qwen3CoderParameterlessSchemaConfi
     [](const ::testing::TestParamInfo<ParameterlessSchemaCase>& info) { return info.param.name; });
 
 TEST(Qwen3CoderToolGuidanceConfigTest, EmptyPropertiesWithExtraConstraintsKeepSchemaConversion) {
-    using SOC = ov::genai::StructuredOutputConfig;
     const std::string schema = R"({"type":"object","properties":{},"additionalProperties":false,"minProperties":1})";
     OpenAIRequest request;
     request.toolChoice = ToolChoiceMode::Required;
     request.toolNameSchemaMap.emplace("clock", ToolSchemaWrapper{nullptr, schema});
     GenerationConfigBuilder builder{{}, "qwen3coder", false, DecodingMethod::STANDARD};
     builder.configureStructuredGeneration(request, {}, "");
-    ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
-    const auto& structuralTag = std::get<SOC::StructuralTag>(*builder.getConfig().structured_output_config->structural_tags_config);
-    const auto tags = std::get<std::shared_ptr<SOC::TriggeredTags>>(structuralTag);
-    ASSERT_EQ(tags->tags.size(), 1);
-    EXPECT_EQ(std::get<SOC::QwenXMLParametersFormat>(tags->tags.front().content).json_schema, schema);
+    expectGrammarJson(builder.getConfig(), R"json({
+  "type": "triggered_tags",
+  "triggers": ["<tool_call>"],
+  "tags": [
+    {"type": "tag", "begin": "<tool_call>\n<function=clock>\n",
+     "content": {"type": "qwen_xml_parameter", "json_schema": {"type":"object","properties":{},"additionalProperties":false,"minProperties":1}},
+     "end": "\n</function>\n</tool_call>"}
+  ],
+  "at_least_one": true,
+  "stop_after_first": false
+})json");
 }
