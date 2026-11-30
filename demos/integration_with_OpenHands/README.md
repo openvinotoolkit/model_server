@@ -41,8 +41,8 @@ mkdir -p "${MODEL_CACHE_DIR:-${HOME}/ovms-openhands/models}"
 > ```bash
 > export MODEL_ID="OpenVINO/gpt-oss-20b-int4-ov"
 > ```
-
-For gated models, set `HF_TOKEN` in your shell before starting Compose. The token is passed to the OVMS container; avoid putting it in the Compose file or shell history.
+>
+> For gated models, set `HF_TOKEN` in your shell before starting Compose. The token is passed to the OVMS container; avoid putting it in the Compose file or shell history.
 
 Select the Compose profile based on whether a render device is present, then start the services. The GPU profile passes `/dev/dri` to OVMS; the CPU profile does not:
 
