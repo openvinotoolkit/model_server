@@ -7,7 +7,7 @@ OpenVINO Model Server includes now the `chat/completions` endpoint using OpenAI 
 Please see the [OpenAI API Reference](https://platform.openai.com/docs/api-reference/chat) for more information on the API.
 The endpoint is exposed via a path:
 
-<b>http://server_name:port/v3/chat/completions</b>
+<b>http://server_name:port/v1/chat/completions</b>
 
 ### Example request
 
@@ -16,7 +16,7 @@ The endpoint is exposed via a path:
 :sync: unary
 
 ```
-curl http://localhost/v3/chat/completions \
+curl http://localhost:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
     "model": "llama3",
@@ -39,7 +39,7 @@ curl http://localhost/v3/chat/completions \
 :sync: stream
 
 ```
-curl http://localhost/v3/chat/completions \
+curl http://localhost:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
     "model": "llama3",
@@ -114,7 +114,7 @@ data: [DONE]
 In case of VLM models, the request can include the images in three different formats:
 1) Base64 encoding:
 ```
-curl http://localhost/v3/chat/completions \
+curl http://localhost:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
     "model": "llava",
@@ -142,7 +142,7 @@ curl http://localhost/v3/chat/completions \
 
 2) Image url:
 ```
-curl http://localhost/v3/chat/completions \
+curl http://localhost:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
     "model": "llava",
@@ -171,7 +171,7 @@ curl http://localhost/v3/chat/completions \
 
 3) Image from local filesystem:
 ```
-curl http://localhost/v3/chat/completions \
+curl http://localhost:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
     "model": "llava",

@@ -7,12 +7,12 @@ OpenVINO Model Server includes now the `responses` endpoint using OpenAI API.
 Please see the [OpenAI API Reference](https://developers.openai.com/api/reference/resources/responses/methods/create) for more information on the API.
 The endpoint is exposed via a path:
 
-<b>http://server_name:port/v3/responses</b>
+<b>http://server_name:port/v1/responses</b>
 
 ### Example request
 
 ```
-curl http://localhost/v3/responses \
+curl http://localhost:8000/v1/responses \
   -H "Content-Type: application/json" \
   -d '{
     "model": "llama3",
@@ -66,7 +66,7 @@ curl http://localhost/v3/responses \
 
 In case of VLM models, the request can include images:
 ```
-curl http://localhost/v3/responses \
+curl http://localhost:8000/v1/responses \
   -H "Content-Type: application/json" \
   -d '{
     "model": "llava",
@@ -265,7 +265,7 @@ The stream is terminated by a `data: [DONE]` message.
 OpenAI python client supports a limited list of parameters. Those native to OpenVINO Model Server, can be passed inside a generic container parameter `extra_body`. Below is an example how to encapsulate `top_k` value.
 ```{code} python
 from openai import OpenAI
-client = OpenAI(base_url="http://localhost:8000/v3", api_key="unused")
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="unused")
 response = client.responses.create(
     model="llama3",
     input="What is OpenVINO?",
