@@ -199,6 +199,29 @@ whitelisted_libraries = {
     OvmsType.WINDOWS: {"default": libraries[OvmsBaseType.WINDOWS]},
 }
 
+# Libraries in /usr/lib64 not owned by any rpm (GPU and NPU stack built from source in Dockerfile.redhat)
+whitelisted_system_libraries = {
+    OvmsType.REDHAT_GPU: {"default": {
+        'libiga64.so',
+        'libigc.so',
+        'libigdfcl.so',
+        'libigdgmm.so',
+        'libigdrcl.so',
+        'libocloc.so',
+        'libopencl-clang.so',
+        'libopenvino_intel_npu_compiler.so',
+        'libopenvino_intel_npu_compiler_loader.so',
+        'libtbb.so',
+        'libtbbmalloc.so',
+        'libtbbmalloc_proxy.so',
+        'libze_intel_gpu.so',
+        'libze_intel_npu.so',
+        'libze_loader.so',
+        'libze_tracing_layer.so',
+        'libze_validation_layer.so',
+    }},
+}
+
 # Apt/yum packages
 packages = {
     OvmsBaseType.UBUNTU: {
@@ -284,7 +307,7 @@ packages = {
         'python3.12-libs',
         'python3.12-pip-wheel',
     },
-    OvmsBaseType.REDHAT_GPU: set(),
+    OvmsBaseType.REDHAT_GPU: set(), # empty since packages are not installed with rpm (libs are checked in another step)
 }
 
 whitelisted_packages = {
