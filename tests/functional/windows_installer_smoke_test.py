@@ -33,7 +33,7 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "docker_compose_fixtures"
-BASE_CASES = ("invalid-mode", "python-none", "system-python", "embedded-python", "components-flag", "service")
+BASE_CASES = ("invalid-mode", "python-none", "system-python", "embedded-python", "components-flag", "service", "repair")
 COMPONENTS = (
     "core",
     "python_system",
@@ -259,6 +259,98 @@ def service_lifecycle_check(installer: Path, work_root: Path) -> str:
         shutil.rmtree(data_dir, ignore_errors=True)
         uninstall(install_dir)
         shutil.rmtree(install_work_root, ignore_errors=True)
+
+
+def repair_flow_check(installer: Path, work_root: Path) -> str:
+    """End-to-end repair-package.ps1 check. Installs a package with several optional
+    components, then simulates exactly what a real repair encounters: a component
+    deselected via install-options.json (mirroring WriteOptionalInstallSelection), a
+    required file that went missing, a stale leftover file from a previous package, and
+    missing settings.json/config.json. Verifies repair-package.ps1 restores the missing
+    file from the package source (mirroring OVMSInstaller.iss's CurStepChanged, which
+    invokes repair-package.ps1 with -PackageSource "{app}" immediately after Inno Setup
+    re-extracts the full payload), removes the stale file and the deselected-component
+    artifacts, and regenerates the missing configuration files."""
+    components = "core,python_embedded,opencv_mp,onnx_frontend,paddle_frontend"
+    artifacts = ("ovms.exe", "python\\python.exe", "python\\pyovms.pyd", "opencv_world4140.dll",
+                "openvino_onnx_frontend.dll", "openvino_paddle_frontend.dll")
+    install_dir = install_component(installer, work_root, "embedded", components, artifacts)
+    try:
+        data_dir = Path(os.environ.get("LOCALAPPDATA", "")) / "OVMS"
+        options_path = data_dir / "install-options.json"
+        if not options_path.is_file():
+            raise RuntimeError(f"missing install-options.json after install: {options_path}")
+
+        # Snapshot the freshly-installed, fully-populated package payload. This mirrors what
+        # repair-package.ps1 sees as -PackageSource in the real installer-driven repair flow,
+        # letting us simulate missing/stale files against a known-good reference without a
+        # second full installer run.
+        package_source = work_root / "package_source"
+        shutil.copytree(install_dir, package_source)
+
+        # Simulate the user re-running the installer and deselecting onnx_frontend and
+        # paddle_frontend: overwrite install-options.json the same way
+        # WriteOptionalInstallSelection would, keeping opencv_mp/python_embedded selected.
+        options = json.loads(options_path.read_text(encoding="utf-8"))
+        options["openvino_frontends"]["onnx"] = False
+        options["openvino_frontends"]["paddle"] = False
+        options_path.write_text(json.dumps(options), encoding="utf-8")
+
+        # Simulate corruption: a required, still-selected file goes missing...
+        missing_file = install_dir / "opencv_world4140.dll"
+        missing_file.unlink()
+        # ...and a stale leftover file from a previous package version is left behind.
+        stale_file = install_dir / "stale_leftover_file.dll"
+        stale_file.write_bytes(b"stale")
+
+        # settings.json/models/config.json are normally created by configure-ovms.ps1 during
+        # install; delete them to verify repair-package.ps1 regenerates them when missing.
+        settings_path = data_dir / "settings.json"
+        config_path = data_dir / "models" / "config.json"
+        settings_path.unlink(missing_ok=True)
+        config_path.unlink(missing_ok=True)
+
+        scripts_dir = install_dir / "scripts"
+        repair_result = run([
+            "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+            "-File", str(scripts_dir / "repair-package.ps1"),
+            "-InstallDir", str(install_dir), "-DataDir", str(data_dir),
+            "-PackageSource", str(package_source),
+        ])
+        if repair_result.returncode:
+            raise RuntimeError(f"repair-package.ps1 failed: {repair_result.stdout[-3000:]}")
+
+        onnx_dll = install_dir / "openvino_onnx_frontend.dll"
+        paddle_dll = install_dir / "openvino_paddle_frontend.dll"
+        if onnx_dll.exists():
+            raise RuntimeError("repair did not remove deselected onnx_frontend artifact")
+        if paddle_dll.exists():
+            raise RuntimeError("repair did not remove deselected paddle_frontend artifact")
+
+        if stale_file.exists():
+            raise RuntimeError("repair did not remove stale leftover file")
+
+        if not missing_file.is_file():
+            raise RuntimeError("repair did not restore the missing opencv_world4140.dll from the package source")
+
+        python_exe = install_dir / "python" / "python.exe"
+        pyovms = install_dir / "python" / "pyovms.pyd"
+        if not python_exe.is_file() or not pyovms.is_file():
+            raise RuntimeError("repair unexpectedly removed still-selected python_embedded artifacts")
+
+        if not settings_path.is_file():
+            raise RuntimeError("repair did not regenerate missing settings.json")
+        if not config_path.is_file():
+            raise RuntimeError("repair did not regenerate missing models/config.json")
+
+        version_result = run([str(install_dir / "ovms.exe"), "--version"], timeout=30)
+        if version_result.returncode:
+            raise RuntimeError(f"ovms.exe --version failed after repair: {version_result.stdout[-2000:]}")
+
+        return ("Repair restored a missing file, removed a stale file and two deselected-component "
+                "artifacts, regenerated settings.json/config.json, and ovms.exe --version succeeded")
+    finally:
+        uninstall(install_dir)
 
 
 def start_and_check(install_dir: Path) -> str:
@@ -524,6 +616,13 @@ def check_case(case: str, installer: Path) -> list[tuple[str, bool, str]]:
                              "elevated (Administrator) session")]
                 try:
                     summary = service_lifecycle_check(installer, work_root)
+                    return [("", True, summary)]
+                except Exception as error:
+                    return [("", False, str(error))]
+
+            if case == "repair":
+                try:
+                    summary = repair_flow_check(installer, work_root)
                     return [("", True, summary)]
                 except Exception as error:
                     return [("", False, str(error))]
