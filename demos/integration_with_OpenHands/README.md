@@ -44,20 +44,19 @@ export MODEL_ID="OpenVINO/gpt-oss-20b-int4-ov"
 
 For gated models, set `HF_TOKEN` in your shell before starting Compose. The token is passed to the OVMS container; avoid putting it in the Compose file or shell history.
 
-By default, OVMS selects a target device from those available inside its container. Start without passing GPU devices to the container:
+Select the Compose profile based on whether a render device is present, then start the services. The GPU profile passes `/dev/dri` to OVMS; the CPU profile does not:
 
 ```bash
+if ls /dev/dri/render* >/dev/null 2>&1; then
+  export COMPOSE_PROFILES=gpu
+  export GPU_DEVICE_GID="$(stat -c '%g' /dev/dri/render* | head -n 1)"
+else
+  export COMPOSE_PROFILES=cpu
+fi
 docker compose -f compose.yaml up -d
 ```
 
-To make an Intel GPU available to OVMS, grant the container access to the render device and use the GPU override:
-
-```bash
-export GPU_DEVICE_GID="$(stat -c '%g' /dev/dri/render* | head -n 1)"
-docker compose -f compose.yaml -f compose.gpu.yaml up -d
-```
-
-To select a device explicitly, export `TARGET_DEVICE` (for example, `CPU` or `GPU`) before starting Compose. Unset it to let OVMS choose automatically. The GPU override is still required for GPU access.
+OVMS selects a target device from those available inside its container. To select a device explicitly, export `TARGET_DEVICE` (for example, `CPU` or `GPU`) before starting Compose. Unset it to let OVMS choose automatically. A render device does not necessarily mean that a supported Intel GPU is available.
 
 The default published ports are `8000` for OVMS and `3000` for OpenHands. To change them, export `OVMS_REST_PORT` and `OPENHANDS_PORT` before starting Compose. `MODEL_CACHE_DIR` changes the cache location and `OVMS_IMAGE` overrides the default `openvino/model_server:weekly` image. OpenHands starts while OVMS downloads and loads the model.
 
@@ -87,13 +86,25 @@ The served model name is always `ovms-model`, including when `MODEL_ID` is chang
 
 Open [http://localhost:3000/canvas](http://localhost:3000/canvas), or use the configured `OPENHANDS_PORT`. OpenHands Agent Canvas 1.46.0 stores its settings and conversations in a Docker volume. Settings from the previous 0.59 demo are not imported, and the existing `.openhands` directory is left unchanged.
 
-On a fresh installation, the `openhands-init` service creates and activates an `ovms` LLM profile with native tool calling enabled. Select the OpenHands agent during first-time setup. Existing LLM profiles are preserved; if your active profile uses a previous model name, update it in **Settings** > **LLM**. The OVMS profile uses:
+On the welcome screen, select **Skip for now**:
 
-* **Model:** `openai/ovms-model`
+![OpenHands welcome screen](screenshots/welcome_screen.jpg)
+
+On the main screen, select **Set up LLM**:
+
+![OpenHands main screen before LLM setup](screenshots/main_screen_before_setup.jpg)
+
+Select **Add LLM Profile**, then **Advanced**, and enter:
+
+* **Profile Name:** `ovms-model`
+* **Custom Model:** `openai/ovms-model`
 * **Base URL:** `http://ovms-llm:8000/v3`
 * **API Key:** `unused`
+* **Native tool calling:** enabled
 
-The backend must be able to reach the base URL; `localhost` inside the OpenHands container does not refer to OVMS.
+![OpenHands LLM profile setup](screenshots/setup_screen.jpg)
+
+Save and select the profile before starting a task. Existing profiles are preserved; update any profile that uses a previous model name. The backend must be able to reach the base URL; `localhost` inside the OpenHands container does not refer to OVMS.
 
 Create a task such as:
 
@@ -101,12 +112,14 @@ Create a task such as:
 Create a Python function that calculates the factorial of a number and run a test.
 ```
 
+![Completed OpenHands factorial task](screenshots/task_finished.jpg)
+
 OpenHands should write the implementation and execute the test inside the Agent Canvas container. Choose a model that supports tool calling. Conversations share the container environment; this deployment does not create a separate sandbox container for each conversation. Do not mount sensitive host directories into it.
 
 If the UI or backend does not start, inspect its logs:
 
 ```bash
-docker compose -f compose.yaml logs openhands openhands-init
+docker compose -f compose.yaml logs openhands
 ```
 
 > The OVMS base URL is an internal Docker network address. Use `http://localhost:8000/v3` only for clients running directly on the host.
@@ -114,7 +127,7 @@ docker compose -f compose.yaml logs openhands openhands-init
 To confirm that requests reach OVMS, run:
 
 ```bash
-docker compose -f compose.yaml logs -f ovms-llm
+docker compose -f compose.yaml logs -f
 ```
 
 ## Container Management
@@ -128,7 +141,7 @@ docker compose -f compose.yaml restart
 docker compose -f compose.yaml down
 ```
 
-For a GPU deployment, include `-f compose.gpu.yaml` in these commands as well. After changing the model, device, image, or ports, run the appropriate `up -d` command again to recreate the affected containers. The old generated `docker-compose.yml`, if present, is not used by these commands.
+These commands use `COMPOSE_PROFILES` from the startup steps; set it again in a new shell. To switch profiles, run `down` with the current profile before starting the other one; this preserves the model cache and OpenHands data. After changing the model, device, image, or ports, run `up -d` again to recreate the affected containers. The old generated `docker-compose.yml`, if present, is not used by these commands.
 
 ## References
 
