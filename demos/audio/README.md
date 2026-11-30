@@ -190,21 +190,9 @@ For synthetic and real-text benchmark examples, setup, and RTFx interpretation, 
 
 ### Model selection and deployment
 
-Preconfigured speech-to-text models can be pulled directly from the [OpenVINO Hugging Face organization](https://huggingface.co/collections/OpenVINO/speech-to-text). Select a model below and run the matching command. Each model name is also used in transcription requests.
+Preconverted speech-to-text models are available in the [OpenVINO speech-to-text model collection](https://huggingface.co/collections/OpenVINO/speech-to-text). The examples below use Whisper Large v3 Turbo and Qwen3 ASR.
 
 ::::{tab-set}
-:::{tab-item} Whisper Large v3
-:sync: whisper-large-v3-int8-ov
-```bash
-mkdir -p ${HOME}/models
-docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
-  -v ${HOME}/models:/models:rw openvino/model_server:weekly \
-  --rest_port 8000 \
-  --source_model OpenVINO/whisper-large-v3-int8-ov \
-  --model_name whisper-large-v3-int8-ov \
-  --model_repository_path /models
-```
-:::
 :::{tab-item} Whisper Large v3 Turbo
 :sync: whisper-large-v3-turbo-int8-ov
 ```bash
@@ -214,18 +202,6 @@ docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
   --rest_port 8000 \
   --source_model OpenVINO/whisper-large-v3-turbo-int8-ov \
   --model_name whisper-large-v3-turbo-int8-ov \
-  --model_repository_path /models
-```
-:::
-:::{tab-item} Distil-Whisper
-:sync: distil-whisper-large-v3-int8-ov
-```bash
-mkdir -p ${HOME}/models
-docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
-  -v ${HOME}/models:/models:rw openvino/model_server:weekly \
-  --rest_port 8000 \
-  --source_model OpenVINO/distil-whisper-large-v3-int8-ov \
-  --model_name distil-whisper-large-v3-int8-ov \
   --model_repository_path /models
 ```
 :::
@@ -263,62 +239,6 @@ Transcribe the speech.wav file generated in the [Speech generation](#speech-gene
 > **Note:** Streaming responses are supported for `audio/transcriptions`. `audio/translations` does not support streaming.
 
 ::::{tab-set}
-:::{tab-item} Whisper Large v3
-:sync: whisper-large-v3-int8-ov
-**Unary call with cURL**
-```bash
-curl http://localhost:8000/v1/audio/transcriptions \
-  -F 'file=@speech.wav' \
-  -F 'model=whisper-large-v3-int8-ov' \
-  -F 'language=en'
-```
-
-**Unary call with OpenAI Python client**
-```python
-from openai import OpenAI
-
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="not_used")
-with open("speech.wav", "rb") as audio_file:
-    transcript = client.audio.transcriptions.create(
-        model="whisper-large-v3-int8-ov",
-        language="en",
-        file=audio_file,
-    )
-print(transcript.text)
-```
-
-**Streaming call with cURL**
-```bash
-curl -N http://localhost:8000/v1/audio/transcriptions \
-  -F 'file=@speech.wav' \
-  -F 'model=whisper-large-v3-int8-ov' \
-  -F 'language=en' \
-  -F 'stream=true'
-```
-
-**Sentence timestamps**
-```bash
-curl http://localhost:8000/v1/audio/transcriptions \
-  -F 'file=@speech.wav' \
-  -F 'model=whisper-large-v3-int8-ov' \
-  -F 'language=en' \
-  -F 'timestamp_granularities[]=segment'
-```
-```python
-from openai import OpenAI
-
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="not_used")
-with open("speech.wav", "rb") as audio_file:
-    transcript = client.audio.transcriptions.create(
-        model="whisper-large-v3-int8-ov",
-        language="en",
-        response_format="verbose_json",
-        timestamp_granularities=["segment"],
-        file=audio_file,
-    )
-print(transcript.segments)
-```
-:::
 :::{tab-item} Whisper Large v3 Turbo
 :sync: whisper-large-v3-turbo-int8-ov
 **Unary call with cURL**
@@ -367,62 +287,6 @@ client = OpenAI(base_url="http://localhost:8000/v1", api_key="not_used")
 with open("speech.wav", "rb") as audio_file:
     transcript = client.audio.transcriptions.create(
         model="whisper-large-v3-turbo-int8-ov",
-        language="en",
-        response_format="verbose_json",
-        timestamp_granularities=["segment"],
-        file=audio_file,
-    )
-print(transcript.segments)
-```
-:::
-:::{tab-item} Distil-Whisper
-:sync: distil-whisper-large-v3-int8-ov
-**Unary call with cURL**
-```bash
-curl http://localhost:8000/v1/audio/transcriptions \
-  -F 'file=@speech.wav' \
-  -F 'model=distil-whisper-large-v3-int8-ov' \
-  -F 'language=en'
-```
-
-**Unary call with OpenAI Python client**
-```python
-from openai import OpenAI
-
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="not_used")
-with open("speech.wav", "rb") as audio_file:
-    transcript = client.audio.transcriptions.create(
-        model="distil-whisper-large-v3-int8-ov",
-        language="en",
-        file=audio_file,
-    )
-print(transcript.text)
-```
-
-**Streaming call with cURL**
-```bash
-curl -N http://localhost:8000/v1/audio/transcriptions \
-  -F 'file=@speech.wav' \
-  -F 'model=distil-whisper-large-v3-int8-ov' \
-  -F 'language=en' \
-  -F 'stream=true'
-```
-
-**Sentence timestamps**
-```bash
-curl http://localhost:8000/v1/audio/transcriptions \
-  -F 'file=@speech.wav' \
-  -F 'model=distil-whisper-large-v3-int8-ov' \
-  -F 'language=en' \
-  -F 'timestamp_granularities[]=segment'
-```
-```python
-from openai import OpenAI
-
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="not_used")
-with open("speech.wav", "rb") as audio_file:
-    transcript = client.audio.transcriptions.create(
-        model="distil-whisper-large-v3-int8-ov",
         language="en",
         response_format="verbose_json",
         timestamp_granularities=["segment"],
@@ -481,15 +345,7 @@ data: {"type":"transcript.text.done","text":"The quick brown fox jumped over the
 
 ### Qwen3 ASR continuous batching
 
-`VLM_CB` is the default Qwen3 ASR pipeline on CPU and GPU. Whisper is usually the better choice for a small number of concurrent clients, while Qwen3 ASR continuous batching is intended for higher concurrency.
-
-```bash
-curl http://localhost:8000/v1/audio/transcriptions \
-  -F 'model=qwen3-asr' \
-  -F 'file=@speech.wav'
-```
-
-This mode supports transcription but not the `/audio/translations` endpoint.
+`VLM_CB` is the default Qwen3 ASR pipeline on CPU and GPU. Whisper is usually the better choice for a small number of concurrent clients, while Qwen3 ASR continuous batching is intended for higher concurrency. This mode supports transcription but not the `/audio/translations` endpoint.
 
 ### Word timestamps
 If you need word-level timestamps support, export the model with `export_model.py` and enable this feature during export.

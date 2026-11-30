@@ -26,6 +26,7 @@ docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/models:r
   openvino/model_server:weekly --rest_port 8000 \
   --source_model OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov \
   --model_repository_path /models \
+  --model_name qwen3-omni \
   --task text_generation
 ```
 
@@ -37,6 +38,7 @@ docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/models:r
 ovms --rest_port 8000 \
   --source_model OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov \
   --model_repository_path <models-directory> \
+  --model_name qwen3-omni \
   --task text_generation
 ```
 
@@ -56,45 +58,137 @@ curl http://localhost:8000/v1/models
 
 ## Request Generation
 
-### Chat Completions API
-
-```text
-# Text → text
-python3 chat_completions.py --prompt "What is OpenVINO?"
-
-# Text → text + audio
-python3 chat_completions.py --prompt "Say 3 sentences about France. Dont use smileys, pure text." --audio-output --voice m36 --save output.wav
-
-# Text + audio → text
-python3 chat_completions.py --audio recording.wav --prompt "what is in the recording?"
-
-# Audio + image + text → text + audio
-python3 chat_completions.py --audio recording.wav --image ./../common/static/images/gorilla.jpeg --prompt "Detect which animal is in the image and tell me product name which is described in the audio." --audio-output --voice m02 --save output.wav
+::::{tab-set}
+:::{tab-item} Chat Completions
+:sync: Chat Completions
+**Text input and output**
+```bash
+curl http://localhost:8000/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "qwen3-omni",
+    "messages": [
+      {"role": "user", "content": "What is OpenVINO?"}
+    ],
+    "max_completion_tokens": 256
+  }'
 ```
 
-### Responses API
-
-```text
-# Text → text
-python3 responses.py --prompt "What is OpenVINO?"
-
-# Text → text + audio (streaming with playback)
-python3 responses.py --prompt "Say 3 sentences about France. Dont use smileys, pure text." --audio-output --voice m31 --save output.wav
-
-# Audio → text (unary)
-python3 responses.py --audio recording.wav --prompt "what is in the recording?"
-
-# Image + text → text + audio, streaming
-python3 responses.py --image ./../common/static/images/gorilla.jpeg --prompt "explain to me what is in the image" --audio-output --stream --voice m02 --save output.wav
-
-# Audio + text → text + audio, streaming
-python3 responses.py --audio recording.wav --prompt "what is in the recording?" --audio-output --stream --voice m02 --save output.wav
-
+**Text and audio output**
+```bash
+curl http://localhost:8000/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "qwen3-omni",
+    "messages": [
+      {"role": "user", "content": "Say three sentences about France."}
+    ],
+    "modalities": ["text", "audio"],
+    "audio": {"voice": "m36", "format": "wav"},
+    "max_completion_tokens": 256
+  }'
 ```
 
-## Available Voices
+Chat Completions audio output is unary. The response contains base64-encoded audio in `choices[0].message.audio.data`.
+:::
+:::{tab-item} Responses API
+:sync: Responses API
+**Unary text and WAV audio with Python**
+```python
+import base64
+from openai import OpenAI
 
-`f04`, `f245`, `f37`, `m02`, `m31`, `m36`, `br_f019` (model-dependent).
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="unused")
+response = client.responses.create(
+    model="qwen3-omni",
+    input="Tell me three facts about OpenVINO.",
+    max_output_tokens=256,
+    extra_body={
+        "modalities": ["text", "audio"],
+        "audio": {"voice": "m31", "format": "wav"},
+    },
+)
+
+print(response.output_text)
+for item in response.output:
+    if item.type == "message":
+        for part in item.content:
+            if part.type == "output_audio":
+                with open("output.wav", "wb") as output_file:
+                    output_file.write(base64.b64decode(part.data))
+```
+
+The response audio is saved directly as a playable WAV file.
+
+**Streaming text and PCM16 audio with playback**
+```python
+import base64
+import numpy as np
+import sounddevice as sd
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="unused")
+
+with sd.OutputStream(samplerate=24000, channels=1, dtype="int16") as output:
+    with client.responses.stream(
+        model="qwen3-omni",
+        input="Tell me three facts about OpenVINO.",
+        max_output_tokens=256,
+        extra_body={
+            "modalities": ["text", "audio"],
+            "audio": {"voice": "m31", "format": "pcm16"},
+        },
+    ) as stream:
+        for event in stream:
+            if event.type == "response.output_text.delta":
+                print(event.delta, end="", flush=True)
+            elif event.type == "response.audio.delta":
+                samples = np.frombuffer(base64.b64decode(event.delta), dtype=np.int16)
+                output.write(samples.reshape(-1, 1))
+```
+
+Streaming audio events contain raw 24 kHz, mono, signed 16-bit little-endian samples, so the decoded chunks can be sent directly to an audio output device.
+:::
+::::
+
+### Audio And Image Input
+
+Audio and image input use the same `input_audio` and image content parts for Chat Completions and Responses. This Python example reuses the `output.wav` file generated by the Responses API example above and combines it with an image:
+
+```python
+import base64
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="unused")
+
+with open("output.wav", "rb") as audio_file:
+    audio_data = base64.b64encode(audio_file.read()).decode()
+with open("../common/static/images/gorilla.jpeg", "rb") as image_file:
+    image_data = base64.b64encode(image_file.read()).decode()
+
+response = client.responses.create(
+    model="qwen3-omni",
+    input=[{
+        "role": "user",
+        "content": [
+            {
+                "type": "input_audio",
+                "input_audio": {"data": audio_data, "format": "wav"},
+            },
+            {
+                "type": "input_image",
+                "image_url": f"data:image/jpeg;base64,{image_data}",
+            },
+            {
+                "type": "input_text",
+                "text": "Describe the image and summarize the recording.",
+            },
+        ],
+    }],
+    max_output_tokens=256,
+)
+print(response.output_text)
+```
 
 ## API Reference
 
