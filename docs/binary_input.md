@@ -25,7 +25,7 @@ mkdir -p "${HOME}/models"
 curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.bin -o "${HOME}/models/resnet50.bin"
 curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.xml -o "${HOME}/models/resnet50.xml"
 curl -L https://raw.githubusercontent.com/openvinotoolkit/model_server/main/demos/common/static/images/zebra.jpeg -o zebra.jpeg
-curl -L https://raw.githubusercontent.com/openvinotoolkit/model_server/main/demos/common/python/classes.py -o classes.py
+curl -L https://raw.githubusercontent.com/openvinotoolkit/model_server/main/demos/common/python/classes.py -o  classes.py
 ```
 
 Start OVMS with gRPC and REST endpoints, an NHWC-facing input, and model-specific normalization:
