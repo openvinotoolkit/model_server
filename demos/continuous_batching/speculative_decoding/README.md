@@ -86,6 +86,7 @@ Run benchmark with 10 requests sent sequentially:
 vllm bench serve --model OpenVINO/Qwen3.8-27B-int4-ov --dataset-name spec_bench --dataset-path "question.jsonl" --num-prompts 10 \
 --spec-bench-category "summarization" --backend openai-chat --host localhost --port 8000 --endpoint /v1/chat/completions --max-concurrency 1
 ```
+```text
 ============ Serving Benchmark Result ============
 Successful requests:                     10
 Failed requests:                         0
