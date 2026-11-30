@@ -60,7 +60,7 @@ print(imagenet_classes[np.argmax(output[0])])
 
 ## Send an Encoded Image
 
-The following examples use the Triton client to send one image to a model named `resnet` with input `image`. Replace these names, the image path, and the server address with your own. The model must be configured as described above.
+The following examples use the Triton client to send the downloaded `zebra.jpeg` image to a model named `resnet` with input `image`. Replace these names and the server address with your own. The model must be configured as described above.
 
 ### gRPC
 
@@ -70,7 +70,7 @@ Install `tritonclient[grpc]` and `numpy`, then run:
 import numpy as np
 import tritonclient.grpc as grpcclient
 
-with open("image.jpg", "rb") as image_file:
+with open("zebra.jpeg", "rb") as image_file:
    image = image_file.read()
 
 client = grpcclient.InferenceServerClient("localhost:9000")
@@ -90,7 +90,7 @@ Install `tritonclient[http]` and `numpy`, then run:
 import numpy as np
 import tritonclient.http as httpclient
 
-with open("image.jpg", "rb") as image_file:
+with open("zebra.jpeg", "rb") as image_file:
    image = image_file.read()
 
 client = httpclient.InferenceServerClient("localhost:8000")
@@ -115,7 +115,7 @@ import json
 import struct
 import requests
 
-with open("image.jpg", "rb") as image_file:
+with open("zebra.jpeg", "rb") as image_file:
    image = image_file.read()
 
 data = struct.pack("<I", len(image)) + image

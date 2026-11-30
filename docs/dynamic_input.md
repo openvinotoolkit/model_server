@@ -41,8 +41,6 @@ Run the [face detection client](../demos/face_detection/python/face_detection.py
 
 ```bash
 cd demos/face_detection/python
-virtualenv .venv
-. .venv/bin/activate
 pip install -r ../../common/python/requirements.txt
 mkdir results_500x500 results_600x400
 python face_detection.py --grpc_port 9000 --width 500 --height 500 --input_images_dir ../../common/static/images/people --output_dir results_500x500
