@@ -62,7 +62,7 @@ docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
 :::
 :::{tab-item} Qwen3 TTS VoiceDesign
 :sync: Qwen3 TTS VoiceDesign
-```bash
+```text
 mkdir -p ${HOME}/models
 docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
   -v ${HOME}/models:/models:rw openvino/model_server:latest \
@@ -112,7 +112,7 @@ with client.audio.speech.with_streaming_response.create(
 :::{tab-item} Qwen3 TTS VoiceDesign
 :sync: Qwen3 TTS VoiceDesign
 **cURL**
-```bash
+```text
 curl http://localhost:8000/v1/audio/speech \
   -H "Content-Type: application/json" \
   -d '{
@@ -124,7 +124,7 @@ curl http://localhost:8000/v1/audio/speech \
 ```
 
 **OpenAI Python client**
-```python
+```text
 from openai import OpenAI
 
 client = OpenAI(base_url="http://localhost:8000/v1", api_key="not_used")
@@ -165,7 +165,7 @@ docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
 :::
 :::{tab-item} Qwen3 ASR
 :sync: qwen3-asr
-```bash
+```text
 mkdir -p ${HOME}/models
 docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
   -v ${HOME}/models:/models:rw openvino/model_server:weekly \
@@ -256,14 +256,14 @@ print(transcript.segments)
 :::{tab-item} Qwen3 ASR
 :sync: qwen3-asr
 **Unary call with cURL**
-```bash
+```text
 curl http://localhost:8000/v1/audio/transcriptions \
   -F 'file=@speech.wav' \
   -F 'model=qwen3-asr'
 ```
 
 **Unary call with OpenAI Python client**
-```python
+```text
 from openai import OpenAI
 
 client = OpenAI(base_url="http://localhost:8000/v1", api_key="not_used")
@@ -276,7 +276,7 @@ print(transcript.text)
 ```
 
 **Streaming call with cURL**
-```bash
+```text
 curl -N http://localhost:8000/v1/audio/transcriptions \
   -F 'file=@speech.wav' \
   -F 'model=qwen3-asr' \

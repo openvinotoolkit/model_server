@@ -276,8 +276,8 @@ print(response.text)
 
 Models with an audio encoder can process `input_audio` content parts. Encode the audio as base64 and set its container format:
 
-```bash
-AUDIO_DATA=$(base64 -w 0 ../../omni/recording.wav)
+```text
+AUDIO_DATA=$(base64 -w 0 <audio-file.wav>)
 curl http://localhost:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d "{
