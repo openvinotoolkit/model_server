@@ -8,7 +8,7 @@ OpenVINO GenAI implements various drafting strategies, all exposed through the s
 |---|---|---|---|
 | **MTP** | Built-in multi-token prediction head | Models with bundled MTP heads (e.g. Qwen3.8-27B) | No — head bundled with the main model |
 | **DFlash** | Specialized draft model using target hidden states and a compact hidden-state verification pass | Strong acceptance on compatible target/draft pairs; works well for VLMs and other models with matching draft metadata | Yes — dedicated DFlash draft model for the target family |
-| **DSpark** | Dedicated draft model with a Markov scoring head; uses the shared DFlash/fast-draft runtime implementation | Compatible pairs such as MiniCPM-V 4.7 | Yes — DSpark draft model for the target family |
+| **DSpark** | Dedicated draft model with a Markov scoring head; uses the shared DFlash/fast-draft runtime implementation | Compatible text-only pairs, such as [MiniCPM5-2B](https://huggingface.co/openbmb/MiniCPM5-2B) with [MiniCPM5-2B-DSpark](https://huggingface.co/openbmb/MiniCPM5-2B-DSpark) | Yes — DSpark draft model for the target family |
 | **EAGLE3** | Draft head conditioned on target's hidden states | Highest acceptance rate; code and reasoning; supports tree drafting | Yes — EAGLE3 head trained on the target family |
 | **Fast Draft** | Small off-the-shelf LLM | General-purpose; any target/draft pair | Yes — smaller LLM sharing target's tokenizer |
 
