@@ -10,9 +10,11 @@ The image composer creates a smaller release image from an existing OpenVINO Mod
 
 ## Compose an Image
 
-From the repository root, build an image with ONNX model loading and OpenCV, then check that the server starts:
+Clone the repository, then build an image with ONNX model loading and OpenCV and check that the server starts:
 
 ```bash
+git clone https://github.com/openvinotoolkit/model_server.git
+cd model_server
 python3 compose.py --full-image openvino/model_server:weekly \
     --onnx --opencv --output-name ovms-custom:onnx
 docker run --rm ovms-custom:onnx --help
