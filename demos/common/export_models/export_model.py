@@ -95,10 +95,10 @@ parser_image_generation.add_argument('--source_loras', default=None,
 parser_text2speech = subparsers.add_parser('text2speech', help='export model for text2speech endpoint')
 add_common_arguments(parser_text2speech)
 parser_text2speech.add_argument('--num_streams', default=0, type=int, help='The number of parallel execution streams to use for the models in the pipeline.', dest='num_streams')
-parser_text2speech.add_argument('--model_type', default='kokoro', choices=['speecht5', 'kokoro'], help='Type of the source TTS model. speecht5 uses optimum-cli; kokoro uses a dedicated PyTorch->OpenVINO conversion path.', dest='model_type')
-parser_text2speech.add_argument('--vocoder', type=str, help='The vocoder model to use for speecht5. For example microsoft/speecht5_hifigan. Ignored for kokoro.', dest='vocoder')
-parser_text2speech.add_argument('--speaker_name', type=str, help='Name of the speaker (speecht5 only; for kokoro all voices from the HF repo are exported).', dest='speaker_name')
-parser_text2speech.add_argument('--speaker_path', type=str, help='Path to the speaker.bin file (speecht5 only; for kokoro all voices from the HF repo are exported).', dest='speaker_path')
+parser_text2speech.add_argument('--model_type', default='qwen3_tts', choices=['speecht5', 'kokoro', 'qwen3_tts'], help='Type of the source TTS model.', dest='model_type')
+parser_text2speech.add_argument('--vocoder', type=str, help='The vocoder model to use for speecht5. For example microsoft/speecht5_hifigan.', dest='vocoder')
+parser_text2speech.add_argument('--speaker_name', type=str, help='Name of the speaker (speecht5 only).', dest='speaker_name')
+parser_text2speech.add_argument('--speaker_path', type=str, help='Path to the speaker.bin file (speecht5 only).', dest='speaker_path')
 
 parser_speech2text = subparsers.add_parser('speech2text', help='export model for speech2text endpoint')
 add_common_arguments(parser_speech2text)
@@ -520,9 +520,17 @@ def export_embeddings_model_ov(model_repository_path, source_model, model_name, 
 def export_text2speech_model(model_repository_path, source_model, model_name, precision, task_parameters, config_file_path):
     destination_path = os.path.join(model_repository_path, model_name)
     print("Exporting text2speech model to ",destination_path)
-    model_type = task_parameters.get('model_type', 'speecht5')
+    model_type = task_parameters.get('model_type', 'qwen3_tts')
 
-    if model_type == 'kokoro':
+    if model_type == 'qwen3_tts':
+        qwen_components = ('talker_model', 'talker_embeddings', 'text_embeddings', 'code_predictor_model', 'code_predictor_embeddings', 'codec_encoder', 'codec_decoder')
+        if args['overwrite_models'] or not all(os.path.isfile(os.path.join(destination_path, 'openvino_{}.{}'.format(component, extension))) for component in qwen_components for extension in ('xml', 'bin')):
+            optimum_command = "optimum-cli export openvino --model {} --task text-to-audio --weight-format {} {} --trust-remote-code {}".format(
+                source_model, precision, task_parameters['extra_quantization_params'], destination_path)
+            print('Running command:', optimum_command)
+            if os.system(optimum_command):
+                raise ValueError("Failed to export qwen3_tts model", source_model)
+    elif model_type == 'kokoro':
         # optimum-intel registers Kokoro under library_name=kokoro / task=text-to-audio.
         if not os.path.isfile(os.path.join(destination_path, 'openvino_model.xml')) or args['overwrite_models']:
             optimum_command = "optimum-cli export openvino --model {} --task text-to-audio --weight-format {} {} --trust-remote-code {}".format(

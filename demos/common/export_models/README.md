@@ -135,6 +135,23 @@ python export_model.py image_generation \
     --max_resolution 2048x2048
 ```
 
+### Speech Generation Models
+
+Qwen3 TTS export requires a separate Python environment because `qwen-tts` pins its Transformers version. The following installs the tested Optimum Intel revision and matching CPU PyTorch packages:
+
+```console
+pip install "optimum-intel[openvino] @ git+https://github.com/huggingface/optimum-intel.git@ceb47c40c7ec8dbe2431b6576c9157b4037196b0" qwen-tts==0.1.1 jinja2
+pip install torch==2.11.0 torchaudio==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cpu
+```
+
+Export a Qwen3 TTS CustomVoice model:
+
+```console
+python export_model.py text2speech --source_model Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice --model_name qwen3-tts --weight-format fp16 --model_repository_path models --config_file_path models/config_all.json
+```
+
+Qwen3 TTS VoiceDesign models are also supported. Base models require reference audio and are not supported by the OVMS speech endpoint. To export a Kokoro source model, use Python 3.10 through 3.12, install the common requirements, and specify `--model_type kokoro`; pre-exported Kokoro models do not require this package.
+
 ## Deployment example
 
 After exporting models using the commands above (which use `--model_repository_path models` and `--config_file_path models/config_all.json`), you can deploy them with either with Docker or on Baremetal.
