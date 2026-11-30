@@ -48,6 +48,7 @@ Select the model to deploy. Replace `<ovms_model>` with the OpenVINO model repos
 ::::{tab-set}
 :::{tab-item} Kokoro
 :sync: Kokoro
+**Deploying with Docker**
 ```bash
 mkdir -p ${HOME}/models
 docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
@@ -58,9 +59,16 @@ docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
   --model_name Kokoro-82M-int8-ov \
   --target_device CPU
 ```
+
+**Deploying on Bare Metal**
+```bat
+mkdir c:\models
+ovms --rest_port 8000 --source_model OpenVINO/Kokoro-82M-int8-ov --model_repository_path c:\models --model_name Kokoro-82M-int8-ov --target_device CPU
+```
 :::
 :::{tab-item} Qwen3 TTS VoiceDesign
 :sync: Qwen3 TTS VoiceDesign
+**Deploying with Docker**
 ```text
 mkdir -p ${HOME}/models
 docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
@@ -71,10 +79,16 @@ docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
   --model_name qwen3-tts-voicedesign \
   --task text2speech
 ```
+
+**Deploying on Bare Metal**
+```text
+mkdir c:\models
+ovms --rest_port 8000 --source_model <ovms_model> --model_repository_path c:\models --model_name qwen3-tts-voicedesign --task text2speech
+```
 :::
 ::::
 
-For deployment on NPU, add `--device /dev/accel --group-add=$(stat -c "%g" /dev/dri/render* | head -n 1)` to the Docker command, use the `openvino/model_server:latest-gpu` image, and set `--target_device NPU`. On bare metal, use the same selected model arguments with local repository paths.
+For deployment on NPU, add `--device /dev/accel --group-add=$(stat -c "%g" /dev/dri/render* | head -n 1)` to the Docker command, use the `openvino/model_server:latest-gpu` image, and set `--target_device NPU`.
 
 ### Request Generation
 
@@ -154,6 +168,7 @@ Preconverted speech-to-text models are available in the [OpenVINO speech-to-text
 ::::{tab-set}
 :::{tab-item} Whisper Large v3 Turbo
 :sync: whisper-large-v3-turbo-int8-ov
+**Deploying with Docker**
 ```bash
 mkdir -p ${HOME}/models
 docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
@@ -163,9 +178,16 @@ docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
   --model_name whisper-large-v3-turbo-int8-ov \
   --model_repository_path /models
 ```
+
+**Deploying on Bare Metal**
+```bat
+mkdir c:\models
+ovms --rest_port 8000 --source_model OpenVINO/whisper-large-v3-turbo-int8-ov --model_name whisper-large-v3-turbo-int8-ov --model_repository_path c:\models
+```
 :::
 :::{tab-item} Qwen3 ASR
 :sync: qwen3-asr
+**Deploying with Docker**
 ```text
 mkdir -p ${HOME}/models
 docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
@@ -177,11 +199,17 @@ docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
   --task text_generation
 ```
 
+**Deploying on Bare Metal**
+```text
+mkdir c:\models
+ovms --rest_port 8000 --source_model <ovms_model> --model_name qwen3-asr --model_repository_path c:\models --task text_generation
+```
+
 OVMS automatically selects `VLM_CB` for Qwen3 ASR on CPU and GPU. Add `--pipeline_type VLM_CB` to make that selection explicit.
 :::
 ::::
 
-The same model selection can be used with the bare-metal binary by replacing the container and mount arguments with local paths. To use GPU in Docker, add `--device /dev/dri --group-add $(stat -c '%g' /dev/dri/render* | head -n1)` to the command.
+To use GPU in Docker, add `--device /dev/dri --group-add $(stat -c '%g' /dev/dri/render* | head -n1)` to the command.
 
 ### Readiness Check
 

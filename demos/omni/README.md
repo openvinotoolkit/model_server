@@ -83,7 +83,7 @@ curl http://localhost:8000/v1/chat/completions \
       {"role": "user", "content": "Say three sentences about France."}
     ],
     "modalities": ["text", "audio"],
-    "audio": {"voice": "m36", "format": "wav"},
+    "audio": {"voice": "Ethan", "format": "wav"},
     "max_completion_tokens": 256
   }'
 ```
@@ -104,7 +104,7 @@ response = client.responses.create(
     max_output_tokens=256,
     extra_body={
         "modalities": ["text", "audio"],
-        "audio": {"voice": "m31", "format": "wav"},
+        "audio": {"voice": "Chelsie", "format": "wav"},
     },
 )
 
@@ -135,7 +135,7 @@ with sd.OutputStream(samplerate=24000, channels=1, dtype="int16") as output:
         max_output_tokens=256,
         extra_body={
             "modalities": ["text", "audio"],
-            "audio": {"voice": "m31", "format": "pcm16"},
+            "audio": {"voice": "Chelsie", "format": "pcm16"},
         },
     ) as stream:
         for event in stream:
