@@ -32,7 +32,8 @@ Compose starts both services, and OVMS downloads the default model, `OpenVINO/Qw
 The model cache defaults to `${HOME}/ovms-openhands/models`. To use another location, export `MODEL_CACHE_DIR` before running the following commands. Set the host user and group IDs and create the cache directory so OVMS can write to it:
 
 ```bash
-export HOST_UID="$(id -u)" HOST_GID="$(id -g)"
+export HOST_UID="$(id -u)"
+export HOST_GID="$(id -g)"
 mkdir -p "${MODEL_CACHE_DIR:-${HOME}/ovms-openhands/models}"
 ```
 
