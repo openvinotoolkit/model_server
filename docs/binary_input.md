@@ -28,15 +28,15 @@ curl -L https://raw.githubusercontent.com/openvinotoolkit/model_server/main/demo
 curl -L https://raw.githubusercontent.com/openvinotoolkit/model_server/main/demos/common/python/classes.py -o classes.py
 ```
 
-Start OVMS with an NHWC-facing input and model-specific normalization:
+Start OVMS with gRPC and REST endpoints, an NHWC-facing input, and model-specific normalization:
 
 ```bash
 docker pull openvino/model_server:latest
-docker run --rm -d -u "$(id -u)" -v "${HOME}/models:/models" -p 9000:9000 \
+docker run --rm -d -u "$(id -u)" -v "${HOME}/models:/models" -p 9000:9000 -p 8000:8000 \
    openvino/model_server:latest \
    --model_name resnet --model_path /models/resnet50.xml --batch_size 1 \
    --mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" \
-   --port 9000
+   --port 9000 --rest_port 8000
 ```
 
 Install `tritonclient[grpc]` and `numpy`, then run this Python client from the directory containing `zebra.jpeg` and `classes.py`:
