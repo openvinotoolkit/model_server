@@ -176,6 +176,45 @@ def get_driver_version(os_type):
         raise NotImplementedError(f"Unsupported OS type: {os_type}")
 
 
+def get_dldt_package_urls(delimiter=","):
+    data = get_data_from_versions_mk()
+
+    ubuntu_22_pkg = re.search(r"DLDT_PACKAGE_URL_UBUNTU22 \?= [^\n]+", data).group().split()[-1]
+    ubuntu_24_pkg = re.search(r"DLDT_PACKAGE_URL_UBUNTU24 \?= [^\n]+", data).group().split()[-1]
+    ubuntu_26_pkg = re.search(r"DLDT_PACKAGE_URL_UBUNTU26 \?= [^\n]+", data).group().split()[-1]
+    redhat_pkg = re.search(r"DLDT_PACKAGE_URL_RHEL \?= [^\n]+", data).group().split()[-1]
+
+    dldt_package_url_dict = {}
+    for _os in config.base_os:
+        if _os == OsType.Ubuntu22:
+            dldt_package_url_dict.update({_os: ubuntu_22_pkg})
+        elif _os == OsType.Ubuntu24:
+            dldt_package_url_dict.update({_os: ubuntu_24_pkg})
+        elif _os == OsType.Ubuntu26:
+            dldt_package_url_dict.update({_os: ubuntu_26_pkg})
+        elif _os == OsType.Redhat:
+            dldt_package_url_dict.update({_os: redhat_pkg})
+
+    final_dldt_package_urls = os.environ.get("TT_DLDT_PACKAGE_URL", dldt_package_url_dict)
+
+    if final_dldt_package_urls != dldt_package_url_dict:
+        assert type(final_dldt_package_urls) == str
+        urls = {}
+        for _url in final_dldt_package_urls.split(delimiter):
+            if OsType.Ubuntu22 in _url:
+                _os = OsType.Ubuntu22
+            elif OsType.Ubuntu24 in _url:
+                _os = OsType.Ubuntu24
+            elif OsType.Ubuntu26 in _url:
+                _os = OsType.Ubuntu26
+            elif "rhel" in _url:
+                _os = OsType.Redhat
+            urls.update({_os: _url})
+        final_dldt_package_urls = urls
+
+    return final_dldt_package_urls
+
+
 def init_environment(_config):
     if not machine_is_reserved_for_test_session:
         return
