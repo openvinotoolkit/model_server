@@ -55,10 +55,14 @@ GptOssToolParser::GptOssToolParser(ov::genai::Tokenizer& tokenizer,
         (promptState.header == GptOssGenerationContext::Header::Channel && promptState.channel != "final")) {
         parsingConfig.promptContinuationStartTags = {" to=functions."};
     }
-    resetState();
+    initializeStateFromPrompt();
 }
 
 void GptOssToolParser::resetState() {
+    initializeStateFromPrompt();
+}
+
+void GptOssToolParser::initializeStateFromPrompt() {
     streamState = StreamState::READING_HEADER;
     toolCallIndex = promptState.header == GptOssGenerationContext::Header::ToolRecipient ? 0 : -1;
     clearHeaderState();

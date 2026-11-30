@@ -70,6 +70,7 @@ class GptOssToolParser : public BaseOutputParser {
     bool closeMessage(std::string& chunk, std::optional<Delta>& result);
 
     void clearHeaderState();
+    void initializeStateFromPrompt();
 
 public:
     GptOssToolParser() = delete;

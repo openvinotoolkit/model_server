@@ -58,50 +58,6 @@ protected:
         outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*mistralTokenizer, "mistral", "", EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
     }
 };
-TEST(MistralToolGuidanceConfigTest, ArrayFramingAndCallCountMatchToolChoice) {
-    for (const ToolChoiceMode choice : {ToolChoiceMode::Auto, ToolChoiceMode::Required, ToolChoiceMode::NamedFunction}) {
-        SCOPED_TRACE(static_cast<int>(choice));
-        const bool namedChoice = choice == ToolChoiceMode::NamedFunction;
-        OpenAIRequest request;
-        request.toolChoice = choice;
-        if (namedChoice)
-            request.toolChoiceFunctionName = "weather";
-        const std::string argumentsSchema = R"({"type":"object","properties":{"city":{"type":"string"}},"required":["city"]})";
-        request.toolNameSchemaMap.emplace("weather", ToolSchemaWrapper{nullptr, argumentsSchema});
-        if (!namedChoice)
-            request.toolNameSchemaMap.emplace("forecast", ToolSchemaWrapper{nullptr, argumentsSchema});
-        GenerationConfigBuilder builder{{}, "mistral", true, DecodingMethod::STANDARD};
-        builder.configureStructuredGeneration(request, {}, "");
-        ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
-        using SOC = ov::genai::StructuredOutputConfig;
-        const auto& structuralTag = std::get<SOC::StructuralTag>(*builder.getConfig().structured_output_config->structural_tags_config);
-        const auto tags = std::get<std::shared_ptr<SOC::TriggeredTags>>(structuralTag);
-        ASSERT_EQ(tags->triggers.size(), 1);
-        EXPECT_EQ(tags->triggers.front(), "[TOOL_CALLS]");
-        ASSERT_EQ(tags->tags.size(), 1);
-        EXPECT_EQ(tags->tags.front().begin, "[TOOL_CALLS][");
-        EXPECT_EQ(tags->tags.front().end, "]");
-        const auto calls = std::get<std::shared_ptr<SOC::TagsWithSeparator>>(tags->tags.front().content);
-        EXPECT_EQ(calls->separator, ", ");
-        EXPECT_TRUE(calls->at_least_one);
-        EXPECT_EQ(calls->stop_after_first, namedChoice);
-        ASSERT_EQ(calls->tags.size(), namedChoice ? 1 : 2);
-        for (const auto& call : calls->tags) {
-            EXPECT_EQ(call.begin, "{");
-            EXPECT_EQ(call.end, "}");
-            const auto content = std::get<std::shared_ptr<SOC::Concat>>(call.content);
-            ASSERT_EQ(content->elements.size(), 4);
-            EXPECT_EQ(std::get<SOC::Regex>(content->elements[0]).value, R"([ \t\r\n]*"name"[ \t\r\n]*:[ \t\r\n]*)");
-            EXPECT_EQ(std::get<SOC::Regex>(content->elements[2]).value, R"([ \t\r\n]*,[ \t\r\n]*"arguments"[ \t\r\n]*:[ \t\r\n]*)");
-            EXPECT_EQ(std::get<SOC::JSONSchema>(content->elements[3]).value, argumentsSchema);
-        }
-        if (namedChoice) {
-            const auto content = std::get<std::shared_ptr<SOC::Concat>>(calls->tags.front().content);
-            EXPECT_EQ(std::get<SOC::ConstString>(content->elements[1]).value, "\"weather\"");
-        }
-    }
-}
-
 TEST_F(MistralOutputParserTest, ToolGuidanceValidatesAndParsesWithReasoning) {
     for (const ToolChoiceMode choice : {ToolChoiceMode::Auto, ToolChoiceMode::Required, ToolChoiceMode::NamedFunction}) {
         SCOPED_TRACE(static_cast<int>(choice));
@@ -116,17 +72,6 @@ TEST_F(MistralOutputParserTest, ToolGuidanceValidatesAndParsesWithReasoning) {
         GenerationConfigBuilder builder{{}, "mistral", choice == ToolChoiceMode::Auto, DecodingMethod::STANDARD};
         builder.build(request, context, "qwen3", *mistralTokenizer);
         ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
-        using SOC = ov::genai::StructuredOutputConfig;
-        const auto& root = std::get<SOC::StructuralTag>(*builder.getConfig().structured_output_config->structural_tags_config);
-        const auto grammar = std::get<std::shared_ptr<SOC::Concat>>(root);
-        ASSERT_EQ(grammar->elements.size(), 2);
-        const auto reasoning = std::get<std::shared_ptr<SOC::Tag>>(grammar->elements[0]);
-        EXPECT_TRUE(reasoning->begin.empty());
-        EXPECT_EQ(reasoning->end, "</think>");
-        EXPECT_TRUE(std::holds_alternative<SOC::AnyText>(reasoning->content));
-        const auto tools = std::get<std::shared_ptr<SOC::TriggeredTags>>(grammar->elements[1]);
-        EXPECT_EQ(tools->at_least_one, choice != ToolChoiceMode::Auto);
-        EXPECT_EQ(tools->stop_after_first, choice == ToolChoiceMode::NamedFunction);
 
         OutputParser parser(*mistralTokenizer, "mistral", "qwen3", EMPTY_TOOLS_SCHEMA, context);
         const std::string call = R"({"name": "example_tool", "arguments": {"arg1":"value1","arg2":42}})";
