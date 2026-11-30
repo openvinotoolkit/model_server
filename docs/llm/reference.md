@@ -327,6 +327,9 @@ guidance is enabled by `enable_tool_guided_generation` (default `false`).
 `tool_choice: "required"` and named function choices activate guidance regardless
 of that setting.
 
+Tool guidance is available for the `hermes3`, `llama3`, `phi4`, `devstral`,
+`mistral`, `qwen3coder`, and `gptoss` tool parsers.
+
 > NOTE: Enabling tool guided generation with `gptoss` parser has significant impact on performance.
 > Harmony format, native to GPT OSS, is guided by complex grammar which compilation time is longer than others.
 
@@ -462,9 +465,11 @@ When working with tools, `/chat/completions` API accepts `tool_choice` parameter
 `tool_choice` accepts three special string values:
   - `auto` - model is free to decide whether to call a tool or not
   - `none` - model server will try to push the model not to call any tool
-  - `required` - model server will try to push the model to call at least one tool
+  - `required` - the model must call at least one tool
 
 Additionally `tool_choice` can be an object describing specific tool to be called. For more see [API reference](../model_server_rest_api_chat.md#request).
+
+`required` and a specific tool are enforced through [tool-guided generation](#tool-guided-generation). Such requests are rejected when the configured tool parser does not support tool guidance, when the tool grammar cannot be built, or when `response_format` is also set.
 
 The `/chat/completions` endpoint also accepts an `add_generation_prompt` parameter (boolean, default `true`). When set to `false`, the chat template is rendered without the trailing assistant generation prompt — the standard technique for assistant prefill, where you supply a partial assistant turn and want the model to continue from it without any additional prompt injection.
 
