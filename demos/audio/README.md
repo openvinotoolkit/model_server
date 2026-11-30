@@ -124,11 +124,13 @@ curl http://localhost:8000/v1/audio/speech \
 
 **OpenAI Python client**
 ```text
-from openai import OpenAI
+from openai import OpenAI, omit
 
 client = OpenAI(base_url="http://localhost:8000/v1", api_key="not_used")
+# The SDK requires voice; omit keeps it out of the request for VoiceDesign.
 with client.audio.speech.with_streaming_response.create(
     model="qwen3-tts-voicedesign",
+    voice=omit,
     instructions="A calm, clear adult voice with a warm conversational tone.",
     input="Welcome to OpenVINO Model Server.",
 ) as response:
