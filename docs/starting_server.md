@@ -82,7 +82,7 @@ curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.x
 ```bash
 docker run -d --rm -u $(id -u) -v ${HOME}/models:/models -p 9000:9000 -p 8000:8000 openvino/model_server:latest \
 --model_path /models/resnet50.xml --model_name resnet \
---mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" \
+--mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" --color_format "RGB:BGR" \
 --port 9000 --rest_port 8000 --log_level DEBUG
 ```
 :::
@@ -90,7 +90,7 @@ docker run -d --rm -u $(id -u) -v ${HOME}/models:/models -p 9000:9000 -p 8000:80
 :::{tab-item} On Bare-metal Host
 :sync: baremetal
 ```text
-ovms --model_path models/resnet/ --model_name resnet --port 9000 --rest_port 8000 --log_level DEBUG
+ovms --model_path models/resnet50.xml  --model_name resnet --mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" --color_format "RGB:BGR" --port 9000 --rest_port 8000 --log_level DEBUG
 ```
 :::
 ::::

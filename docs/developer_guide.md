@@ -178,7 +178,7 @@ mkdir -p models/resnet/1
 curl -fL https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.bin -o models/resnet/1/resnet50.bin
 curl -fL https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.xml -o models/resnet/1/resnet50.xml
 gdb --args ./bazel-bin/src/ovms --model_name resnet --model_path /ovms/models/resnet \
-    --mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" \
+    --mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" --color_format "RGB:BGR" \
     --port 9178 --rest_port 9179
 ```
 
@@ -223,7 +223,7 @@ For iterative development, enable minitrace and start OVMS inside the build cont
 ```text
 bazel build --config=linux --copt="-DMTR_ENABLED" //src:ovms
 ./bazel-bin/src/ovms --model_name resnet --model_path /ovms/models/resnet \
-	--mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" \
+	--mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" --color_format "RGB:BGR" \
 	--trace_path /ovms/trace.json --port 9178
 ```
 
@@ -241,7 +241,7 @@ The model and trace directories must exist on the host. Ensure the container use
 mkdir -p traces
 docker run -it -v "${PWD}":/workspace:rw -p 9180:9178 \
     openvino/model_server:latest --model_name resnet --model_path /workspace/models/resnet \
-	--mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" \
+	--mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" --color_format "RGB:BGR" \
     --trace_path /workspace/traces/trace.json --port 9178
 ```
 
@@ -372,7 +372,7 @@ Run on the Linux host to start a release container. This example uses host port 
 ```text
 docker run -d -u "$(id -u)" -v "${PWD}/models":/models -p 9180:9178 \
 	openvino/model_server:latest --model_name resnet --model_path /models/resnet \
-	--mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" --port 9178
+	--mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" --color_format "RGB:BGR" --port 9178
 ```
 
 Run the client on the Linux host in the activated Python environment. Change to the samples directory because the script imports helper modules using paths relative to its working directory. Return to the repository root afterward:
