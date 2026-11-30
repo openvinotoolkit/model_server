@@ -164,18 +164,14 @@ For runtime diagnostics, see [Python Runtime Setup and Troubleshooting](python_r
 
 ## Optional OpenCV Integration
 
-OpenCV decodes encoded input images for inference. It is generally faster and
-supports more image formats than the built-in stb_image fallback. Without
-OpenCV, OVMS can still decode supported formats such as JPEG and PNG, but
-OpenCV-only formats and OpenCV-backed MediaPipe calculators are unavailable.
-See the [encoded image guide](binary_input.md) for request and model requirements.
+OpenCV decodes encoded input images for inference. It is generally faster and supports more image formats than the built-in stb_image decoder, 
+which OVMS uses when the OpenCV plugin is not available. Without OpenCV, OVMS can still decode supported formats such as JPEG and PNG, 
+but OpenCV-only formats and OpenCV-backed MediaPipe calculators are unavailable. See the [encoded image guide](./binary_input.md) for request and model requirements.
 
-The image decoder is selected on the first encoded-image request. If the OpenCV
-plugin loads, decoding failures are returned to the client without retrying
-with stb_image. Otherwise the fallback is used. Formats such as WebP, JPEG 2000,
-and PFM require the OpenCV plugin and corresponding codecs. Image dimensions
-and the per-request pixel budget are checked regardless of backend; see
-[image decoding limits](parameters.md).
+The image decoder backend is selected once, on the first encoded-image request. If the OpenCV plugin loads, OpenCV is used for all decoding. 
+Otherwise, stb_image is used. The backend does not change afterwards, so a decoding failure is returned to the client and the image is not retried with the other decoder. 
+Formats such as WebP, JPEG 2000, and PFM require the OpenCV plugin and corresponding codecs. 
+Image dimensions and the per-request pixel budget are checked regardless of backend; see [image decoding limits](./parameters.md).
 
 The decoder plugin is `libovms_opencv_image_decoder.so` on Linux and
 `ovms_opencv_image_decoder.dll` on Windows. Install a plugin matching the OVMS
