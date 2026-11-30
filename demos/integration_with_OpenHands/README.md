@@ -27,7 +27,7 @@ cd model_server/demos/integration_with_OpenHands
 
 ## Step 1: Start OVMS and OpenHands
 
-Compose starts both services, and OVMS downloads the default model, `OpenVINO/Qwen3.8-27B-int8-ov`, into a local cache. Other OpenVINO text-generation models from the [OpenVINO model collection](https://huggingface.co/OpenVINO) can also be used.
+Compose starts both services, and OVMS downloads the default model, `OpenVINO/Qwen3.8-27B-int8-ov`, into a local cache.
 
 The model cache defaults to `${HOME}/ovms-openhands/models`. To use another location, export `MODEL_CACHE_DIR` before running the following commands. Set the host user and group IDs and create the cache directory so OVMS can write to it:
 
@@ -36,11 +36,11 @@ export HOST_UID="$(id -u)" HOST_GID="$(id -g)"
 mkdir -p "${MODEL_CACHE_DIR:-${HOME}/ovms-openhands/models}"
 ```
 
-If the default model does not fit in available memory, try a smaller model such as `OpenVINO/gpt-oss-20b-int4-ov` or `OpenVINO/Qwen3-8b-int8-ov`. Set its Hugging Face ID before starting Compose:
-
-```bash
-export MODEL_ID="OpenVINO/gpt-oss-20b-int4-ov"
-```
+> **NOTE**: Other OpenVINO text-generation models from the [OpenVINO model collection](https://huggingface.co/OpenVINO) can also be used. If the default model does not fit in available memory, try a smaller model such as `OpenVINO/gpt-oss-20b-int4-ov` or `OpenVINO/Qwen3-8b-int8-ov`. Set its Hugging Face ID before starting Compose:
+>
+> ```bash
+> export MODEL_ID="OpenVINO/gpt-oss-20b-int4-ov"
+> ```
 
 For gated models, set `HF_TOKEN` in your shell before starting Compose. The token is passed to the OVMS container; avoid putting it in the Compose file or shell history.
 
