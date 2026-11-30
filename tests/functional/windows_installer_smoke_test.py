@@ -34,7 +34,7 @@ except ImportError:
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "docker_compose_fixtures"
 BASE_CASES = ("invalid-mode", "python-none", "system-python", "embedded-python", "components-flag", "service", "repair",
-             "uninstall-datamode", "existing-install")
+             "uninstall-datamode", "existing-install", "path-management")
 COMPONENTS = (
     "core",
     "python_system",
@@ -48,15 +48,7 @@ COMPONENTS = (
     "paddle_frontend",
     "tensorflow_frontend",
 )
-# Opt-in only: not part of the default run (list(CASES)), and therefore not part of the default
-# CI invocation (which passes no --case flags). path-management correctly and reproducibly FAILs
-# right now because of a real, unresolved product bug - the real uninstaller does not persist
-# removal of the PATH entries it adds on install (see path_management_check's docstring and
-# installer_test_gap_analysis.md). Keeping it out of BASE_CASES prevents that known bug from
-# failing every CI build; it remains runnable on demand via `--case path-management` to track
-# progress once the underlying set-path.ps1/uninstall-ovms.ps1 issue is fixed.
-OPT_IN_CASES = ("path-management",)
-CASES = BASE_CASES + COMPONENTS + OPT_IN_CASES
+CASES = BASE_CASES + COMPONENTS
 
 COMPONENT_ARTIFACTS = {
     "core": (
@@ -1391,7 +1383,7 @@ def report_passed(path: Path) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Windows OVMS installer CLI smoke tests")
     parser.add_argument("--installer", type=Path, default=ROOT / "dist" / "windows" / "OVMS-Setup.exe")
-    parser.add_argument("--report", type=Path, default=ROOT / "windows_installer_smoke_report.md")
+    parser.add_argument("--report", type=Path, default=ROOT / "windows_installer_smoke_report.log")
     parser.add_argument("--case", dest="cases", action="append", choices=CASES,
                         help="Run one case; repeat for multiple cases")
     args = parser.parse_args()
@@ -1418,7 +1410,6 @@ def main() -> int:
         print(str(error), file=sys.stderr)
         return 2
 
-    explicit_cases = args.cases is not None
     cases = args.cases or list(BASE_CASES + COMPONENTS)
     args.report.parent.mkdir(parents=True, exist_ok=True)
     with args.report.open("w", encoding="utf-8", buffering=1) as report:
@@ -1440,18 +1431,6 @@ def main() -> int:
                 label = f"`{case}`{level}"
                 print(f"{status}: {case}{level}: {summary}", flush=True)
                 report.write(f"| {label} | {status} | {summary} |\n")
-
-        if not explicit_cases:
-            for opt_in_case in OPT_IN_CASES:
-                if opt_in_case in cases:
-                    continue
-                summary = ("not run by default: known unresolved product bug - the real "
-                           "uninstaller does not persist removal of the PATH entries it adds on "
-                           "install (see installer_test_gap_analysis.md); run explicitly via "
-                           f"--case {opt_in_case} to track progress")
-                label = f"`{opt_in_case}`"
-                print(f"SKIP: {opt_in_case}: {summary}", flush=True)
-                report.write(f"| {label} | SKIP | {summary} |\n")
 
     passed = report_passed(args.report)
     verdict = "Overall result: PASS" if passed else "Overall result: FAIL"

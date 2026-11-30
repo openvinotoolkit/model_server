@@ -332,7 +332,19 @@ end;
 
 function GetDataMode(Param: String): String;
 begin
-  Result := DataModeChoice;
+  // Inno Setup 7's generated uninstaller runs in two phases: the first phase calls
+  // InitializeUninstall (which sets DataModeChoice), but [UninstallRun] - including this
+  // {code:GetDataMode} expansion - is evaluated by the second phase, a separate process that
+  // does not inherit the first phase's global Pascal variable state. DataModeChoice is
+  // therefore always '' here in practice, which previously caused uninstall-ovms.ps1 to be
+  // invoked with -DataMode "" and abort immediately on parameter validation (ValidateSet),
+  // before ever reaching the PATH-removal step - see installer_test_gap_analysis.md section
+  // 2.5. Fall back to the documented silent default so the uninstall cleanup script always
+  // receives a valid value.
+  if DataModeChoice = '' then
+    Result := 'PreserveAll'
+  else
+    Result := DataModeChoice;
 end;
 
 function NormalizeVersionText(Value: String): String;
@@ -1371,17 +1383,6 @@ begin
     end;
   end;
 
-  if (CurPageID = wpSelectDir) and ExistingInstallDetected then
-  begin
-    if (Length(ExistingInstallDir) > 0) and (CompareText(ExistingInstallDir, WizardForm.DirEdit.Text) <> 0) then
-    begin
-      // Do not delete the previous installation at directory-selection time.
-      // Keep the old install until the replacement is fully installed.
-      LegacyInstallMigrationPending := True;
-      LegacyInstallDirToMigrate := ExistingInstallDir;
-      LegacyUninstallStringToMigrate := ExistingUninstallString;
-    end;
-  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -1394,6 +1395,27 @@ var
   RecoveryResultCode: Integer;
   AllowUserWritableLocationSwitch: String;
 begin
+  if CurStep = ssInstall then
+  begin
+    // Detect whether this install is going to a different directory than a
+    // previously detected existing install. This must be computed here
+    // (rather than in NextButtonClick's former wpSelectDir handling) because
+    // Inno Setup skips the Select Destination Location page entirely
+    // whenever a valid /DIR= command-line value is supplied (the normal
+    // case for every silent/automated install), which means
+    // NextButtonClick is never called with CurPageID = wpSelectDir in that
+    // scenario and the previous detection logic placed there never ran.
+    if ExistingInstallDetected and (Length(ExistingInstallDir) > 0) and
+       (CompareText(ExistingInstallDir, ExpandConstant('{app}')) <> 0) then
+    begin
+      // Do not delete the previous installation at directory-selection time.
+      // Keep the old install until the replacement is fully installed.
+      LegacyInstallMigrationPending := True;
+      LegacyInstallDirToMigrate := ExistingInstallDir;
+      LegacyUninstallStringToMigrate := ExistingUninstallString;
+    end;
+  end;
+
   if CurStep = ssPostInstall then
   begin
     SaveStringToFile(GetSetupLogPath, '[SETUP] Starting post-install stage markers.' + #13#10, True);
