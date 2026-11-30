@@ -8,6 +8,7 @@ OpenVINO GenAI implements various drafting strategies, all exposed through the s
 |---|---|---|---|
 | **MTP** | Built-in multi-token prediction head | Models with bundled MTP heads (e.g. Qwen3.8-27B) | No — head bundled with the main model |
 | **DFlash** | Specialized draft model using target hidden states and a compact hidden-state verification pass | Strong acceptance on compatible target/draft pairs; works well for VLMs and other models with matching draft metadata | Yes — dedicated DFlash draft model for the target family |
+| **DSpark** | Dedicated draft model with a Markov scoring head; uses the shared DFlash/fast-draft runtime implementation | Compatible pairs such as MiniCPM-V 4.7 | Yes — DSpark draft model for the target family |
 | **EAGLE3** | Draft head conditioned on target's hidden states | Highest acceptance rate; code and reasoning; supports tree drafting | Yes — EAGLE3 head trained on the target family |
 | **Fast Draft** | Small off-the-shelf LLM | General-purpose; any target/draft pair | Yes — smaller LLM sharing target's tokenizer |
 
@@ -18,7 +19,6 @@ All strategies share the same server API — only the generation parameters diff
 **Model preparation**: Python 3.10 or higher with pip (only if converting the model is needed using export_model.py or optimum-cli)
 
 **Model Server deployment**: Docker Engine or the OVMS binary package installed according to the [bare-metal deployment guide](../../../docs/deploying_server_baremetal.md)
-**Prerelease package**: Some presented features like MTP with prefix caching require the latest prerelease package from [storage.openvinotoolkit.org](https://storage.openvinotoolkit.org/repositories/openvino_model_server/packages/weekly/latest/)  or docker image `openvino/model_server:weekly`.
 
 # MTP (Multi-Token Prediction)
 
@@ -172,14 +172,13 @@ docker run -d ${GPU_ARGS} --user $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/
   --model_repository_path /models \
   --source_model OpenVINO/gemma-4-31B-it-int4-ov \
   --draft_model_path /models/gemma-4-31b-it-dflash-int4-ov \
-  --rest_port 8000 \
-  --enable_prefix_caching false
+  --rest_port 8000
 ```
 :::
 
 :::{dropdown} **Deploying on Bare Metal**
 ```text
-ovms --rest_port 8000 --model_repository_path c:\models --source_model OpenVINO/gemma-4-31B-it-int4-ov --draft_model_path c:\models\gemma-4-31b-it-dflash-int4-ov --enable_prefix_caching false
+ovms --rest_port 8000 --model_repository_path c:\models --source_model OpenVINO/gemma-4-31B-it-int4-ov --draft_model_path c:\models\gemma-4-31b-it-dflash-int4-ov 
 ```
 :::
 
