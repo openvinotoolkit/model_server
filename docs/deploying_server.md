@@ -13,6 +13,7 @@ ovms_docs_serving_model
 ovms_docs_parameters
 ovms_docs_target_devices
 ovms_docs_security
+ovms_docs_composer
 ```
 
 There are multiple options for deploying OpenVINO Model Server

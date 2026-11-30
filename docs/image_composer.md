@@ -1,4 +1,4 @@
-# Composing a Custom Model Server Image
+# Composing a Custom Model Server Image {#ovms_docs_composer}
 
 The image composer creates a smaller release image from an existing OpenVINO Model Server image without recompiling the server. By default, the composed image supports CPU inference with OpenVINO IR models. Feature flags retain optional components from the source image and install required system packages; they cannot add OVMS components that the source image does not contain.
 
@@ -12,10 +12,11 @@ The image composer creates a smaller release image from an existing OpenVINO Mod
 
 From the repository root, build an image with ONNX model loading and OpenCV, then check that the server starts:
 
-```bash
-python3 compose.py --full-image openvino/model_server:weekly \
-    --onnx --opencv --output-name ovms-custom:onnx
-docker run --rm ovms-custom:onnx --help
+```text
+git clone https://github.com/openvinotoolkit/model_server
+cd model_server
+python3 compose.py --full-image openvino/model_server:weekly --gpu --output-name ovms-custom:gpu
+docker run --rm ovms-custom:gpu --help
 ```
 
 Use the resulting image tag in the [Docker deployment guide](deploying_server_docker.md). For an ONNX serving example, see the [ONNX demo](../demos/using_onnx_model/python/README.md).
