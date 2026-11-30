@@ -27,7 +27,6 @@ Supported models and variants:
 - **Kokoro** - primary example in this demo; uses predefined speaker embeddings from the model's `voices/` directory.
 - **Qwen3 TTS CustomVoice** - selects a model-defined speaker with `voice` and optionally accepts `instructions` to guide delivery.
 - **Qwen3 TTS VoiceDesign** - creates a voice from `instructions`; no `voice` is required.
-- **Qwen3 TTS Base** - for now not supported because reference-audio inputs are outside the OpenAI-compatible `audio/speech` request schema.
 
 SpeechT5 remains supported for existing deployments.
 
