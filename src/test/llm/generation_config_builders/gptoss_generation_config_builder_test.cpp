@@ -15,11 +15,15 @@
 //*****************************************************************************
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "src/llm/io_processing/generation_config_builder.hpp"
+#include "src/llm/io_processing/model_generation_context.hpp"
 #include "src/test/llm/generation_config_builders/tool_guidance_test_cases.hpp"
+#include "src/test/platform_utils.hpp"
 
 using namespace ovms;
 using namespace ovms::test;
@@ -62,6 +66,36 @@ const std::vector<ToolGuidanceCase> gptOssGrammarCases{
         {GrammarRoot::AssistantTurnGrammar, CallPolicy::ExactlyOneCall, 1}},
 };
 
+#ifdef _WIN32
+const std::string gptOssTokenizerPath = getWindowsRepoRootPath() + "\\src\\test\\llm_testing\\OpenVINO\\gpt-oss-20b-int4-ov";
+#else
+// Hardcoded for usage in docker container
+const std::string gptOssTokenizerPath = "/ovms/src/test/llm_testing/OpenVINO/gpt-oss-20b-int4-ov";
+#endif
+
+constexpr std::string_view unsupportedTypeArgumentsSchema =
+    R"({"type":"object","properties":{"value":{"type":"invalid_type"}},"required":["value"]})";
+
+// Schema errors surface during grammar validation, which needs a real tokenizer.
+class GptOssGrammarValidationTest : public ::testing::Test {
+protected:
+    static void SetUpTestSuite() {
+        tokenizer = std::make_unique<ov::genai::Tokenizer>(gptOssTokenizerPath);
+    }
+
+    static void TearDownTestSuite() {
+        tokenizer.reset();
+    }
+
+    void SetUp() override {
+        ASSERT_NE(tokenizer, nullptr);
+    }
+
+    static std::unique_ptr<ov::genai::Tokenizer> tokenizer;
+};
+
+std::unique_ptr<ov::genai::Tokenizer> GptOssGrammarValidationTest::tokenizer;
+
 }  // namespace
 
 TEST_P(GptOssToolGuidanceConfigTest, BuildsExpectedGrammarForInput) {
@@ -70,7 +104,6 @@ TEST_P(GptOssToolGuidanceConfigTest, BuildsExpectedGrammarForInput) {
     SCOPED_TRACE(testCase.name);
     const OpenAIRequest request = makeToolGuidanceRequest(testCase.input);
     const bool namedChoice = testCase.expected.callPolicy == CallPolicy::ExactlyOneCall;
-    const bool requiresCall = testCase.expected.callPolicy == CallPolicy::AtLeastOneCall || namedChoice;
     const bool guidanceEnabled = testCase.input.serverGuidance == ServerGuidance::Enabled;
     GenerationConfigBuilder configBuilder{{}, "gptoss", guidanceEnabled, DecodingMethod::STANDARD};
     configBuilder.configureStructuredGeneration(request, {}, "gptoss");
@@ -112,15 +145,15 @@ TEST_P(GptOssToolGuidanceConfigTest, BuildsExpectedGrammarForInput) {
                     EXPECT_NE(first->begin.find("functions.echo"), std::string::npos);
                 }
                 const auto body = std::get<std::shared_ptr<SOC::Concat>>(first->content);
-                        const auto argumentsSchema = std::get<SOC::JSONSchema>(body->elements.back()).value;
-                        const std::string recipientPrefix = "to=functions.";
-                        const auto recipientPos = first->begin.find(recipientPrefix);
-                        ASSERT_NE(recipientPos, std::string::npos);
-                        const auto toolName = first->begin.substr(recipientPos + recipientPrefix.size());
-                        const auto expectedTool = std::find_if(testCase.input.tools.begin(), testCase.input.tools.end(),
-                            [&toolName](const ToolDefinition& tool) { return tool.name == toolName; });
-                        ASSERT_NE(expectedTool, testCase.input.tools.end());
-                        EXPECT_EQ(argumentsSchema, expectedTool->parametersSchema);
+                const auto argumentsSchema = std::get<SOC::JSONSchema>(body->elements.back()).value;
+                const std::string recipientPrefix = "to=functions.";
+                const auto recipientPos = first->begin.find(recipientPrefix);
+                ASSERT_NE(recipientPos, std::string::npos);
+                const auto toolName = first->begin.substr(recipientPos + recipientPrefix.size());
+                const auto expectedTool = std::find_if(testCase.input.tools.begin(), testCase.input.tools.end(),
+                    [&toolName](const ToolDefinition& tool) { return tool.name == toolName; });
+                ASSERT_NE(expectedTool, testCase.input.tools.end());
+                EXPECT_EQ(argumentsSchema, expectedTool->parametersSchema);
                 const auto afterCall = std::get<std::shared_ptr<SOC::TagsWithSeparator>>(sequence->elements.back());
                 bool allowsAnotherCall = false;
                 for (const auto& message : afterCall->tags) {
@@ -174,6 +207,56 @@ TEST_P(GptOssToolGuidanceConfigTest, BuildsExpectedGrammarForInput) {
     EXPECT_EQ(foundFinal, testCase.expected.callPolicy == CallPolicy::OptionalCalls);
 }
 
+TEST(GptOssGrammarFailureTest, ExplicitChoiceDoesNotFallBackWhenGrammarSetupFails) {
+    const ToolGuidanceInput input{ToolChoiceMode::Required, ServerGuidance::Disabled, PromptState::NotApplicable,
+        {{"echo", echoArgumentsSchema}}, {}};
+    const OpenAIRequest request = makeToolGuidanceRequest(input);
+    const std::string unsupportedPrompt = "<|start|>assistant<|channel|>unsupported";
+    const ModelGenerationContext generationContext{unsupportedPrompt, {}};
+    GenerationConfigBuilder configBuilder{{}, "gptoss", false, DecodingMethod::STANDARD};
+    ov::genai::Tokenizer tokenizer;
+
+    EXPECT_THROW(configBuilder.build(request, generationContext, "gptoss", tokenizer), std::invalid_argument);
+}
+
+TEST(GptOssGrammarFailureTest, AutomaticChoiceFallsBackWhenGrammarSetupFails) {
+    const ToolGuidanceInput input{ToolChoiceMode::Auto, ServerGuidance::Enabled, PromptState::NotApplicable,
+        {{"echo", echoArgumentsSchema}}, {}};
+    const OpenAIRequest request = makeToolGuidanceRequest(input);
+    const std::string unsupportedPrompt = "<|start|>assistant<|channel|>unsupported";
+    const ModelGenerationContext generationContext{unsupportedPrompt, {}};
+    GenerationConfigBuilder configBuilder{{}, "gptoss", true, DecodingMethod::STANDARD};
+    ov::genai::Tokenizer tokenizer;
+
+    EXPECT_NO_THROW(configBuilder.build(request, generationContext, "gptoss", tokenizer));
+    EXPECT_FALSE(configBuilder.getConfig().structured_output_config.has_value());
+}
+
+TEST_F(GptOssGrammarValidationTest, AutomaticChoiceFallsBackWhenToolSchemaIsUnsupported) {
+    const ToolGuidanceInput input{ToolChoiceMode::Auto, ServerGuidance::Enabled, PromptState::NotApplicable,
+        {{"echo", unsupportedTypeArgumentsSchema}}, {}};
+    const OpenAIRequest request = makeToolGuidanceRequest(input);
+    GenerationConfigBuilder configBuilder{{}, "gptoss", true, DecodingMethod::STANDARD};
+
+    EXPECT_NO_THROW(configBuilder.build(request, {}, "gptoss", *tokenizer));
+    EXPECT_FALSE(configBuilder.getConfig().structured_output_config.has_value());
+}
+
+TEST_F(GptOssGrammarValidationTest, ExplicitChoicesRejectUnsupportedToolSchema) {
+    const std::vector<ToolGuidanceInput> inputs{
+        {ToolChoiceMode::Required, ServerGuidance::Disabled, PromptState::NotApplicable,
+            {{"echo", unsupportedTypeArgumentsSchema}}, {}},
+        {ToolChoiceMode::NamedFunction, ServerGuidance::Disabled, PromptState::NotApplicable,
+            {{"echo", unsupportedTypeArgumentsSchema}}, "echo"},
+    };
+    for (const auto& input : inputs) {
+        const OpenAIRequest request = makeToolGuidanceRequest(input);
+        GenerationConfigBuilder configBuilder{{}, "gptoss", false, DecodingMethod::STANDARD};
+
+        EXPECT_THROW(configBuilder.build(request, {}, "gptoss", *tokenizer), std::invalid_argument);
+    }
+}
+
 INSTANTIATE_TEST_SUITE_P(ExplicitScenarios, GptOssToolGuidanceConfigTest,
     ::testing::ValuesIn(gptOssGrammarCases),
-    [](const ::testing::TestParamInfo<GptOssGrammarCase>& info) { return info.param.name; });
+    [](const ::testing::TestParamInfo<ToolGuidanceCase>& info) { return info.param.name; });

@@ -23,7 +23,7 @@
 using namespace ovms;
 using namespace ovms::test;
 
-class MistralToolGuidanceConfigTest : public ::testing::TestWithParam<MistralGrammarCase> {};
+class MistralToolGuidanceConfigTest : public ::testing::TestWithParam<ToolGuidanceCase> {};
 
 const std::vector<ToolGuidanceCase> mistralGrammarCases{
     {"AutoGuidanceDisabled",
@@ -102,10 +102,10 @@ TEST_P(MistralToolGuidanceConfigTest, BuildsExpectedGrammarForInput) {
     EXPECT_EQ(calls->separator, ", ");
     EXPECT_TRUE(calls->at_least_one);
     EXPECT_EQ(calls->stop_after_first, testCase.expected.callPolicy == CallPolicy::ExactlyOneCall);
-    ASSERT_EQ(calls->tags.size(), testCase.expected.selectableFunctions);
+    ASSERT_EQ(calls->tags.size(), testCase.expected.selectableTools);
     EXPECT_EQ(tags->at_least_one, testCase.expected.callPolicy == CallPolicy::AtLeastOneCall ||
                                       testCase.expected.callPolicy == CallPolicy::ExactlyOneCall);
-    EXPECT_FALSE(tags->stop_after_first);
+    EXPECT_EQ(tags->stop_after_first, testCase.expected.callPolicy == CallPolicy::ExactlyOneCall);
     for (const auto& call : calls->tags) {
         EXPECT_EQ(call.begin, "{");
         EXPECT_EQ(call.end, "}");
@@ -123,4 +123,4 @@ TEST_P(MistralToolGuidanceConfigTest, BuildsExpectedGrammarForInput) {
 
 INSTANTIATE_TEST_SUITE_P(ExplicitScenarios, MistralToolGuidanceConfigTest,
     ::testing::ValuesIn(mistralGrammarCases),
-    [](const ::testing::TestParamInfo<MistralGrammarCase>& info) { return info.param.name; });
+    [](const ::testing::TestParamInfo<ToolGuidanceCase>& info) { return info.param.name; });

@@ -45,19 +45,14 @@ std::string getConsumedHeader(const GptOssGenerationContext& state) {
     throw std::invalid_argument("Unsupported GPT-OSS parser state");
 }
 
-}  // namespace
+using SOC = ov::genai::StructuredOutputConfig;
 
-void GptOssGenerationConfigBuilder::applyToolGuidance(const OpenAIRequest& request, const ModelGenerationContext& generationContext) {
-    using SOC = ov::genai::StructuredOutputConfig;
-    const auto gptOssContext = GptOssGenerationContextAdapter::adapt(generationContext);
-    const std::string consumedHeader = getConsumedHeader(gptOssContext);
-    const bool namedChoice = requiresNamedToolCall(request);
-    const bool requiresCall = namedChoice || request.toolChoice == ToolChoiceMode::Required;
+std::vector<SOC::Tag> buildToolMessages(const OpenAIRequest& request) {
     std::vector<SOC::Tag> toolMessages;
     const SOC::Regex recipientFirstSuffix(R"(([ \t]+<\|channel\|>(commentary|analysis)([ \t]+json)?[ \t]*|[ \t]*)(<\|constrain\|>json)?<\|message\|>)");
     const SOC::Regex channelFirstSuffix(R"([ \t]*(<\|constrain\|>json)?<\|message\|>)");
     for (const auto& [name, schema] : request.toolNameSchemaMap) {
-        const auto arguments = buildToolArgumentGrammar(schema.stringRepr);
+        const SOC::StructuralTag arguments = SOC::JSONSchema(schema.stringRepr);
         toolMessages.emplace_back("<|start|>assistant to=functions." + name,
             std::make_shared<SOC::Concat>(std::vector<SOC::StructuralTag>{recipientFirstSuffix, arguments}), "<|call|>");
         for (const std::string channel : {"commentary", "analysis"}) {
@@ -65,36 +60,20 @@ void GptOssGenerationConfigBuilder::applyToolGuidance(const OpenAIRequest& reque
                 std::make_shared<SOC::Concat>(std::vector<SOC::StructuralTag>{channelFirstSuffix, arguments}), "<|call|>");
         }
     }
+    return toolMessages;
+}
 
-    const std::vector<SOC::Tag> analysisMessages{
-        SOC::Tag("<|start|>assistant<|channel|>analysis<|message|>", SOC::AnyText{}, "<|end|>")};
-    const std::vector<SOC::Tag> commentaryMessages{
-        SOC::Tag("<|start|>assistant<|channel|>commentary<|message|>", SOC::AnyText{}, "<|end|>")};
-    auto afterCall = std::make_shared<SOC::TagsWithSeparator>();
-    afterCall->separator = "";
-    afterCall->tags = commentaryMessages;
-    if (!namedChoice) {
-        afterCall->tags.insert(afterCall->tags.end(), toolMessages.begin(), toolMessages.end());
-    }
-    const std::vector<SOC::Tag> finalMessages{
-        SOC::Tag("<|start|>assistant<|channel|>final<|message|>", SOC::AnyText{}, "<|return|>"),
-        SOC::Tag("<|start|>assistant<|message|>", SOC::AnyText{}, "<|return|>")};
-    afterCall->tags.insert(afterCall->tags.end(), finalMessages.begin(), finalMessages.end());
+struct OpeningMessagePrefixes {
+    SOC::EBNF analysisThenCommentary;
+    SOC::EBNF commentaryOnly;
+};
 
-    auto toolAlternatives = std::make_shared<SOC::Union>();
-    for (const auto& message : toolMessages) {
-        toolAlternatives->elements.emplace_back(std::make_shared<SOC::Tag>(message));
-    }
-    // Before the first action, GPT-OSS may emit analysis messages followed by commentary.
-    // It cannot return to analysis after the parser routes to content or a tool call.
-    // After these opening messages, auto must produce a tool call or final answer;
-    // required and named choices must produce a tool call.
-
-    // Why raw EBNF and not built-in grammar constructs?
-    // XGrammar only allows TagsWithSeparator as the last item in a sequence, but this
-    // repeated message sequence precedes that required choice, so it is expressed in EBNF.
-    // The body rules allow partial <|end|> text as content but stop at the complete delimiter.
-    const SOC::EBNF analysisThenCommentaryPrefix(R"(root ::= analysis* commentary*
+OpeningMessagePrefixes buildOpeningMessagePrefixes() {
+    // XGrammar only allows TagsWithSeparator as the last item in a sequence, so the
+    // repeated opening-message sequence is expressed in EBNF. These rules allow partial
+    // <|end|> text as content but stop at the complete delimiter.
+    return {
+        SOC::EBNF(R"(root ::= analysis* commentary*
 analysis ::= "<|start|>assistant<|channel|>analysis<|message|>" body "<|end|>"
 commentary ::= "<|start|>assistant<|channel|>commentary<|message|>" body "<|end|>"
 body ::= "" | [^<] body | "<" after-open
@@ -104,8 +83,8 @@ after-e ::= "" | "<" after-open | "n" after-n | [^<n] body
 after-n ::= "" | "<" after-open | "d" after-d | [^<d] body
 after-d ::= "" | "<" after-open | "|" after-end-pipe | [^<|] body
 after-end-pipe ::= "" | "<" after-open | [^<>] body
-)");
-    const SOC::EBNF commentaryOnlyPrefix(R"(root ::= commentary*
+)"),
+        SOC::EBNF(R"(root ::= commentary*
 commentary ::= "<|start|>assistant<|channel|>commentary<|message|>" body "<|end|>"
 body ::= "" | [^<] body | "<" after-open
 after-open ::= "" | "<" after-open | "|" after-pipe | [^<|] body
@@ -114,55 +93,110 @@ after-e ::= "" | "<" after-open | "n" after-n | [^<n] body
 after-n ::= "" | "<" after-open | "d" after-d | [^<d] body
 after-d ::= "" | "<" after-open | "|" after-end-pipe | [^<|] body
 after-end-pipe ::= "" | "<" after-open | [^<>] body
-)");
-    auto initialMessages = std::make_shared<SOC::Union>();
-    const auto initialAlternatives = [&](const std::vector<SOC::Tag>& messages) {
-        auto alternatives = std::make_shared<SOC::Union>();
-        for (const auto& message : messages) {
-            if (message.begin.compare(0, consumedHeader.size(), consumedHeader) == 0) {
-                alternatives->elements.emplace_back(std::make_shared<SOC::Tag>(
-                    message.begin.substr(consumedHeader.size()), message.content, message.end));
-            }
+)")};
+}
+
+std::shared_ptr<SOC::Union> getInitialAlternatives(const std::vector<SOC::Tag>& messages, const std::string& consumedHeader) {
+    auto alternatives = std::make_shared<SOC::Union>();
+    for (const auto& message : messages) {
+        if (message.begin.compare(0, consumedHeader.size(), consumedHeader) == 0) {
+            alternatives->elements.emplace_back(std::make_shared<SOC::Tag>(
+                message.begin.substr(consumedHeader.size()), message.content, message.end));
         }
-        return alternatives;
-    };
-    const auto firstTools = initialAlternatives(toolMessages);
+    }
+    return alternatives;
+}
+
+void addFirstTextMessagePaths(const std::shared_ptr<SOC::Union>& initialMessages,
+    const std::shared_ptr<SOC::Union>& firstMessage, const SOC::EBNF& remainingOpeningMessages,
+    const std::shared_ptr<SOC::Union>& toolAlternatives, const std::shared_ptr<SOC::TagsWithSeparator>& afterCall,
+    const std::vector<SOC::Tag>& finalMessages, bool requiresCall) {
+    if (firstMessage->elements.empty()) {
+        return;
+    }
+    initialMessages->elements.emplace_back(std::make_shared<SOC::Concat>(
+        std::vector<SOC::StructuralTag>{firstMessage, remainingOpeningMessages, toolAlternatives, afterCall}));
+    if (!requiresCall) {
+        auto finalAnswer = std::make_shared<SOC::TagsWithSeparator>();
+        finalAnswer->separator = "";
+        finalAnswer->at_least_one = true;
+        finalAnswer->stop_after_first = true;
+        finalAnswer->tags = finalMessages;
+        initialMessages->elements.emplace_back(std::make_shared<SOC::Concat>(
+            std::vector<SOC::StructuralTag>{firstMessage, remainingOpeningMessages, finalAnswer}));
+    }
+}
+
+void addFinalAnswerPath(const std::shared_ptr<SOC::Union>& initialMessages,
+    const std::shared_ptr<SOC::Union>& firstFinal) {
+    if (firstFinal->elements.empty()) {
+        return;
+    }
+    auto finalAnswer = std::make_shared<SOC::TagsWithSeparator>();
+    finalAnswer->separator = "";
+    finalAnswer->at_least_one = true;
+    finalAnswer->stop_after_first = true;
+    for (const auto& message : firstFinal->elements) {
+        finalAnswer->tags.push_back(*std::get<std::shared_ptr<SOC::Tag>>(message));
+    }
+    initialMessages->elements.emplace_back(std::make_shared<SOC::Concat>(std::vector<SOC::StructuralTag>{finalAnswer}));
+}
+
+std::shared_ptr<SOC::Union> buildInitialMessages(const std::string& consumedHeader,
+    const std::vector<SOC::Tag>& toolMessages, bool namedChoice, bool requiresCall) {
+    const std::vector<SOC::Tag> analysisMessages{
+        SOC::Tag("<|start|>assistant<|channel|>analysis<|message|>", SOC::AnyText{}, "<|end|>")};
+    const std::vector<SOC::Tag> commentaryMessages{
+        SOC::Tag("<|start|>assistant<|channel|>commentary<|message|>", SOC::AnyText{}, "<|end|>")};
+    const std::vector<SOC::Tag> finalMessages{
+        SOC::Tag("<|start|>assistant<|channel|>final<|message|>", SOC::AnyText{}, "<|return|>"),
+        SOC::Tag("<|start|>assistant<|message|>", SOC::AnyText{}, "<|return|>")};
+
+    auto afterCall = std::make_shared<SOC::TagsWithSeparator>();
+    afterCall->separator = "";
+    afterCall->tags = commentaryMessages;
+    if (!namedChoice) {
+        afterCall->tags.insert(afterCall->tags.end(), toolMessages.begin(), toolMessages.end());
+    }
+    afterCall->tags.insert(afterCall->tags.end(), finalMessages.begin(), finalMessages.end());
+
+    auto toolAlternatives = std::make_shared<SOC::Union>();
+    for (const auto& message : toolMessages) {
+        toolAlternatives->elements.emplace_back(std::make_shared<SOC::Tag>(message));
+    }
+
+    // Before the first action, GPT-OSS may emit analysis messages followed by commentary.
+    // It cannot return to analysis after the parser routes to content or a tool call.
+    // Auto allows a final answer instead of a call; required and named choices do not.
+    auto initialMessages = std::make_shared<SOC::Union>();
+    const auto firstTools = getInitialAlternatives(toolMessages, consumedHeader);
     if (!firstTools->elements.empty()) {
         initialMessages->elements.emplace_back(std::make_shared<SOC::Concat>(std::vector<SOC::StructuralTag>{firstTools, afterCall}));
     }
-    const auto firstAnalysis = initialAlternatives(analysisMessages);
-    const auto firstCommentary = initialAlternatives(commentaryMessages);
-    const auto addFirstTextMessagePaths = [&](const std::shared_ptr<SOC::Union>& firstMessage, const SOC::EBNF& remainingOpeningMessages) {
-        if (firstMessage->elements.empty()) {
-            return;
-        }
-        initialMessages->elements.emplace_back(std::make_shared<SOC::Concat>(
-            std::vector<SOC::StructuralTag>{firstMessage, remainingOpeningMessages, toolAlternatives, afterCall}));
-        if (!requiresCall) {
-            auto finalAnswer = std::make_shared<SOC::TagsWithSeparator>();
-            finalAnswer->separator = "";
-            finalAnswer->at_least_one = true;
-            finalAnswer->stop_after_first = true;
-            finalAnswer->tags = finalMessages;
-            initialMessages->elements.emplace_back(std::make_shared<SOC::Concat>(
-                std::vector<SOC::StructuralTag>{firstMessage, remainingOpeningMessages, finalAnswer}));
-        }
-    };
-    addFirstTextMessagePaths(firstAnalysis, analysisThenCommentaryPrefix);
-    addFirstTextMessagePaths(firstCommentary, commentaryOnlyPrefix);
+
+    const auto openingPrefixes = buildOpeningMessagePrefixes();
+    const auto firstAnalysis = getInitialAlternatives(analysisMessages, consumedHeader);
+    const auto firstCommentary = getInitialAlternatives(commentaryMessages, consumedHeader);
+    addFirstTextMessagePaths(initialMessages, firstAnalysis, openingPrefixes.analysisThenCommentary,
+        toolAlternatives, afterCall, finalMessages, requiresCall);
+    addFirstTextMessagePaths(initialMessages, firstCommentary, openingPrefixes.commentaryOnly,
+        toolAlternatives, afterCall, finalMessages, requiresCall);
+
     if (!requiresCall) {
-        const auto firstFinal = initialAlternatives(finalMessages);
-        if (!firstFinal->elements.empty()) {
-            auto finalAnswer = std::make_shared<SOC::TagsWithSeparator>();
-            finalAnswer->separator = "";
-            finalAnswer->at_least_one = true;
-            finalAnswer->stop_after_first = true;
-            for (const auto& message : firstFinal->elements) {
-                finalAnswer->tags.push_back(*std::get<std::shared_ptr<SOC::Tag>>(message));
-            }
-            initialMessages->elements.emplace_back(std::make_shared<SOC::Concat>(std::vector<SOC::StructuralTag>{finalAnswer}));
-        }
+        addFinalAnswerPath(initialMessages, getInitialAlternatives(finalMessages, consumedHeader));
     }
+    return initialMessages;
+}
+
+}  // namespace
+
+void GptOssGenerationConfigBuilder::applyToolGuidance(const OpenAIRequest& request, const ModelGenerationContext& generationContext) {
+    const auto gptOssContext = GptOssGenerationContextAdapter::adapt(generationContext);
+    const std::string consumedHeader = getConsumedHeader(gptOssContext);
+    const bool namedChoice = requiresNamedToolCall(request);
+    const bool requiresCall = namedChoice || request.toolChoice == ToolChoiceMode::Required;
+    const auto toolMessages = buildToolMessages(request);
+    auto initialMessages = buildInitialMessages(consumedHeader, toolMessages, namedChoice, requiresCall);
     if (initialMessages->elements.empty()) {
         throw std::invalid_argument("Unsupported prefilled GPT-OSS assistant header");
     }

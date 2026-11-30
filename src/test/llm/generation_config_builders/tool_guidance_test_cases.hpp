@@ -36,10 +36,10 @@ enum class PromptState {
 };
 
 enum class ToolSet {
-    None,             // OpenAIRequest contains no function tools.
-    EchoOnly,         // A single echo function is available (GPT-OSS cases).
-    EchoAndOther,     // Two functions are available to test selection among tools.
-    WeatherOnly,      // A single weather function is available (Mistral/Qwen3-Coder cases).
+    None,                // OpenAIRequest contains no function tools.
+    EchoOnly,            // A single echo function is available (GPT-OSS cases).
+    EchoAndOther,        // Two functions are available to test selection among tools.
+    WeatherOnly,         // A single weather function is available (Mistral/Qwen3-Coder cases).
     WeatherAndForecast,  // Two related functions are available to test tool alternatives.
 };
 
@@ -51,10 +51,10 @@ enum class GrammarRoot {
 };
 
 enum class CallPolicy {
-    NotApplied,       // No tool-guidance grammar is expected.
-    OptionalCalls,    // Guidance is active, but the model may answer without calling a tool.
-    AtLeastOneCall,   // tool_choice="required"; one or more calls are allowed.
-    ExactlyOneCall,   // A named function choice; exactly one call to that function is required.
+    NotApplied,      // No tool-guidance grammar is expected.
+    OptionalCalls,   // Guidance is active, but the model may answer without calling a tool.
+    AtLeastOneCall,  // tool_choice="required"; one or more calls are allowed.
+    ExactlyOneCall,  // A named function choice; exactly one call to that function is required.
 };
 
 inline constexpr std::string_view echoArgumentsSchema =

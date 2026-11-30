@@ -111,13 +111,14 @@ TEST_P(Qwen3CoderToolGuidanceConfigTest, BuildsExpectedGrammarForInput) {
         EXPECT_EQ(tag.end, "\n</function>\n</tool_call>");
         EXPECT_EQ(std::get<SOC::QwenXMLParametersFormat>(tag.content).json_schema, weatherAndForecastArgumentsSchema);
     }
-    if (testCase.expected.callPolicy == CallPolicy::ExactlyOneCall)
+    if (testCase.expected.callPolicy == CallPolicy::ExactlyOneCall) {
         EXPECT_EQ(tags->tags.front().begin, "<tool_call>\n<function=weather>\n");
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(ExplicitScenarios, Qwen3CoderToolGuidanceConfigTest,
     ::testing::ValuesIn(qwen3CoderGrammarCases),
-    [](const ::testing::TestParamInfo<Qwen3CoderGrammarCase>& info) { return info.param.name; });
+    [](const ::testing::TestParamInfo<ToolGuidanceCase>& info) { return info.param.name; });
 
 struct ParameterlessSchemaCase {
     const char* name;
@@ -140,7 +141,7 @@ TEST_P(Qwen3CoderParameterlessSchemaConfigTest, UsesEmptyParameterBlock) {
     ASSERT_FALSE(schemaDoc.HasParseError());
     OpenAIRequest request;
     request.toolChoice = ToolChoiceMode::Required;
-    const auto* parsedSchema = testCase.parsedSchemaPointer == ParsedSchemaPointer::Present ? &schemaDoc : nullptr;
+    auto* parsedSchema = testCase.parsedSchemaPointer == ParsedSchemaPointer::Present ? &schemaDoc : nullptr;
     request.toolNameSchemaMap.emplace("clock", ToolSchemaWrapper{parsedSchema, parameterlessFunctionSchema});
     GenerationConfigBuilder builder{{}, "qwen3coder", false, DecodingMethod::STANDARD};
     builder.configureStructuredGeneration(request, {}, "");

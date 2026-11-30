@@ -316,18 +316,6 @@ TEST_F(GptOssOutputUnaryParserTest, ToolGuidanceHandlesPrefilledHeadersAndReason
     }
 }
 
-TEST_F(GptOssOutputUnaryParserTest, InvalidToolGrammarKeepsUnconstrainedFallback) {
-    OpenAIRequest request;
-    request.toolChoice = ToolChoiceMode::Required;
-    request.toolNameSchemaMap.emplace("echo", ToolSchemaWrapper{nullptr,
-                                                  R"({"type":"object","properties":{"value":{"type":"invalid_type"}},"required":["value"]})"});
-    GenerationConfigBuilder configBuilder{{}, "gptoss", false, DecodingMethod::STANDARD};
-    const std::string prompt = "<|start|>assistant";
-    const auto context = determineModelGenerationContext(getDefaultReasoningParsingConfig("gptoss"), prompt);
-    configBuilder.build(request, context, "gptoss", *gptOssTokenizer);
-    EXPECT_FALSE(configBuilder.getConfig().structured_output_config.has_value());
-}
-
 TEST_F(GptOssOutputUnaryParserTest, SimpleContent) {
     for (auto closureToken : std::vector<Harmony::TokenID>{
              Harmony::TokenID::RETURN,   // ending with <|return|>

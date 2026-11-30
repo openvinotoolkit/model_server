@@ -3087,9 +3087,12 @@ cc_library(
     name = "test_llm_generation_config_builder_tests",
     linkstatic = 1,
     alwayslink = True,
-    srcs = glob(["test/llm/generation_config_builders/*_test.cpp"]),
+    srcs = glob(["test/llm/generation_config_builders/*_test.cpp"]) + [
+        "test/llm/generation_config_builders/tool_guidance_test_cases.hpp",
+    ],
     deps = [
         "@com_google_googletest//:gtest",
+        ":test_platform_utils",
         "//src/llm:generation_config_builders",
         "//src/llm:openai_request",
         "//src/port:rapidjson_document",

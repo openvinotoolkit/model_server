@@ -6425,13 +6425,13 @@ TEST_P(ToolGuidanceConfigTest, NoToolsLeavesResponseFormatUnchanged) {
     EXPECT_EQ(std::get<std::string>(structuralTag), *request.responseFormat);
 }
 
-TEST_P(ToolGuidanceConfigTest, ToolGrammarStillOverridesResponseFormat) {
-    GenerationConfigBuilder builder{{}, GetParam(), true, DecodingMethod::STANDARD};
-    auto request = toolRequest(ToolChoiceMode::Auto);
-    request.responseFormat = R"({"type":"structural_tag","format":{"type":"const_string","value":"answer"}})";
-    configure(builder, request);
-    ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
-    EXPECT_FALSE(tags(builder.getConfig())->tags.empty());
+TEST_P(ToolGuidanceConfigTest, ActiveToolGuidanceRejectsResponseFormat) {
+    for (const ToolChoiceMode choice : {ToolChoiceMode::Auto, ToolChoiceMode::Required, ToolChoiceMode::NamedFunction}) {
+        GenerationConfigBuilder builder{{}, GetParam(), true, DecodingMethod::STANDARD};
+        auto request = toolRequest(choice);
+        request.responseFormat = R"({"type":"structural_tag","format":{"type":"const_string","value":"answer"}})";
+        EXPECT_THROW(configure(builder, request), ToolGuidanceRequestError) << static_cast<int>(choice);
+    }
 }
 
 TEST_P(ToolGuidanceConfigTest, NoRequestGuidancePreservesModelDefaults) {
@@ -6446,20 +6446,6 @@ TEST_P(ToolGuidanceConfigTest, NoRequestGuidancePreservesModelDefaults) {
     ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
     EXPECT_EQ(builder.getConfig().structured_output_config->regex, defaultGrammar.regex);
     EXPECT_FALSE(builder.getConfig().structured_output_config->structural_tags_config.has_value());
-}
-
-TEST_P(ToolGuidanceConfigTest, ToolAndResponseFormatReplaceModelGrammarWithToolGrammar) {
-    ov::genai::GenerationConfig baseConfig;
-    ov::genai::StructuredOutputConfig defaultGrammar;
-    defaultGrammar.regex = "model-default";
-    baseConfig.structured_output_config = defaultGrammar;
-    GenerationConfigBuilder builder{baseConfig, GetParam(), true, DecodingMethod::STANDARD};
-    auto request = toolRequest(ToolChoiceMode::Auto);
-    request.responseFormat = R"({"type":"structural_tag","format":{"type":"const_string","value":"answer"}})";
-    configure(builder, request);
-    ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
-    EXPECT_FALSE(builder.getConfig().structured_output_config->regex.has_value());
-    EXPECT_FALSE(tags(builder.getConfig())->tags.empty());
 }
 
 TEST_P(ToolGuidanceConfigTest, ToolOnlyRequestReplacesModelGrammar) {
@@ -6478,8 +6464,21 @@ TEST_P(ToolGuidanceConfigTest, ToolOnlyRequestReplacesModelGrammar) {
     }
 }
 
-TEST(ToolGuidanceSelectionTest, UnsupportedToolFormatsStillApplyResponseFormat) {
-    for (const ToolChoiceMode choice : {ToolChoiceMode::Auto, ToolChoiceMode::Required, ToolChoiceMode::NamedFunction}) {
+TEST(ToolGuidanceSelectionTest, UnsupportedToolFormatAppliesResponseFormatForAutoChoice) {
+    GenerationConfigBuilder builder{{}, "", true, DecodingMethod::STANDARD};
+    OpenAIRequest request;
+    request.toolChoice = ToolChoiceMode::Auto;
+    request.toolNameSchemaMap.emplace("weather", ToolSchemaWrapper{nullptr, R"({"type":"object"})"});
+    request.responseFormat = R"({"type":"structural_tag","format":{"type":"const_string","value":"answer"}})";
+    builder.configureStructuredGeneration(request, {}, "");
+    ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
+    ASSERT_TRUE(builder.getConfig().structured_output_config->structural_tags_config.has_value());
+    const auto& structuralTag = std::get<ov::genai::StructuredOutputConfig::StructuralTag>(*builder.getConfig().structured_output_config->structural_tags_config);
+    EXPECT_EQ(std::get<std::string>(structuralTag), *request.responseFormat);
+}
+
+TEST(ToolGuidanceSelectionTest, UnsupportedToolFormatRejectsExplicitChoice) {
+    for (const ToolChoiceMode choice : {ToolChoiceMode::Required, ToolChoiceMode::NamedFunction}) {
         GenerationConfigBuilder builder{{}, "", true, DecodingMethod::STANDARD};
         OpenAIRequest request;
         request.toolChoice = choice;
@@ -6488,11 +6487,7 @@ TEST(ToolGuidanceSelectionTest, UnsupportedToolFormatsStillApplyResponseFormat) 
         }
         request.toolNameSchemaMap.emplace("weather", ToolSchemaWrapper{nullptr, R"({"type":"object"})"});
         request.responseFormat = R"({"type":"structural_tag","format":{"type":"const_string","value":"answer"}})";
-        builder.configureStructuredGeneration(request, {}, "");
-        ASSERT_TRUE(builder.getConfig().structured_output_config.has_value()) << static_cast<int>(choice);
-        ASSERT_TRUE(builder.getConfig().structured_output_config->structural_tags_config.has_value()) << static_cast<int>(choice);
-        const auto& structuralTag = std::get<ov::genai::StructuredOutputConfig::StructuralTag>(*builder.getConfig().structured_output_config->structural_tags_config);
-        EXPECT_EQ(std::get<std::string>(structuralTag), *request.responseFormat) << static_cast<int>(choice);
+        EXPECT_THROW(builder.configureStructuredGeneration(request, {}, ""), ToolGuidanceRequestError) << static_cast<int>(choice);
     }
 }
 

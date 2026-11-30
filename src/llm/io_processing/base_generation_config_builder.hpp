@@ -29,6 +29,11 @@ public:
     using std::runtime_error::runtime_error;
 };
 
+class ToolGuidanceRequestError : public std::invalid_argument {
+public:
+    using std::invalid_argument::invalid_argument;
+};
+
 struct ModelGenerationContext;
 
 /*

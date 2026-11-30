@@ -999,8 +999,21 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ReasoningEnvelopePreservesN
     EXPECT_STREQ(answer["value"].GetString(), "answer");
 }
 
-TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ReasoningEnvelopePreservesToolGrammarPrecedence) {
+TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, RequiredToolChoiceRejectsResponseFormat) {
     auto apiHandler = parseCurrentRequest(responseFormatRequest(
+                                              R"(,"tools":[{"type":"function","function":{"name":"clock"}}],"tool_choice":"required")"),
+        "hermes3", "qwen3");
+    ASSERT_NE(apiHandler, nullptr);
+    ovms::GenerationConfigBuilder builder{{}, "hermes3", false, ovms::DecodingMethod::STANDARD};
+    auto result = apiHandler->extractInputRequest();
+    ASSERT_TRUE(result.ok()) << result.status();
+    result->promptText = "<|im_start|>assistant\n<think>\n";
+    const auto reasoningContext = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("qwen3"), result->promptText);
+    EXPECT_THROW(builder.build(apiHandler->getRequest(), reasoningContext, "qwen3", *tokenizer), ovms::ToolGuidanceRequestError);
+}
+
+TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ReasoningEnvelopePrecedesRequiredToolGrammar) {
+    auto apiHandler = parseCurrentRequest(createTextRequest("Is 7 prime?",
                                               R"(,"tools":[{"type":"function","function":{"name":"clock"}}],"tool_choice":"required")"),
         "hermes3", "qwen3");
     ASSERT_NE(apiHandler, nullptr);

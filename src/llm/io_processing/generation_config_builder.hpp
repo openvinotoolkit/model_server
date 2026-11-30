@@ -90,7 +90,7 @@ public:
         builder_impl->configureStructuredGeneration(request, generationContext, reasoningParserName);
     }
 
-    /** Builds sampling and structured-output parameters after input rendering, retaining grammar-validation fallback. */
+    /** Builds sampling and structured-output parameters; automatic guidance retains fallback, explicit tool choices do not. */
     void build(const OpenAIRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer) {
         parseConfigFromRequest(request);
         adjustConfigForDecodingMethod();
@@ -100,7 +100,12 @@ public:
         } catch (const ResponseFormatInvariantError& e) {
             SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Response format invariant failed during structured generation setup: {}", e.what());
             throw;
+        } catch (const ToolGuidanceRequestError&) {
+            throw;
         } catch (const std::exception& e) {
+            if (request.toolChoice == ToolChoiceMode::Required || request.toolChoice == ToolChoiceMode::NamedFunction) {
+                throw std::invalid_argument("Unable to enforce the explicitly requested tool_choice: " + std::string(e.what()));
+            }
             SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Structured output will not be applied due to grammar validation failure: {}", e.what());
             unsetStructuredOutputConfig();
         }

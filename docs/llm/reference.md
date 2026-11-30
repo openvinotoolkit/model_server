@@ -319,44 +319,40 @@ ovms --rest_port 8000 --model_path /model --model_name my-model --task text_gene
 Note that using `tools` might require a chat template other than the original. 
 We recommend using templates from the [vLLM repository](https://github.com/vllm-project/vllm/tree/main/examples) for `hermes3`, `llama3`, `phi4`, `mistral`, `devstral`, `gptoss`, and `qwen3coder` models (if available). Save the selected template as `chat_template.jinja` in the model directory and it will take precedence over GenAI's resolved template. If no chat template is available, provide one or use `/completions`, which does not require a chat template.
 
-When `tool_parser` is used, it's possible to leverage tool guided generation with `enable_tool_guided_generation` option. That setting pushes the model to generate tool calls that matches the schemas specified in the `tools`.
+#### Tool-guided generation
 
-> **Note**: When `enable_tool_guided_generation` is set, but model server fails to load any tool schema from the request, the request will still be processed, but tool guided generation will be disabled.
+When a compatible `tool_parser` is configured, tool-guided generation constrains
+output using the schemas in the request's `tools`. For `tool_choice: "auto"`,
+guidance is enabled by `enable_tool_guided_generation` (default `false`).
+`tool_choice: "required"` and named function choices activate guidance regardless
+of that setting.
 
-Tool-guided generation is supported by the `hermes3` (including Qwen3), `llama3`,
-`phi4`, `devstral`, `mistral`, `qwen3coder`, and `gptoss` tool parsers. For these formats, `tool_choice: "required"`
-activates guidance regardless of `enable_tool_guided_generation` and requires at
-least one call. A named function choice also activates guidance regardless of
-the flag and requires exactly one call to that function. If `parameters` is
-omitted, the function is treated as parameterless and accepts an empty argument
-object. Explicit parameter schemas are left unchanged.
+> NOTE: Enabling tool guided generation with `gptoss` parser has significant impact on performance.
+> Harmony format, native to GPT OSS, is guided by complex grammar which compilation time is longer than others.
 
-Mistral guidance uses the `[TOOL_CALLS]`-prefixed JSON-array format. A named
-choice allows exactly one call inside that array; `required` allows one or more.
-Qwen3-Coder guidance uses `<tool_call>` and `<function=...>` wrappers with
-schema-constrained `<parameter=...>` values, rather than JSON tool-call objects.
-Guidance activates only at `[TOOL_CALLS]` for Mistral and `<tool_call>` for
-Qwen3-Coder. Bare arrays and function tags remain output-parser fallbacks, not
-guidance triggers, so ordinary JSON or XML text does not activate tool guidance.
+##### Tool choice and schemas
 
-GPT-OSS guidance constrains Harmony assistant messages, including the
-`to=functions.<name>` recipient, JSON arguments, and `<|call|>` tool handoff.
-Recipient-first and commentary/analysis-channel-first tool headers are supported.
-Free-form analysis or commentary can precede a required call. Named choice allows
-exactly one tool call; auto choice also permits a final answer without calling a
-tool. An unfinished assistant header in the rendered prompt is shared with the
-grammar builder and output parser, so the generated continuation does not repeat
-that header. This does not extend GPT-OSS reasoning support for `response_format`.
+`tool_choice: "required"` requires at least one call. A named function choice
+requires exactly one call to that function, and its name must match a function in
+`tools`. Required and named choices are rejected when `tools` is missing, null,
+empty, or contains no usable functions. They also require a parser with a
+tool-guidance builder; otherwise the request is rejected. Function names `auto`,
+`none`, and `required` can still be selected through the named-function object
+form of `tool_choice`. An explicit `tool_choice: "none"` disables tool guidance.
 
-A named function choice must match a function in `tools`. Named choices and
-`tool_choice: "required"` are rejected when no usable tools are provided, including
-missing, null, or empty tool lists. Functions named `auto`, `none`, or `required`
-can still be selected using the named-function object form of `tool_choice`.
+If a function's `parameters` are omitted, it is treated as parameterless and
+accepts an empty argument object. Explicit parameter schemas are left unchanged.
+If `enable_tool_guided_generation` is set but no tool schema can be loaded, the
+request is still processed without guidance.
 
-Tool-guided generation and `response_format` are not supported together. If tool
-guidance activates, its grammar takes precedence over `response_format`.
-Structured-output validation failures retain the existing fallback to
-unconstrained generation.
+##### `response_format` compatibility
+
+Requests that activate tool guidance cannot also use `response_format`; such
+combinations are rejected. For automatic tool guidance, grammar construction or
+validation failures retain the fallback to unconstrained generation. If a
+`required` or named choice cannot be enforced, the request is rejected instead.
+
+#### Reasoning with `response_format`
 
 With the `qwen3` reasoning parser, thinking and `response_format` can be used in
 one request without enabling tool guidance. The model can produce free-form

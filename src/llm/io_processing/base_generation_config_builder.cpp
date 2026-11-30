@@ -145,8 +145,10 @@ bool BaseGenerationConfigBuilder::requiresNamedToolCall(const OpenAIRequest& req
 }
 
 bool BaseGenerationConfigBuilder::shouldApplyToolGuidance(const OpenAIRequest& request) const {
+    const bool autoChoiceWithServerGuidance = enableToolGuidedGeneration && request.toolChoice == ToolChoiceMode::Auto;
+    const bool forcedToolChoice = request.toolChoice == ToolChoiceMode::Required || requiresNamedToolCall(request);
     return supportsToolGuidance() && !request.toolNameSchemaMap.empty() &&
-           (enableToolGuidedGeneration || request.toolChoice == ToolChoiceMode::Required || requiresNamedToolCall(request));
+           (autoChoiceWithServerGuidance || forcedToolChoice);
 }
 
 bool BaseGenerationConfigBuilder::shouldApplyResponseFormatGuidance(const OpenAIRequest& request) {
@@ -209,7 +211,17 @@ void BaseGenerationConfigBuilder::applyToolGuidance(const OpenAIRequest&, const 
 }
 
 void BaseGenerationConfigBuilder::configureStructuredGeneration(const OpenAIRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
-    if (shouldApplyToolGuidance(request)) {
+    const bool explicitToolChoice = request.toolChoice == ToolChoiceMode::Required || requiresNamedToolCall(request);
+    if (explicitToolChoice && !supportsToolGuidance()) {
+        throw ToolGuidanceRequestError("The selected tool parser cannot enforce the requested tool_choice");
+    }
+
+    const bool toolGuidanceActive = shouldApplyToolGuidance(request);
+    if (toolGuidanceActive && shouldApplyResponseFormatGuidance(request)) {
+        throw ToolGuidanceRequestError("Tool-guided generation cannot be combined with response_format");
+    }
+
+    if (toolGuidanceActive) {
         applyToolGuidance(request, generationContext);
     } else if (shouldApplyResponseFormatGuidance(request)) {
         applyResponseFormatGuidance(request, generationContext, reasoningParserName);

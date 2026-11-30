@@ -37,6 +37,13 @@ using namespace rapidjson;
 
 namespace ovms {
 
+namespace {
+constexpr char TOOL_CHOICE_FIELD[] = "tool_choice";
+constexpr char TOOL_CHOICE_NONE[] = "none";
+constexpr char TOOL_CHOICE_AUTO[] = "auto";
+constexpr char TOOL_CHOICE_REQUIRED[] = "required";
+}  // namespace
+
 constexpr size_t DEFAULT_MAX_STOP_WORDS = 16;  // same as deep-seek
 
 ov::genai::JsonContainer rapidJsonValueToJsonContainer(const rapidjson::Value& value) {
@@ -198,17 +205,17 @@ absl::Status OpenAIApiHandler::ensureArgumentsInToolCalls(Value& messageObj) {
 }
 
 absl::Status OpenAIApiHandler::parseTools() {
-    auto toolChoiceIt = doc.FindMember("tool_choice");
+    auto toolChoiceIt = doc.FindMember(TOOL_CHOICE_FIELD);
     ToolChoiceMode toolChoice = ToolChoiceMode::Auto;
     std::optional<std::string> toolChoiceFunctionName;
     if (toolChoiceIt != doc.MemberEnd() && !toolChoiceIt->value.IsNull()) {
         if (toolChoiceIt->value.IsString()) {
             const std::string mode = toolChoiceIt->value.GetString();
-            if (mode == "none") {
+            if (mode == TOOL_CHOICE_NONE) {
                 toolChoice = ToolChoiceMode::None;
-            } else if (mode == "auto") {
+            } else if (mode == TOOL_CHOICE_AUTO) {
                 toolChoice = ToolChoiceMode::Auto;
-            } else if (mode == "required") {
+            } else if (mode == TOOL_CHOICE_REQUIRED) {
                 toolChoice = ToolChoiceMode::Required;
             } else {
                 return absl::InvalidArgumentError("tool_choice should be either 'none' or 'auto' or 'required'");
@@ -459,15 +466,15 @@ std::string OpenAIApiHandler::getModel() const { return request.model; }
 std::string OpenAIApiHandler::getToolChoice() const {
     switch (request.toolChoice) {
     case ToolChoiceMode::None:
-        return "none";
+        return TOOL_CHOICE_NONE;
     case ToolChoiceMode::Auto:
-        return "auto";
+        return TOOL_CHOICE_AUTO;
     case ToolChoiceMode::Required:
-        return "required";
+        return TOOL_CHOICE_REQUIRED;
     case ToolChoiceMode::NamedFunction:
         return request.toolChoiceFunctionName.value();
     }
-    return "auto";
+    return TOOL_CHOICE_AUTO;
 }
 const std::shared_ptr<OutputParser>& OpenAIApiHandler::getOutputParser() const { return outputParser; }
 
