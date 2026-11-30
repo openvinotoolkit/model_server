@@ -20,7 +20,7 @@ Requirements:
 
 Clone the repository and enter the demo directory:
 
-```bash
+```text
 git clone https://github.com/openvinotoolkit/model_server.git
 cd model_server/demos/integration_with_OpenHands
 ```
@@ -31,7 +31,7 @@ Compose starts both services, and OVMS downloads the default model, `OpenVINO/Qw
 
 The model cache defaults to `${HOME}/ovms-openhands/models`. To use another location, export `MODEL_CACHE_DIR` before running the following commands. Set the host user and group IDs and create the cache directory so OVMS can write to it:
 
-```bash
+```text
 export HOST_UID="$(id -u)"
 export HOST_GID="$(id -g)"
 mkdir -p "${MODEL_CACHE_DIR:-${HOME}/ovms-openhands/models}"
@@ -39,7 +39,7 @@ mkdir -p "${MODEL_CACHE_DIR:-${HOME}/ovms-openhands/models}"
 
 > **NOTE**: Other OpenVINO text-generation models from the [OpenVINO model collection](https://huggingface.co/OpenVINO) can also be used. If the default model does not fit in available memory, try a smaller model such as `OpenVINO/gpt-oss-20b-int4-ov` or `OpenVINO/Qwen3-8b-int8-ov`. Set its Hugging Face ID before starting Compose:
 >
-> ```bash
+> ```text
 > export MODEL_ID="OpenVINO/gpt-oss-20b-int4-ov"
 > ```
 >
@@ -47,12 +47,12 @@ mkdir -p "${MODEL_CACHE_DIR:-${HOME}/ovms-openhands/models}"
 
 Select the Compose profile based on whether a render device is present, then start the services. The GPU profile passes `/dev/dri` to OVMS; the CPU profile does not:
 
-```bash
+```text
 export COMPOSE_PROFILES="$(if ls /dev/dri/render* >/dev/null 2>&1; then printf gpu; else printf cpu; fi)"
 export GPU_DEVICE_GID="$(stat -c '%g' /dev/dri/render* 2>/dev/null | head -n 1)"
 ```
 
-```bash
+```text
 docker compose -f compose.yaml up -d
 ```
 
@@ -64,13 +64,13 @@ The default published ports are `8000` for OVMS and `3000` for OpenHands. To cha
 
 Check that the model is available:
 
-```bash
+```text
 curl http://localhost:${OVMS_REST_PORT:-8000}/v1/config
 ```
 
 The response should contain `"model_status": "AVAILABLE"`. Send a request through the same OpenAI-compatible endpoint used by OpenHands:
 
-```bash
+```text
 curl -X POST http://localhost:${OVMS_REST_PORT:-8000}/v3/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
@@ -118,7 +118,7 @@ OpenHands should write the implementation and execute the test inside the Agent 
 
 If the UI or backend does not start, inspect its logs:
 
-```bash
+```text
 docker compose -f compose.yaml logs openhands
 ```
 
@@ -126,7 +126,7 @@ docker compose -f compose.yaml logs openhands
 
 To confirm that requests reach OVMS, run:
 
-```bash
+```text
 docker compose -f compose.yaml logs -f
 ```
 
@@ -134,7 +134,7 @@ docker compose -f compose.yaml logs -f
 
 Use the Compose configuration for routine operations:
 
-```bash
+```text
 docker compose -f compose.yaml ps
 docker compose -f compose.yaml logs -f
 docker compose -f compose.yaml restart
