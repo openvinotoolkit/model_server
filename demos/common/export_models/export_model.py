@@ -95,7 +95,7 @@ parser_image_generation.add_argument('--source_loras', default=None,
 parser_text2speech = subparsers.add_parser('text2speech', help='export model for text2speech endpoint')
 add_common_arguments(parser_text2speech)
 parser_text2speech.add_argument('--num_streams', default=0, type=int, help='The number of parallel execution streams to use for the models in the pipeline.', dest='num_streams')
-parser_text2speech.add_argument('--model_type', default='qwen3_tts', choices=['speecht5', 'kokoro', 'qwen3_tts'], help='Type of the source TTS model.', dest='model_type')
+parser_text2speech.add_argument('--model_type', default='kokoro', choices=['speecht5', 'kokoro', 'qwen3_tts'], help='Type of the source TTS model.', dest='model_type')
 parser_text2speech.add_argument('--vocoder', type=str, help='The vocoder model to use for speecht5. For example microsoft/speecht5_hifigan.', dest='vocoder')
 parser_text2speech.add_argument('--speaker_name', type=str, help='Name of the speaker (speecht5 only).', dest='speaker_name')
 parser_text2speech.add_argument('--speaker_path', type=str, help='Path to the speaker.bin file (speecht5 only).', dest='speaker_path')
@@ -520,7 +520,7 @@ def export_embeddings_model_ov(model_repository_path, source_model, model_name, 
 def export_text2speech_model(model_repository_path, source_model, model_name, precision, task_parameters, config_file_path):
     destination_path = os.path.join(model_repository_path, model_name)
     print("Exporting text2speech model to ",destination_path)
-    model_type = task_parameters.get('model_type', 'qwen3_tts')
+    model_type = task_parameters.get('model_type', 'kokoro')
 
     if model_type == 'qwen3_tts':
         qwen_components = ('talker_model', 'talker_embeddings', 'text_embeddings', 'code_predictor_model', 'code_predictor_embeddings', 'codec_encoder', 'codec_decoder')

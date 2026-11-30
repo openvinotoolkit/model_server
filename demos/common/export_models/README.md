@@ -147,7 +147,7 @@ pip install torch==2.11.0 torchaudio==2.11.0 torchvision==0.26.0 --index-url htt
 Export a Qwen3 TTS CustomVoice model:
 
 ```console
-python export_model.py text2speech --source_model Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice --model_name qwen3-tts --weight-format fp16 --model_repository_path models --config_file_path models/config_all.json
+python export_model.py text2speech --source_model Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice --model_type qwen3_tts --model_name qwen3-tts --weight-format fp16 --model_repository_path models --config_file_path models/config_all.json
 ```
 
 Qwen3 TTS VoiceDesign models are also supported. Base models require reference audio and are not supported by the OVMS speech endpoint. To export a Kokoro source model, use Python 3.10 through 3.12, install the common requirements, and specify `--model_type kokoro`; pre-exported Kokoro models do not require this package.
