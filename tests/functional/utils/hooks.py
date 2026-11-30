@@ -783,7 +783,7 @@ def parametrize_base_os(metafunc):
                 if version_part.split(".")[0] == "10":
                     os_name = OsType.Redhat10
                 else:
-                    os_name = OsType.Redhat
+                    os_name = OsType.Redhat9
             else:
                 raise NotImplementedError(f"Unsupported OS distribution: {dist_name} (base_os: {_os}, image: {image})")
         else:

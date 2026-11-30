@@ -28,7 +28,7 @@ UBUNTU_24_BASE_IMAGE = "ubuntu:24.04"
 UBUNTU_26_BASE_IMAGE = "ubuntu:26.04"
 
 os_type_to_base_image = {
-    OsType.Redhat: REDHAT9_COMMON_BASE_IMAGE,
+    OsType.Redhat9: REDHAT9_COMMON_BASE_IMAGE,
     OsType.Redhat10: REDHAT10_COMMON_BASE_IMAGE,
     OsType.Ubuntu22: UBUNTU_22_BASE_IMAGE,
     OsType.Ubuntu24: UBUNTU_24_BASE_IMAGE,
@@ -36,7 +36,7 @@ os_type_to_base_image = {
 }
 
 os_type_to_base_image_binary_docker = {
-    OsType.Redhat: REDHAT9_COMMON_BASE_IMAGE,
+    OsType.Redhat9: REDHAT9_COMMON_BASE_IMAGE,
     OsType.Redhat10: REDHAT10_COMMON_BASE_IMAGE,
     OsType.Ubuntu22: UBUNTU_22_BASE_IMAGE,
     OsType.Ubuntu24: UBUNTU_24_BASE_IMAGE,

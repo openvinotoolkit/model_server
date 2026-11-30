@@ -19,8 +19,10 @@ import distro
 
 
 class OsType:
-    # "redhat" is the canonical value for the default Red Hat UBI 9.x image.
-    # "redhat9" is accepted as a transparent input alias (normalized to "redhat" via normalize_redhat_os()).
+    # "redhat9" is the canonical value for the default Red Hat UBI 9.x image
+    # (used e.g. for calculating docker image tags: "redhat9_main", "redhat9_<release_tag>").
+    # "redhat" is accepted as a transparent input alias (normalized to "redhat9" via normalize_redhat_os()).
+    # There is no "redhat_<tag>" image - only "redhat9_<tag>" and "redhat10_<tag>" exist.
     Redhat = "redhat"
     Redhat9 = "redhat9"
     Redhat10 = "redhat10"
@@ -39,13 +41,13 @@ WINDOWS_MSYS_NT = "msys_nt"
 
 
 def normalize_redhat_os(base_os):
-    """Transparently map the 'redhat9' input alias to the canonical 'redhat' value.
+    """Transparently map the 'redhat' input alias to the canonical 'redhat9' value.
 
     'redhat10' is a distinct, genuinely different OS and is left untouched.
     Should be applied as early as possible (e.g. right after reading TT_BASE_OS/BASE_OS),
-    so that no other code needs to be aware of the 'redhat9' spelling at all.
+    so that no other code needs to be aware of the 'redhat' spelling at all.
     """
-    return OsType.Redhat if base_os == OsType.Redhat9 else base_os
+    return OsType.Redhat9 if base_os == OsType.Redhat else base_os
 
 
 def get_host_os():
@@ -63,7 +65,7 @@ def get_host_os():
         rhel_version = get_host_os_version()
         if rhel_version.split(".")[0] == REDHAT_10_OS_MAJOR_VERSION:
             return OsType.Redhat10
-        return OsType.Redhat
+        return OsType.Redhat9
     elif result.lower() == OsType.Windows:
         return OsType.Windows
     elif WINDOWS_MSYS_NT in result.lower():

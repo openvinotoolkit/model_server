@@ -303,15 +303,16 @@ performance_test_timeout_minutes = get_int("TT_PERFORMANCE_TEST_TIMEOUT_MINUTES"
         ubuntu22 - use default Ubuntu 22.04 image
         ubuntu24 - use default Ubuntu 24.04 image
         ubuntu26 - use default Ubuntu 26.04 image
-        redhat or redhat9 - use default Red Hat UBI 9.9 image
-        redhat10 - use default Red Hat UBI 10.3 image
-        ubuntu22,ubuntu24,ubuntu26,redhat - iterate all tests both for ubuntu and redhat   
+        redhat or redhat9 - use default Red Hat UBI 9.9 image (image tag: redhat9_*)
+        redhat10 - use default Red Hat UBI 10.3 image (image tag: redhat10_*)
+        ubuntu22,ubuntu24,ubuntu26,redhat9,redhat10 - iterate all tests both for ubuntu and redhat   
         windows - can't iterate (supports only BINARY ovms type)
 """
 __base_os = os.environ.get("BASE_OS", OsType.Ubuntu24)
 base_os = get_list("TT_BASE_OS", fallback=[__base_os])
-# "redhat9" is a transparent input alias for "redhat" (default RHEL 9.x image); normalize it here
-# so that no other code needs to special-case the "redhat9" spelling.
+# "redhat" is a transparent input alias for "redhat9" (default RHEL 9.x image); normalize it here
+# so that no other code needs to special-case the "redhat" spelling. There is no "redhat_*"
+# image anymore - only "redhat9_*" and "redhat10_*" exist.
 base_os = [normalize_redhat_os(_os) for _os in base_os]
 
 """ BASE_IMAGE - Docker image used during OVMS image creation """
