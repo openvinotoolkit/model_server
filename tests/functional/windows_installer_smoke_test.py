@@ -283,7 +283,7 @@ def restore_registry_key(values: dict[str, str] | None) -> None:
     values captured by a prior backup_registry_key() call, or leaves it absent if values is None.
     Pairs with backup_registry_key() to make a real registered install's registry state survive a
     test that needs the key temporarily cleared or overwritten."""
-    import winreg  # pylint: disable=import-outside-toplevel  # Windows-only module
+    import winreg  # pylint: disable=import-outside-toplevel,import-error  # Windows-only module
     try:
         winreg.DeleteKey(winreg.HKEY_CURRENT_USER, _OVMS_REGISTRY_SUBKEY)
     except FileNotFoundError:
@@ -779,6 +779,7 @@ def python_component_conflict_check(installer: Path, work_root: Path) -> str:
     command = [str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
               f"/DIR={install_dir}", f"/LOG={log_path}", "/MULTIINSTANCE=1",
               "/COMPONENTS=core,python_system,python_embedded"]
+    options: dict = {}
     with _SHARED_STATE_LOCK:
         result = run(command)
         if result.returncode == 0:
