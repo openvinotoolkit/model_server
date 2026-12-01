@@ -154,6 +154,7 @@ class ChatCompletionsApi:
     CONTENT_TYPE = "type"
     CONTENT_TYPE_TEXT = "text"
     CONTENT_TYPE_IMAGE_URL = "image_url"
+    CONTENT_TYPE_VIDEO_URL = "video_url"
     TOOL_CALLS = "tool_calls"
     TOOL_CALL_ID = "tool_call_id"
     REASONING_CONTENT = "reasoning_content"
