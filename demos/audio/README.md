@@ -373,7 +373,7 @@ python export_model.py speech2text --source_model openai/whisper-large-v3-turbo 
 :::{tab-item} Windows
 :sync: Windows
 ```bat
-mkdir c:\models\whisper-word-timestamps
+if not exist "c:\models\whisper-word-timestamps\" mkdir "c:\models\whisper-word-timestamps"
 curl -fsSL https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/export_models/export_model.py -o export_model.py
 python export_model.py speech2text --source_model openai/whisper-large-v3-turbo --weight-format fp16 --model_name whisper-large-v3-turbo-word-ts --model_repository_path c:\models\whisper-word-timestamps --config_file_path c:\models\whisper-word-timestamps\config.json --overwrite_models --enable_word_timestamps
 ```
