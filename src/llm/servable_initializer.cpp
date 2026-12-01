@@ -653,6 +653,7 @@ Status initializeGenAiServable(std::shared_ptr<GenAiServable>& servable, const :
     const std::string& graphPath, std::optional<LLMMetricReporterFactory> createMetricReporter) {
     mediapipe::LLMCalculatorOptions nodeOptions;
     graphNodeConfig.node_options(0).UnpackTo(&nodeOptions);
+    ModelsFormat modelsFormat{ModelsFormat::NONE};
     Status status = StatusCode::OK;
 
     if (nodeOptions.has_models_path()) {
