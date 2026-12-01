@@ -281,6 +281,48 @@ begin
   end;
 end;
 
+function GetMultiInstanceCommandLineValue: String;
+var
+  I: Integer;
+  Arg: String;
+begin
+  Result := '';
+  for I := 1 to ParamCount do
+  begin
+    Arg := ParamStr(I);
+    if (CompareText(Copy(Arg, 1, 15), '/MULTIINSTANCE=') = 0) then
+    begin
+      Result := Copy(Arg, 16, Length(Arg) - 15);
+      Exit;
+    end;
+  end;
+end;
+
+procedure ValidateMultiInstanceCommandLineSelection;
+var
+  Value: String;
+begin
+  // /MULTIINSTANCE is documented (installer.md) as a silent-only flag whose only valid value
+  // is "1"; any other explicit value must be rejected rather than silently falling back to
+  // normal (non-isolated) install mode, which would otherwise overwrite the real registered
+  // install's registry metadata (NotMultiInstanceMode's Check: guards) with whatever /DIR was
+  // given for what the caller intended to be an isolated test/CI install.
+  if not WizardSilent() then
+    Exit;
+
+  Value := GetMultiInstanceCommandLineValue;
+  if Value = '' then
+    Exit;
+
+  if CompareText(Value, '1') <> 0 then
+  begin
+    SaveStringToFile(GetSetupLogPath,
+      '[SETUP] Invalid /MULTIINSTANCE value. Use 1, or omit this parameter entirely.' + #13#10,
+      True);
+    Abort;
+  end;
+end;
+
 procedure ApplyPythonModeCommandLineSelection;
 var
   PythonMode: String;
@@ -1014,6 +1056,7 @@ var
   Lbl: TNewStaticText;
 begin
   InitializeSetupLog;
+  ValidateMultiInstanceCommandLineSelection;
   ApplyPythonModeCommandLineSelection;
 
   LegacyInstallMigrationPending := False;

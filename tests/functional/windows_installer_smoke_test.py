@@ -34,7 +34,8 @@ except ImportError:
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "docker_compose_fixtures"
 BASE_CASES = ("invalid-mode", "python-none", "system-python", "embedded-python", "components-flag", "service", "repair",
-             "uninstall-datamode", "existing-install", "path-management")
+             "uninstall-datamode", "existing-install", "path-management",
+             "invalid-components", "python-component-conflict", "invalid-multiinstance", "invalid-dir")
 COMPONENTS = (
     "core",
     "python_system",
@@ -210,6 +211,21 @@ def get_registered_install_dir() -> str:
                   "(Get-ItemProperty -Path 'HKCU:\\Software\\OpenVINO\\OVMS' "
                   "-ErrorAction SilentlyContinue).InstallDir"], timeout=30)
     return result.stdout.strip()
+
+
+def restore_registered_install_dir(value: str) -> None:
+    """Emergency-restore helper, used only by invalid_multiinstance_check as a safety net: if the
+    /MULTIINSTANCE command-line validation in OVMSInstaller.iss ever regresses and an isolated
+    test install overwrites a real registered install's InstallDir, this restores the previous
+    value (or removes the whole registry key if there was no previously-registered install)."""
+    if value:
+        run(["powershell.exe", "-NoProfile", "-Command",
+             "New-ItemProperty -Path 'HKCU:\\Software\\OpenVINO\\OVMS' -Name InstallDir "
+             f"-PropertyType String -Value '{value}' -Force | Out-Null"], timeout=30)
+    else:
+        run(["powershell.exe", "-NoProfile", "-Command",
+             "Remove-Item -Path 'HKCU:\\Software\\OpenVINO\\OVMS' -Recurse -Force "
+             "-ErrorAction SilentlyContinue"], timeout=30)
 
 
 def clean_stale_ovms_installer_path_entries() -> list[str]:
@@ -636,6 +652,129 @@ def existing_install_legacy_migration_check(installer: Path, work_root: Path) ->
         shutil.rmtree(install_dir_a, ignore_errors=True)
 
 
+def invalid_components_check(installer: Path, work_root: Path) -> str:
+    """Malformed /COMPONENTS values are handled entirely by Inno Setup's own built-in command-line
+    parsing, not custom [Code]: an unknown/typo'd component name is silently ignored, an empty
+    value still installs the 'core' component (Flags: fixed, so it can never be deselected), and
+    a trailing comma does not break parsing. None of these should cause an installer error."""
+    checks = [
+        ("unknown component name", "core,bogus_component_xyz,python_none"),
+        ("empty value", ""),
+        ("trailing comma", "core,python_none,"),
+    ]
+    summaries = []
+    for label, components in checks:
+        slug = re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")
+        install_dir = work_root / slug
+        log_path = work_root / f"{slug}.log"
+        command = [str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
+                  f"/DIR={install_dir}", f"/LOG={log_path}", "/MULTIINSTANCE=1",
+                  f"/COMPONENTS={components}", "/PYTHONMODE=none"]
+        result = run(command)
+        try:
+            if result.returncode:
+                raise RuntimeError(f"installer exit={result.returncode} for {label!r} /COMPONENTS; "
+                                  f"{result.stdout[-1000:]}")
+            if not (install_dir / "ovms.exe").is_file():
+                raise RuntimeError(f"core component (ovms.exe) missing after {label!r} /COMPONENTS value")
+            summaries.append(f"{label}: OK")
+        finally:
+            uninstall(install_dir)
+    return "; ".join(summaries)
+
+
+def python_component_conflict_check(installer: Path, work_root: Path) -> str:
+    """python_system, python_embedded, and python_none all carry Flags: exclusive in the
+    [Components] section, so listing more than one of them in /COMPONENTS must still resolve to
+    exactly one Python mode (the last one listed), not silently combine both (which would leave
+    an internally inconsistent Python install) and not cause an installer error. No /PYTHONMODE
+    is passed here: ApplyPythonModeCommandLineSelection unconditionally re-selects components by
+    Python mode for every silent install, which would otherwise mask whatever /COMPONENTS itself
+    resolved for this exclusive group."""
+    install_dir = work_root / "install"
+    log_path = work_root / "setup.log"
+    command = [str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
+              f"/DIR={install_dir}", f"/LOG={log_path}", "/MULTIINSTANCE=1",
+              "/COMPONENTS=core,python_system,python_embedded"]
+    result = run(command)
+    try:
+        if result.returncode:
+            raise RuntimeError(f"installer exit={result.returncode}; {result.stdout[-2000:]}")
+        options = read_install_options()
+        if options.get("pythonMode") != "embedded":
+            raise RuntimeError(
+                "exclusive Python component conflict was not resolved as expected: pythonMode was "
+                f"{options.get('pythonMode')!r}, expected 'embedded' (the last of the two "
+                "conflicting components listed in /COMPONENTS)")
+        if not (install_dir / "python" / "python.exe").is_file():
+            raise RuntimeError("embedded python.exe missing even though pythonMode=embedded won")
+        return ("Listing both python_system and python_embedded in /COMPONENTS did not error; the "
+                "exclusive-component group correctly resolved to the last-listed one (python_embedded)")
+    finally:
+        uninstall(install_dir)
+
+
+def invalid_multiinstance_check(installer: Path, work_root: Path) -> str:
+    """installer.md documents /MULTIINSTANCE's only valid value as '1'; any other explicit value
+    must be rejected outright (OVMSInstaller.iss's ValidateMultiInstanceCommandLineSelection),
+    rather than silently falling back to normal (non-isolated) install mode, which would
+    otherwise overwrite a real registered install's registry metadata with whatever /DIR this
+    test happened to pass. This was a real, confirmed bug: before the fix, running this exact
+    scenario against a real registered install overwrote its InstallDir in HKCU. Captures the
+    registered InstallDir before and after as a safety net (and restores it immediately if it
+    ever changes), in addition to asserting the documented rejection behavior itself."""
+    before = get_registered_install_dir()
+    install_dir = work_root / "install"
+    log_path = work_root / "setup.log"
+    command = [str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
+              "/MULTIINSTANCE=bogus", f"/DIR={install_dir}", f"/LOG={log_path}",
+              "/COMPONENTS=core,python_none", "/PYTHONMODE=none"]
+    result = run(command)
+    try:
+        after = get_registered_install_dir()
+        if after != before:
+            restore_registered_install_dir(before)
+            raise RuntimeError(
+                "CRITICAL: an invalid /MULTIINSTANCE value changed the real registered InstallDir "
+                f"from {before!r} to {after!r}; this must never happen. The registry has been "
+                "restored to its previous value.")
+        if result.returncode == 0:
+            raise RuntimeError("installer accepted an invalid /MULTIINSTANCE value")
+        log_candidates = [log_path, installer.parent / "OVMSSetup.log"]
+        log_text = "\n".join(read_text(candidate) for candidate in log_candidates if candidate.is_file())
+        if "Invalid /MULTIINSTANCE value" not in log_text:
+            raise RuntimeError("installer rejection did not contain the expected validation message")
+        return ("Invalid /MULTIINSTANCE value was rejected by the installer before any install state "
+                "was written; the real registered install's InstallDir was left untouched")
+    finally:
+        if (install_dir / "unins000.exe").is_file():
+            uninstall(install_dir)
+        else:
+            shutil.rmtree(install_dir, ignore_errors=True)
+
+
+def invalid_dir_check(installer: Path, work_root: Path) -> str:
+    """/DIR must fail cleanly (non-zero exit, explanatory log, no partial state) when it cannot be
+    used as an install directory, e.g. because a regular file already exists at that exact path.
+    This does not depend on elevation/ACLs (unlike a permissions-protected system path), so it is
+    deterministic in any CI environment regardless of the runner's privilege level."""
+    target = work_root / "blocked_by_file"
+    target.write_bytes(b"")
+    log_path = work_root / "setup.log"
+    command = [str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
+              "/MULTIINSTANCE=1", f"/DIR={target}", f"/LOG={log_path}",
+              "/COMPONENTS=core,python_none", "/PYTHONMODE=none"]
+    result = run(command)
+    if result.returncode == 0:
+        raise RuntimeError("installer reported success despite /DIR pointing at an existing file")
+    if target.is_dir():
+        raise RuntimeError(f"/DIR path was unexpectedly converted into a directory: {target}")
+    log_text = read_text(log_path) if log_path.is_file() else ""
+    if "unable to create the directory" not in log_text.lower():
+        raise RuntimeError("installer rejection log did not contain the expected directory-creation error")
+    return f"Installer correctly failed (exit={result.returncode}) when /DIR pointed at an existing file"
+
+
 def start_and_check(install_dir: Path) -> str:
     """Generic, non-component-specific Level 1 check: start OVMS with the built-in dummy IR
     model and run one simple KServe v2 infer request, mirroring the Docker composer smoke
@@ -927,6 +1066,34 @@ def check_case(case: str, installer: Path) -> list[tuple[str, bool, str]]:
             if case == "existing-install":
                 try:
                     summary = existing_install_legacy_migration_check(installer, work_root)
+                    return [("", True, summary)]
+                except Exception as error:
+                    return [("", False, str(error))]
+
+            if case == "invalid-components":
+                try:
+                    summary = invalid_components_check(installer, work_root)
+                    return [("", True, summary)]
+                except Exception as error:
+                    return [("", False, str(error))]
+
+            if case == "python-component-conflict":
+                try:
+                    summary = python_component_conflict_check(installer, work_root)
+                    return [("", True, summary)]
+                except Exception as error:
+                    return [("", False, str(error))]
+
+            if case == "invalid-multiinstance":
+                try:
+                    summary = invalid_multiinstance_check(installer, work_root)
+                    return [("", True, summary)]
+                except Exception as error:
+                    return [("", False, str(error))]
+
+            if case == "invalid-dir":
+                try:
+                    summary = invalid_dir_check(installer, work_root)
                     return [("", True, summary)]
                 except Exception as error:
                     return [("", False, str(error))]
