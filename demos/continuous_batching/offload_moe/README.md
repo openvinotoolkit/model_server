@@ -34,7 +34,6 @@ docker run -d --rm \
 	--source_model OpenVINO/Qwen3.6-35B-A3B-int4-ov \
 	--target_device GPU \
 	--rest_port 8000 \
-	--enable_prefix_caching true \
 	--plugin_config '{"OFFLOAD_RATIO":"40","WEIGHTS_PATH":"/models/OpenVINO/Qwen3.6-35B-A3B-int4-ov/openvino_language_model.bin"}'
 ```
 
@@ -54,7 +53,7 @@ Send a text request using the OpenAI-compatible API:
 curl http://localhost:8000/v1/chat/completions \
 	-H 'Content-Type: application/json' \
 	-d '{
-		"model": "qwen-moe",
+		"model": "OpenVINO/Qwen3.6-35B-A3B-int4-ov",
 		"max_completion_tokens": 128,
 		"messages": [{"role": "user", "content": "Explain mixture-of-experts models briefly."}]
 	}'
