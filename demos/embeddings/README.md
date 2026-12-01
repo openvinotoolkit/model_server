@@ -100,7 +100,7 @@ The script below downloads only that directory and generates the tokenizer and d
 
 Download the script and install its dependencies:
 ```console
-curl https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/embeddings/download_ir_with_tokenizer.py -o download_ir_with_tokenizer.py
+curl https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/releases/2026/5/demos/embeddings/download_ir_with_tokenizer.py -o download_ir_with_tokenizer.py
 pip install huggingface_hub "openvino-tokenizers[transformers]"
 ```
 
