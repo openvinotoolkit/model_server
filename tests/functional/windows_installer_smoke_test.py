@@ -228,6 +228,48 @@ def restore_registered_install_dir(value: str) -> None:
              "-ErrorAction SilentlyContinue"], timeout=30)
 
 
+_OVMS_REGISTRY_SUBKEY = r"Software\OpenVINO\OVMS"
+
+
+def backup_registry_key() -> dict[str, str] | None:
+    """Snapshots every value under HKCU\\Software\\OpenVINO\\OVMS, or returns None if the key does
+    not exist. Used to fully preserve a real managed install's registry state (InstallDir,
+    DataDir, Version, and anything else that might be added later) across a test that needs the
+    key to be temporarily absent/overwritten."""
+    import winreg  # pylint: disable=import-outside-toplevel  # Windows-only module
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _OVMS_REGISTRY_SUBKEY) as key:
+            values: dict[str, str] = {}
+            index = 0
+            while True:
+                try:
+                    name, data, _ = winreg.EnumValue(key, index)
+                except OSError:
+                    break
+                values[name] = data
+                index += 1
+            return values
+    except FileNotFoundError:
+        return None
+
+
+def restore_registry_key(values: dict[str, str] | None) -> None:
+    """Deletes HKCU\\Software\\OpenVINO\\OVMS if present, then recreates it with exactly the
+    values captured by a prior backup_registry_key() call, or leaves it absent if values is None.
+    Pairs with backup_registry_key() to make a real registered install's registry state survive a
+    test that needs the key temporarily cleared or overwritten."""
+    import winreg  # pylint: disable=import-outside-toplevel  # Windows-only module
+    try:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, _OVMS_REGISTRY_SUBKEY)
+    except FileNotFoundError:
+        pass
+    if values is None:
+        return
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _OVMS_REGISTRY_SUBKEY) as key:
+        for name, data in values.items():
+            winreg.SetValueEx(key, name, 0, winreg.REG_SZ, data)
+
+
 def clean_stale_ovms_installer_path_entries() -> list[str]:
     """Removes any leftover PATH entries under this test suite's own TEMP\\ovms-installer-*
     work-root prefix, left behind by a *previous* run of this script. This is pollution-prevention
@@ -571,11 +613,15 @@ def existing_install_legacy_migration_check(installer: Path, work_root: Path) ->
     detected as an existing install (RbRepair defaults to checked, so it proceeds as a repair/
     upgrade rather than blocking) and, because the destination changed, must preserve the first
     install on disk rather than deleting it (LegacyInstallMigrationPending in CurStepChanged),
-    while the registry's InstallDir is updated to point at the new location."""
-    existing_install_dir = get_registered_install_dir()
-    if existing_install_dir:
-        return (f"SKIP-ready: an existing managed OVMS installation is already registered at "
-                f"{existing_install_dir!r} on this machine; skipping to avoid interfering with it")
+    while the registry's InstallDir is updated to point at the new location.
+
+    If a real managed OVMS install is already registered on this machine (e.g. a developer's own
+    install, or a leftover from a previous local run), its full registry state (InstallDir,
+    DataDir, Version, ...) is snapshotted and the key is cleared so the installer's own
+    existing-install detection has a clean slate to exercise for real, instead of this case being
+    skipped. The real registry state is always restored in the finally block below, after this
+    test's own throwaway installs have uninstalled and cleaned up after themselves."""
+    real_install_registry = backup_registry_key()
 
     install_dir_a = work_root / "legacy_install_a"
     install_dir_b = work_root / "legacy_install_b"
@@ -591,6 +637,9 @@ def existing_install_legacy_migration_check(installer: Path, work_root: Path) ->
             raise RuntimeError(f"installer exit={result.returncode}; {result.stdout[-2000:]}")
 
     try:
+        if real_install_registry is not None:
+            restore_registry_key(None)
+
         install_non_multiinstance(install_dir_a, log_a)
 
         registered_after_a = get_registered_install_dir()
@@ -622,9 +671,13 @@ def existing_install_legacy_migration_check(installer: Path, work_root: Path) ->
             raise RuntimeError(f"second install did not produce ovms.exe at {install_dir_b}")
         ready_summary = start_and_check(install_dir_b)
 
-        return (f"First install registered at {install_dir_a}; second install to a different /DIR was "
-                f"detected as an existing install, preserved it on disk (logged), re-registered at "
-                f"{install_dir_b}, and {ready_summary}")
+        summary = (f"First install registered at {install_dir_a}; second install to a different /DIR was "
+                  f"detected as an existing install, preserved it on disk (logged), re-registered at "
+                  f"{install_dir_b}, and {ready_summary}")
+        if real_install_registry is not None:
+            summary += ("; the real pre-existing managed install's registry state was backed up, "
+                       "temporarily cleared for this test, and is restored below")
+        return summary
     finally:
         # Uninstall the currently-registered install (install_dir_b) first via its own generated
         # uninstaller: it is the only one whose Inno Setup "uninsdeletekey" entries still match
@@ -650,6 +703,10 @@ def existing_install_legacy_migration_check(installer: Path, work_root: Path) ->
                  "-File", str(set_path_script), "-InstallDir", str(install_dir_a), "-Action", "Remove",
                  "-SetupLogPath", str(work_root / "legacy_cleanup_set_path.log")], timeout=30)
         shutil.rmtree(install_dir_a, ignore_errors=True)
+        # Always restore the real pre-existing managed install's registry state last, after this
+        # test's own installs have been fully uninstalled/cleaned up above.
+        if real_install_registry is not None:
+            restore_registry_key(real_install_registry)
 
 
 def invalid_components_check(installer: Path, work_root: Path) -> str:
@@ -912,24 +969,6 @@ def install_component(installer: Path, work_root: Path, python_mode: str,
     return install_dir
 
 
-def run_successful_install(installer: Path, work_root: Path, python_mode: str,
-                          components: str, artifacts: tuple[str, ...] = ()) -> tuple[str, str]:
-    install_dir = install_component(installer, work_root, python_mode, components, artifacts)
-    try:
-        level1_files = verify_component_artifacts(install_dir, artifacts)
-        level1_ready = start_and_check(install_dir)
-        level1 = f"{level1_files}; {level1_ready}"
-        # These CLI-flag cases combine multiple components to validate /PYTHONMODE and
-        # /COMPONENTS parsing; component-specific feature requests for each selected component
-        # are already covered individually by the Individual Component Matrix cases, so Level 2
-        # here is a documented SKIP rather than an arbitrary/ambiguous pick among them.
-        level2 = ("SKIP-ready: CLI-flag case combines multiple components; component-specific "
-                 "Level 2 coverage is provided by the Individual Component Matrix cases")
-        return level1, level2
-    finally:
-        uninstall(install_dir)
-
-
 def run_level1_only_install(installer: Path, work_root: Path, python_mode: str,
                             components: str, artifacts: tuple[str, ...] = ()) -> str:
     install_dir = install_component(installer, work_root, python_mode, components, artifacts)
@@ -990,19 +1029,34 @@ def check_case(case: str, installer: Path) -> list[tuple[str, bool, str]]:
                 if discover_python314() is None:
                     return [(" Level 1", True, "SKIP-ready: Python 3.14 not found"),
                             (" Level 2", True, "SKIP-ready: Python 3.14 not found")]
-                level1, level2 = run_successful_install(
-                    installer, work_root, "system", "python_system,gpu",
-                    ("ovms.exe", "python\\pyovms.pyd", "openvino_intel_gpu_plugin.dll"))
-                return [(" Level 1", True, level1), (" Level 2", True, level2)]
+                artifacts = ("ovms.exe", "python\\pyovms.pyd", "openvino_intel_gpu_plugin.dll")
+                try:
+                    install_dir = install_component(
+                        installer, work_root, "system", "python_system,gpu", artifacts)
+                except Exception as error:
+                    return [(" Level 1", False, str(error))]
+
+                try:
+                    try:
+                        level1_files = verify_component_artifacts(install_dir, artifacts)
+                        level1 = f"{level1_files}; {start_and_check(install_dir)}"
+                    except Exception as error:
+                        return [(" Level 1", False, str(error))]
+
+                    try:
+                        level2 = python_summator_check(install_dir)
+                        return [(" Level 1", True, level1), (" Level 2", True, level2)]
+                    except Exception as error:
+                        return [(" Level 1", True, level1), (" Level 2", False, str(error))]
+                finally:
+                    uninstall(install_dir)
 
             if case == "embedded-python":
-                # opencv_mp is required because PythonExecutorCalculator (used by the Level 2
-                # mediapipe Python-node request) is hosted in the opencv_mp plugin DLL.
                 artifacts = ("ovms.exe", "python\\python.exe", "python\\pyovms.pyd",
                             "openvino_onnx_frontend.dll")
                 try:
                     install_dir = install_component(
-                        installer, work_root, "embedded", "python_embedded,onnx_frontend,opencv_mp", artifacts)
+                        installer, work_root, "embedded", "python_embedded,onnx_frontend", artifacts)
                 except Exception as error:
                     return [(" Level 1", False, str(error))]
 
@@ -1103,11 +1157,9 @@ def check_case(case: str, installer: Path) -> list[tuple[str, bool, str]]:
                     if discover_python314() is None:
                         return [(" Level 1", True, "SKIP-ready: Python 3.14 not found"),
                                 (" Level 1", True, "SKIP-ready: Python 3.14 not found")]
-                    # PythonExecutorCalculator is hosted in the opencv_mp plugin DLL, so
-                    # exercising a real mediapipe python node (Level 2) requires it too.
-                    python_mode, component_selection = "system", "core,python_system,opencv_mp"
+                    python_mode, component_selection = "system", "core,python_system"
                 elif case == "python_embedded":
-                    python_mode, component_selection = "embedded", "core,python_embedded,opencv_mp"
+                    python_mode, component_selection = "embedded", "core,python_embedded"
                 else:
                     python_mode, component_selection = "none", "core,python_none"
                     if case not in ("core", "python_none"):
