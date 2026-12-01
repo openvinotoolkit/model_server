@@ -19,13 +19,13 @@
 # Any variable can be overridden by the environment or command-line.
 
 # Source repository git commits / branches (used for source builds)
-OV_BRANCH ?= 7a1705b91a0718b80e84baa3c7f4b876c716b7cd
-OV_TOKENIZERS_BRANCH ?= f7999c4078db739a920eba72c6049892e7aabfbd
-OV_GENAI_BRANCH ?= de3f60c7d2be38eba3abfc8c2427a905529d4679
+OV_BRANCH ?= master
+OV_TOKENIZERS_BRANCH ?= master
+OV_GENAI_BRANCH ?= as/request_priority_poc
 
 # Source repositories (GitHub owner/repository)
 OV_REPO ?= openvinotoolkit/openvino
-OV_GENAI_REPO ?= openvinotoolkit/openvino.genai
+OV_GENAI_REPO ?= as-suvorov/openvino.genai
 OV_TOKENIZERS_REPO ?= openvinotoolkit/openvino_tokenizers
 
 # Binary package URLs for each supported platform.
