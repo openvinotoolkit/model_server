@@ -647,8 +647,9 @@ set "opencv_bin=%opencv_install%\x64\vc17\bin\opencv_world%opencv_binary_ver%.dl
 set "opencv_lib=%opencv_install%\x64\vc17\lib\opencv_world%opencv_binary_ver%.lib"
 set "opencv_wrong_toolset=%opencv_install%\x64\vc16"
 set "opencv_wrong_toolset_legacy=%opencv_install%\x64\vc15"
+set "opencv_patch_stamp=%opencv_install%\openjpeg_read_sod_tp_index_bound.stamp"
 
-IF /I EXIST %opencv_bin% IF /I EXIST %opencv_lib% (
+IF /I EXIST %opencv_bin% IF /I EXIST %opencv_lib% IF /I EXIST %opencv_patch_stamp% (
     echo [INFO] OpenCV layout verified in %opencv_install%
     goto :exit_dependencies
 )
@@ -686,6 +687,8 @@ if !errorlevel! neq 0 exit /b !errorlevel!
 
 cd %opencv_dir%
 if !errorlevel! neq 0 exit /b !errorlevel!
+git apply -p1 "%~dp0third_party\opencv\openjpeg_read_sod_tp_index_bound.patch"
+if !errorlevel! neq 0 exit /b !errorlevel!
 if not exist build (
     echo [INFO] Creating missing OpenCV build directory: %opencv_dir%\build
     mkdir build
@@ -713,6 +716,8 @@ if not exist "%opencv_install%\setup_vars_opencv4.cmd" (
     echo [ERROR] OpenCV install did not create %opencv_install%\setup_vars_opencv4.cmd. Check the CMake configure/build output above.
     exit /b 1
 )
+echo patched> "%opencv_patch_stamp%"
+if !errorlevel! neq 0 exit /b !errorlevel!
 
 echo [INFO] OpenCV %opencv_ver% installed: %opencv_install%
 :exit_dependencies
