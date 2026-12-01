@@ -549,7 +549,16 @@ Status determinePipelineTypeFromGGUF(const std::filesystem::path& ggufPath, cons
     return StatusCode::OK;
 }
 
-Status determinePipelineTypeFromIR(const std::filesystem::path& irPath, const mediapipe::LLMCalculatorOptions& nodeOptions, PipelineType& pipelineType) {
+Status determinePipelineTypeFromIR(const std::filesystem::path& irPath, const mediapipe::LLMCalculatorOptions& nodeOptions, const std::string& graphPath, PipelineType& pipelineType) {
+    // Assuming that models_path is always set
+    std::string parsedModelsPath;
+    auto status = parseModelsPath(parsedModelsPath, nodeOptions.models_path(), graphPath);
+    if (status != StatusCode::OK) {
+        return status;
+    }
+
+    std::filesystem::path parsedModelsPathFs(parsedModelsPath);
+    
     // Existence of talker model indicates omni pipeline
     const bool hasTalkerModel = std::filesystem::exists(parsedModelsPathFs / "openvino_talker_model.xml");
     const bool hasAudioDecoderModel = std::filesystem::exists(parsedModelsPathFs / "openvino_audio_decoder_model.xml");
@@ -632,7 +641,7 @@ Status determinePipelineType(PipelineType& pipelineType, const mediapipe::LLMCal
     std::filesystem::path parsedModelsPathFs(parsedModelsPath);
 
     const bool isGGUF = parsedModelsPathFs.extension() == ".gguf";
-    status = isGGUF ? determinePipelineTypeFromGGUF(parsedModelsPathFs, nodeOptions, pipelineType) : determinePipelineTypeFromIR(parsedModelsPathFs, nodeOptions, pipelineType);
+    status = isGGUF ? determinePipelineTypeFromGGUF(parsedModelsPathFs, nodeOptions, pipelineType) : determinePipelineTypeFromIR(parsedModelsPathFs, nodeOptions, graphPath, pipelineType);
     detectedFormat = isGGUF ? ModelsFormat::GGUF : ModelsFormat::IR;
 
     return status;
