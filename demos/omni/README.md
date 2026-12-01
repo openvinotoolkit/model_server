@@ -33,12 +33,9 @@ docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/models:r
 
 :::{dropdown} **Deploying on Bare Metal**
 
-```text
+```bat
 mkdir c:\models
-ovms --rest_port 8000 \
-  --source_model OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov \
-  --model_repository_path c:\models \
-  --task text_generation
+ovms --rest_port 8000 --source_model OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov --model_repository_path c:\models --task text_generation
 ```
 
 :::

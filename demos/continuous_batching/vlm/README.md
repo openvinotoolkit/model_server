@@ -277,7 +277,8 @@ print(response.text)
 Models with an audio encoder can process `input_audio` content parts. Encode the audio as base64 and set its container format:
 
 ```text
-AUDIO_DATA=$(base64 -w 0 <audio-file.wav>)
+curl -L -o recording.mp3 https://huggingface.co/datasets/hf-internal-testing/dummy-audio-samples/resolve/main/bcn_weather.mp3
+AUDIO_DATA=$(base64 -w 0 recording.mp3)
 curl http://localhost:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d "{
@@ -285,7 +286,7 @@ curl http://localhost:8000/v1/chat/completions \
     \"messages\": [{
       \"role\": \"user\",
       \"content\": [
-        {\"type\": \"input_audio\", \"input_audio\": {\"data\": \"${AUDIO_DATA}\", \"format\": \"wav\"}},
+        {\"type\": \"input_audio\", \"input_audio\": {\"data\": \"${AUDIO_DATA}\", \"format\": \"mp3\"}},
         {\"type\": \"text\", \"text\": \"Summarize the recording.\"}
       ]
     }],
