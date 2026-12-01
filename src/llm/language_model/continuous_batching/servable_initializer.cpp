@@ -14,14 +14,17 @@
 // limitations under the License.
 //*****************************************************************************
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 #include <openvino/genai/cache_eviction.hpp>
+#include <openvino/genai/cache_offload.hpp>
 #include <openvino/genai/sparse_attention.hpp>
 #include <openvino/genai/continuous_batching_pipeline.hpp>
 #include <openvino/openvino.hpp>
@@ -125,6 +128,42 @@ ov::genai::CacheEvictionConfig prepareCacheEvictionConfig(const mediapipe::LLMCa
     return ov::genai::CacheEvictionConfig(startSize, recentSize, maxCacheSize, aggregationMode, applyRotation, snapkvWindowSize, kvCrushConfig);
 }
 
+static std::string resolveAgainstGraphPath(const std::string& path, const std::string& graphPath) {
+    std::filesystem::path fsPath(path);
+    if (fsPath.is_relative()) {
+        return (std::filesystem::path(graphPath) / fsPath).string();
+    }
+    return fsPath.string();
+}
+
+static Status prepareCacheOffloadConfig(const mediapipe::LLMCalculatorOptions& nodeOptions, const std::string& graphPath, ov::genai::CacheOffloadConfig& cacheOffloadConfig) {
+    const auto& options = nodeOptions.cache_offload_config();
+    cacheOffloadConfig.ssd_cache_capacity_gb = options.ssd_cache_capacity_gb();
+    cacheOffloadConfig.dram_cache_capacity_gb = options.dram_cache_capacity_gb();
+    cacheOffloadConfig.reuse_ssd_cache = options.reuse_ssd_cache();
+    if (options.write_policy() == mediapipe::LLMCalculatorOptions::CacheOffloadConfig::WRITE_THROUGH) {
+        cacheOffloadConfig.write_policy = ov::genai::CacheOffloadWritePolicy::WRITE_THROUGH;
+    } else {
+        cacheOffloadConfig.write_policy = ov::genai::CacheOffloadWritePolicy::ON_EVICT;
+    }
+    if (!options.kv_cache_dir().empty()) {
+        const std::string kvCacheDir = resolveAgainstGraphPath(options.kv_cache_dir(), graphPath);
+        // GenAI requires the directory to exist
+        std::error_code ec;
+        std::filesystem::create_directories(kvCacheDir, ec);
+        if (ec) {
+            SPDLOG_ERROR("Failed to create cache_offload_config kv_cache_dir: {} error: {}", kvCacheDir, ec.message());
+            return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
+        }
+        cacheOffloadConfig.kv_cache_dir = kvCacheDir;
+    }
+    if (options.has_debug_log_path()) {
+        SPDLOG_WARN("cache_offload_config debug_log_path: {} is ignored; it has no effect without a cache store plugin",
+            resolveAgainstGraphPath(options.debug_log_path(), graphPath));
+    }
+    return StatusCode::OK;
+}
+
 ov::genai::SchedulerConfig ContinuousBatchingServableInitializer::prepareDraftPipelineSchedulerConfig(const mediapipe::LLMCalculatorOptions& nodeOptions) {
     ov::genai::SchedulerConfig config;
     config.max_num_batched_tokens = nodeOptions.has_draft_max_num_batched_tokens() ? nodeOptions.draft_max_num_batched_tokens() : nodeOptions.max_num_batched_tokens();
@@ -194,6 +233,15 @@ Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiSe
         properties->schedulerConfig.sparse_attention_config = prepareSparseAttentionConfig(nodeOptions);
     } else {
         properties->schedulerConfig.use_sparse_attention = false;
+    }
+
+    if (nodeOptions.has_cache_offload_config()) {
+        ov::genai::CacheOffloadConfig cacheOffloadConfig;
+        status = prepareCacheOffloadConfig(nodeOptions, graphPath, cacheOffloadConfig);
+        if (!status.ok()) {
+            return status;
+        }
+        properties->schedulerConfig.cache_offload = std::move(cacheOffloadConfig);
     }
 
     properties->device = nodeOptions.device();

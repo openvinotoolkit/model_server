@@ -113,6 +113,7 @@ The calculator supports the following `node_options` for tuning the pipeline con
 -    `optional ChatTemplateEngine chat_template_engine` - template renderer: `JINJA` or `MINJA`. Defaults to Jinja when Python is available, otherwise Minja. An explicitly selected engine must have a usable chat template; Jinja also requires Python;
 -    `optional bool enable_tool_guided_generation` - enable enforcing tool schema during generation. Requires setting response parser. [default = false];
 -    `optional SparseAttentionConfig sparse_attention_config` - Sparse attention configuration. Disabled if not specified.
+-    `optional CacheOffloadConfig cache_offload_config` - KV cache offload configuration, see [KV cache offload](#kv-cache-offload). Disabled if not specified.
 -    `optional VisionInputOptions input_vision` - visual input settings:
       - `optional float video_fps` - requested sampling rate for an encoded video source supplied as a `video_url` string. Must be finite and greater than zero when set. When unset, frames are retained up to `video_max_frames`. Sampling uses MP4 timestamps.
       - `optional uint32 video_max_frames` - maximum number of frames retained from one encoded video source or supplied in a frame array. Must be greater than zero [default = 32]. If the requested FPS would produce more frames than this limit, or a frame array exceeds it, the request is rejected. Encoded-video pixels must also fit the request-wide [`--max_video_decode_pixels`](../parameters.md#input-media-decode-protection) budget; exceeding it rejects the request rather than reducing the selected frame count.
@@ -208,6 +209,46 @@ node: {
 }
 ```
 
+#### KV cache offload
+`cache_offload_config` stores KV cache blocks from prefix caching outside of device memory, so they can be reused after they are evicted from `cache_size`, and, with an SSD tier, after a restart of the model server. It is supported only by the `LM_CB` and `VLM_CB` pipeline types; other pipeline types ignore it with a warning. Its type is defined as follows:
+```
+    message CacheOffloadConfig {
+      enum WritePolicy {
+        ON_EVICT = 0;
+        WRITE_THROUGH = 1;
+      }
+      optional double ssd_cache_capacity_gb = 1 [default = 0];
+      optional double dram_cache_capacity_gb = 2 [default = 0];
+      optional string kv_cache_dir = 3;
+      optional bool reuse_ssd_cache = 4 [default = true];
+      optional string debug_log_path = 5;
+      optional WritePolicy write_policy = 6 [default = ON_EVICT];
+    }
+```
+- `ssd_cache_capacity_gb` - capacity of the SSD tier in GB, fractions are allowed. Requires `kv_cache_dir`.
+- `dram_cache_capacity_gb` - capacity of the DRAM tier in GB. Not supported on its own; ignored when the SSD tier is set.
+- `kv_cache_dir` - directory of the SSD tier. Relative paths are resolved against the graph directory. The directory is created if it does not exist. Must be empty when `ssd_cache_capacity_gb` is 0.
+- `reuse_ssd_cache` - reuse blocks stored in `kv_cache_dir` by a previous run.
+- `write_policy` - `ON_EVICT` stores only blocks about to be evicted from device memory; `WRITE_THROUGH` stores every completed block, so more of them can be reused after a restart.
+- `debug_log_path` - currently has no effect; a warning is logged when it is set.
+
+KV cache offload requires `enable_prefix_caching: true` and cannot be combined with `cache_eviction_config` or `sparse_attention_config`. It is not applied to the draft model in speculative decoding. A `kv_cache_dir` is locked by the servable that uses it: two servables, or two model server instances, with the same model, device and `kv_cache_dir` cannot be loaded at the same time.
+
+Example:
+```
+  node_options: {
+      [type.googleapis.com / mediapipe.LLMCalculatorOptions]: {
+          models_path: "./",
+          enable_prefix_caching: true,
+          cache_offload_config: {
+            ssd_cache_capacity_gb: 20,
+            kv_cache_dir: "kv_cache",
+            write_policy: WRITE_THROUGH
+          }
+      }
+  }
+```
+
 ### Scheduling settings
 In different use cases and load specification, requests and tokens scheduling might play a role when it comes to performance.
 
@@ -278,7 +319,7 @@ In different use cases and load specification, requests and tokens scheduling mi
     }
     ```
 
-**Note that the following options are ignored in Stateful servables (so in deployments on NPU): cache_size, dynamic_split_fuse, max_num_batched_tokens, max_num_seq, enable_prefix_caching, cache_eviction_config, sparse_attention_config**
+**Note that the following options are ignored in Stateful servables (so in deployments on NPU): cache_size, dynamic_split_fuse, max_num_batched_tokens, max_num_seq, enable_prefix_caching, cache_eviction_config, sparse_attention_config, cache_offload_config**
 
 ### Output parsing settings
 

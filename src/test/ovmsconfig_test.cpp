@@ -3272,6 +3272,43 @@ TEST(OvmsGraphCliParserTest, invalidInputVideoOptionsAreRejected) {
     }
 }
 
+TEST(OvmsGraphCliParserTest, kvCacheOffloadOptions) {
+    ovms::HFSettingsImpl hfSettings;
+    ovms::GraphCLIParser parser;
+    parser.parse({"--kv_cache_offload_dir", "/tmp/kv",
+        "--kv_cache_offload_ssd_capacity_gb", "1.5",
+        "--kv_cache_offload_dram_capacity_gb", "0.5",
+        "--kv_cache_offload_reuse_ssd_cache", "false",
+        "--kv_cache_offload_write_policy", "write_through",
+        "--kv_cache_offload_debug_log_path", "offload.log"});
+    parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model");
+    const auto& graphSettings = std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings);
+    EXPECT_TRUE(graphSettings.hasKvCacheOffload());
+    EXPECT_EQ(graphSettings.kvCacheOffloadDir, "/tmp/kv");
+    ASSERT_TRUE(graphSettings.kvCacheOffloadSsdCapacityGb.has_value());
+    EXPECT_DOUBLE_EQ(graphSettings.kvCacheOffloadSsdCapacityGb.value(), 1.5);
+    ASSERT_TRUE(graphSettings.kvCacheOffloadDramCapacityGb.has_value());
+    EXPECT_DOUBLE_EQ(graphSettings.kvCacheOffloadDramCapacityGb.value(), 0.5);
+    EXPECT_EQ(graphSettings.kvCacheOffloadReuseSsdCache, "false");
+    EXPECT_EQ(graphSettings.kvCacheOffloadWritePolicy, "WRITE_THROUGH");
+    EXPECT_EQ(graphSettings.kvCacheOffloadDebugLogPath, "offload.log");
+}
+
+TEST(OvmsGraphCliParserTest, kvCacheOffloadUnsetByDefault) {
+    ovms::HFSettingsImpl hfSettings;
+    ovms::GraphCLIParser parser;
+    parser.parse({});
+    parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model");
+    EXPECT_FALSE(std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings).hasKvCacheOffload());
+}
+
+TEST(OvmsGraphCliParserTest, invalidKvCacheOffloadWritePolicyIsRejected) {
+    ovms::HFSettingsImpl hfSettings;
+    ovms::GraphCLIParser parser;
+    parser.parse({"--kv_cache_offload_write_policy", "always"});
+    EXPECT_THROW(parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model"), std::invalid_argument);
+}
+
 TEST(OvmsGraphCliParserTest, embeddingsMaxLengthZeroThrowsInvalidArgument) {
     ovms::HFSettingsImpl hfSettings;
     ovms::EmbeddingsGraphCLIParser parser;

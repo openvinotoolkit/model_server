@@ -52,7 +52,7 @@ IF /I "%~2"=="--with_python" (
 
 :: Set default USE_OV_BINARY if not set
 if "%OV_USE_BINARY%"=="" (
-    set "OV_USE_BINARY=1"
+    set "OV_USE_BINARY=0"
 )
 
 if exist dist\windows\ovms (

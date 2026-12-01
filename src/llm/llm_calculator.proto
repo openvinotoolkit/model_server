@@ -157,4 +157,22 @@ message LLMCalculatorOptions {
     }
 
     optional VisionInputOptions input_vision = 27;
+
+    // Presence enables KV cache offload; supported only by LM_CB and VLM_CB pipelines
+    message CacheOffloadConfig {
+      enum WritePolicy {
+        ON_EVICT = 0;
+        WRITE_THROUGH = 1;
+      }
+      optional double ssd_cache_capacity_gb = 1 [default = 0];
+      optional double dram_cache_capacity_gb = 2 [default = 0];
+      // Relative paths are resolved against the graph directory
+      optional string kv_cache_dir = 3;
+      optional bool reuse_ssd_cache = 4 [default = true];
+      // Has no effect until a cache store plugin can be configured
+      optional string debug_log_path = 5;
+      optional WritePolicy write_policy = 6 [default = ON_EVICT];
+    }
+
+    optional CacheOffloadConfig cache_offload_config = 28;
 }
