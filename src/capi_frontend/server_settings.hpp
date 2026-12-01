@@ -102,6 +102,7 @@ struct PluginConfigSettingsImpl {
     std::optional<std::string> modelDistributionPolicy;
     std::optional<uint32_t> numStreams;
     std::optional<std::string> cacheDir;
+    std::optional<uint32_t> offloadMoeRatio;
     std::optional<bool> useNpuPrefixCaching;
     bool empty() const {
         return !kvCachePrecision.has_value() &&
@@ -109,6 +110,7 @@ struct PluginConfigSettingsImpl {
                !modelDistributionPolicy.has_value() &&
                !numStreams.has_value() &&
                !cacheDir.has_value() &&
+               !offloadMoeRatio.has_value() &&
                !useNpuPrefixCaching.has_value() &&
                (!manualString.has_value() || manualString.value().empty());
     }

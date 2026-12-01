@@ -113,6 +113,10 @@ void GraphCLIParser::createOptions() {
             "INPUT_VIDEO_MAX_FRAMES");
 
     options->add_options("plugin config")
+        ("offload_moe_ratio",
+            "Percentage of MoE expert weights to offload to disk, from 0 to 100.",
+            cxxopts::value<uint32_t>(),
+            "OFFLOAD_MOE_RATIO")
         ("max_prompt_len",
             "Sets NPU specific property for maximum number of tokens in the prompt.",
             cxxopts::value<uint32_t>(),
@@ -234,6 +238,13 @@ void GraphCLIParser::prepare(OvmsServerMode serverMode, HFSettingsImpl& hfSettin
         }
 
         // Plugin configuration
+        if (result->count("offload_moe_ratio")) {
+            const uint32_t ratio = result->operator[]("offload_moe_ratio").as<uint32_t>();
+            if (ratio > 100) {
+                throw std::invalid_argument("offload_moe_ratio must be between 0 and 100");
+            }
+            hfSettings.exportSettings.pluginConfig.offloadMoeRatio = ratio;
+        }
         if (result->count("max_prompt_len")) {
             hfSettings.exportSettings.pluginConfig.maxPromptLength = result->operator[]("max_prompt_len").as<uint32_t>();
         }
