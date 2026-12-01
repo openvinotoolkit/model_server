@@ -1014,6 +1014,46 @@ TEST_F(GraphCreationTest, inputVisionIsEmittedOnlyWhenExplicit) {
     EXPECT_NE(contents.find("video_max_frames: 8,"), std::string::npos);
 }
 
+TEST_F(GraphCreationTest, cacheOffloadConfigIsEmittedOnlyWhenExplicit) {
+    ovms::HFSettingsImpl hfSettings;
+    hfSettings.task = ovms::TEXT_GENERATION_GRAPH;
+    hfSettings.graphSettings = ovms::TextGenGraphSettingsImpl{};
+
+    EXPECT_EQ(createGraphAndReadContents(hfSettings).find("cache_offload_config:"), std::string::npos);
+
+    auto& graphSettings = std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings);
+    graphSettings.kvCacheOffloadSsdCapacityGb = 1.5;
+    graphSettings.kvCacheOffloadDramCapacityGb = 0.25;
+    graphSettings.kvCacheOffloadDir = "kv_cache";
+    graphSettings.kvCacheOffloadReuseSsdCache = "false";
+    graphSettings.kvCacheOffloadWritePolicy = "WRITE_THROUGH";
+    graphSettings.kvCacheOffloadDebugLogPath = "offload.log";
+    const std::string contents = createGraphAndReadContents(hfSettings);
+    EXPECT_NE(contents.find("cache_offload_config: {"), std::string::npos);
+    EXPECT_NE(contents.find("ssd_cache_capacity_gb: 1.5,"), std::string::npos);
+    EXPECT_NE(contents.find("dram_cache_capacity_gb: 0.25,"), std::string::npos);
+    EXPECT_NE(contents.find("kv_cache_dir: \"kv_cache\","), std::string::npos);
+    EXPECT_NE(contents.find("reuse_ssd_cache: false,"), std::string::npos);
+    EXPECT_NE(contents.find("write_policy: WRITE_THROUGH,"), std::string::npos);
+    EXPECT_NE(contents.find("debug_log_path: \"offload.log\","), std::string::npos);
+}
+
+TEST_F(GraphCreationTest, cacheOffloadConfigEmitsOnlyGivenFields) {
+    ovms::HFSettingsImpl hfSettings;
+    hfSettings.task = ovms::TEXT_GENERATION_GRAPH;
+    ovms::TextGenGraphSettingsImpl graphSettings;
+    graphSettings.kvCacheOffloadSsdCapacityGb = 2;
+    graphSettings.kvCacheOffloadDir = "/absolute/kv_cache";
+    hfSettings.graphSettings = std::move(graphSettings);
+    const std::string contents = createGraphAndReadContents(hfSettings);
+    EXPECT_NE(contents.find("ssd_cache_capacity_gb: 2,"), std::string::npos);
+    EXPECT_NE(contents.find("kv_cache_dir: \"/absolute/kv_cache\","), std::string::npos);
+    EXPECT_EQ(contents.find("dram_cache_capacity_gb:"), std::string::npos);
+    EXPECT_EQ(contents.find("reuse_ssd_cache:"), std::string::npos);
+    EXPECT_EQ(contents.find("write_policy:"), std::string::npos);
+    EXPECT_EQ(contents.find("debug_log_path:"), std::string::npos);
+}
+
 TEST_F(GraphCreationTest, positivePluginConfigOne) {
     ovms::HFSettingsImpl hfSettings;
     hfSettings.task = ovms::TEXT_GENERATION_GRAPH;

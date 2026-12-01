@@ -5696,6 +5696,128 @@ TEST_F(LLMVLMOptionsHttpTest, LLMVLMNodeOptionsCheckNonDefault) {
     LLMNodeOptionsCheckNonDefault(modelsPath);
 }
 
+class LLMCacheOffloadConfigTest : public TestWithTempDir {
+protected:
+    const std::string modelsPath = "/ovms/src/test/llm_testing/mzeglars/dummy-cyclic-gpt2-ov";
+
+    Status initializeWithOptions(std::shared_ptr<GenAiServable>& servable, const std::string& extraOptions, const std::string& graphPath) {
+        std::string testPbtxt = R"(
+        input_stream: "HTTP_REQUEST_PAYLOAD:input"
+        output_stream: "HTTP_RESPONSE_PAYLOAD:output"
+        node: {
+        name: "llmNode"
+        calculator: "HttpLLMCalculator"
+        input_stream: "LOOPBACK:loopback"
+        input_stream: "HTTP_REQUEST_PAYLOAD:input"
+        input_side_packet: "LLM_NODE_RESOURCES:llm"
+        output_stream: "LOOPBACK:loopback"
+        output_stream: "HTTP_RESPONSE_PAYLOAD:output"
+        input_stream_info: {
+            tag_index: 'LOOPBACK:0',
+            back_edge: true
+        }
+        node_options: {
+            [type.googleapis.com / mediapipe.LLMCalculatorOptions]: {
+                models_path: ")" +
+                                modelsPath + R"("
+                cache_size: 1
+                )" + extraOptions +
+                                R"(
+            }
+        }
+        }
+    )";
+        adjustConfigForTargetPlatform(testPbtxt);
+        ::mediapipe::CalculatorGraphConfig config;
+        if (!::google::protobuf::TextFormat::ParseFromString(testPbtxt, &config)) {
+            return StatusCode::MEDIAPIPE_GRAPH_CONFIG_FILE_INVALID;
+        }
+        return initializeGenAiServable(servable, config.node(0), graphPath);
+    }
+};
+
+static std::string ssdCacheOffloadConfig(const std::string& kvCacheDir) {
+    return "cache_offload_config: { ssd_cache_capacity_gb: 0.01 kv_cache_dir: \"" + kvCacheDir + "\" }";
+}
+
+TEST_F(LLMCacheOffloadConfigTest, AllFieldsMapped) {
+    const std::string kvCacheDir = directoryPath + "/kv_cache";
+    const std::string options = "enable_prefix_caching: true cache_offload_config: { ssd_cache_capacity_gb: 0.01 dram_cache_capacity_gb: 0.5 kv_cache_dir: \"" + kvCacheDir +
+                                "\" reuse_ssd_cache: false debug_log_path: \"offload_debug.log\" write_policy: WRITE_THROUGH }";
+    std::shared_ptr<GenAiServable> servable;
+    ASSERT_EQ(initializeWithOptions(servable, options, ""), StatusCode::OK);
+    auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
+    ASSERT_TRUE(properties->schedulerConfig.cache_offload.has_value());
+    const auto& offload = properties->schedulerConfig.cache_offload.value();
+    EXPECT_DOUBLE_EQ(offload.ssd_cache_capacity_gb, 0.01);
+    EXPECT_DOUBLE_EQ(offload.dram_cache_capacity_gb, 0.5);
+    EXPECT_EQ(offload.kv_cache_dir, kvCacheDir);
+    EXPECT_FALSE(offload.reuse_ssd_cache);
+    EXPECT_EQ(offload.write_policy, ov::genai::CacheOffloadWritePolicy::WRITE_THROUGH);
+    EXPECT_FALSE(offload.plugin.has_value());
+    EXPECT_TRUE(std::filesystem::is_directory(kvCacheDir));
+}
+
+TEST_F(LLMCacheOffloadConfigTest, DefaultsMapped) {
+    std::shared_ptr<GenAiServable> servable;
+    ASSERT_EQ(initializeWithOptions(servable, "enable_prefix_caching: true " + ssdCacheOffloadConfig(directoryPath + "/kv_cache"), ""), StatusCode::OK);
+    auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
+    ASSERT_TRUE(properties->schedulerConfig.cache_offload.has_value());
+    const auto& offload = properties->schedulerConfig.cache_offload.value();
+    EXPECT_DOUBLE_EQ(offload.dram_cache_capacity_gb, 0.0);
+    EXPECT_TRUE(offload.reuse_ssd_cache);
+    EXPECT_EQ(offload.write_policy, ov::genai::CacheOffloadWritePolicy::ON_EVICT);
+}
+
+TEST_F(LLMCacheOffloadConfigTest, NotSetWithoutMessage) {
+    std::shared_ptr<GenAiServable> servable;
+    ASSERT_EQ(initializeWithOptions(servable, "enable_prefix_caching: true", ""), StatusCode::OK);
+    auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
+    EXPECT_FALSE(properties->schedulerConfig.cache_offload.has_value());
+}
+
+TEST_F(LLMCacheOffloadConfigTest, RelativeKvCacheDirResolvedAgainstGraphPathAndCreated) {
+    const std::string expectedKvCacheDir = (std::filesystem::path(directoryPath) / "kv_cache/nested").string();
+    ASSERT_FALSE(std::filesystem::exists(expectedKvCacheDir));
+    std::shared_ptr<GenAiServable> servable;
+    ASSERT_EQ(initializeWithOptions(servable, "enable_prefix_caching: true " + ssdCacheOffloadConfig("kv_cache/nested"), directoryPath), StatusCode::OK);
+    auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
+    ASSERT_TRUE(properties->schedulerConfig.cache_offload.has_value());
+    EXPECT_EQ(properties->schedulerConfig.cache_offload->kv_cache_dir, expectedKvCacheDir);
+    EXPECT_TRUE(std::filesystem::is_directory(expectedKvCacheDir));
+}
+
+TEST_F(LLMCacheOffloadConfigTest, AbsoluteKvCacheDirKept) {
+    const std::string kvCacheDir = directoryPath + "/absolute_kv_cache";
+    std::shared_ptr<GenAiServable> servable;
+    ASSERT_EQ(initializeWithOptions(servable, "enable_prefix_caching: true " + ssdCacheOffloadConfig(kvCacheDir), "/some/other/graph/dir"), StatusCode::OK);
+    auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
+    ASSERT_TRUE(properties->schedulerConfig.cache_offload.has_value());
+    EXPECT_EQ(properties->schedulerConfig.cache_offload->kv_cache_dir, kvCacheDir);
+    EXPECT_TRUE(std::filesystem::is_directory(kvCacheDir));
+}
+
+TEST_F(LLMCacheOffloadConfigTest, FailsWhenKvCacheDirCannotBeCreated) {
+    const std::string blockingFile = directoryPath + "/not_a_directory";
+    std::ofstream(blockingFile) << "x";
+    std::shared_ptr<GenAiServable> servable;
+    EXPECT_EQ(initializeWithOptions(servable, "enable_prefix_caching: true " + ssdCacheOffloadConfig(blockingFile + "/kv_cache"), ""),
+        StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
+}
+
+TEST_F(LLMCacheOffloadConfigTest, FailsWithoutPrefixCaching) {
+    std::shared_ptr<GenAiServable> servable;
+    EXPECT_EQ(initializeWithOptions(servable, "enable_prefix_caching: false " + ssdCacheOffloadConfig(directoryPath + "/kv_cache"), ""),
+        StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
+}
+
+TEST_F(LLMCacheOffloadConfigTest, FailsWithCacheEviction) {
+    const std::string options = "enable_prefix_caching: true cache_eviction_config: {start_size: 32, recent_size: 128, max_cache_size: 672} " +
+                                ssdCacheOffloadConfig(directoryPath + "/kv_cache");
+    std::shared_ptr<GenAiServable> servable;
+    EXPECT_EQ(initializeWithOptions(servable, options, ""), StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
+}
+
 void LLMNodeOptionsCheckDefaultSparseAttentionConfig(std::string& modelsPath) {
     std::string testPbtxt = R"(
         input_stream: "HTTP_REQUEST_PAYLOAD:input"

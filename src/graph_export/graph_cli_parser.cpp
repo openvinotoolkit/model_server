@@ -110,7 +110,31 @@ void GraphCLIParser::createOptions() {
         ("input_video_max_frames",
             "Maximum number of frames retained from one encoded video or supplied in a frame array. Must be greater than zero. Default: 32.",
             cxxopts::value<uint32_t>(),
-            "INPUT_VIDEO_MAX_FRAMES");
+            "INPUT_VIDEO_MAX_FRAMES")
+        ("kv_cache_offload_dir",
+            "Directory for the SSD tier of KV cache offload; created if missing. Relative paths are resolved against the graph directory. Required when kv_cache_offload_ssd_capacity_gb is greater than 0.",
+            cxxopts::value<std::string>(),
+            "KV_CACHE_OFFLOAD_DIR")
+        ("kv_cache_offload_ssd_capacity_gb",
+            "Capacity of the SSD tier of KV cache offload in GB; fractions are allowed. Setting any kv_cache_offload_ option enables KV cache offload, which requires prefix caching.",
+            cxxopts::value<double>(),
+            "KV_CACHE_OFFLOAD_SSD_CAPACITY_GB")
+        ("kv_cache_offload_dram_capacity_gb",
+            "Capacity of the DRAM tier of KV cache offload in GB; fractions are allowed.",
+            cxxopts::value<double>(),
+            "KV_CACHE_OFFLOAD_DRAM_CAPACITY_GB")
+        ("kv_cache_offload_reuse_ssd_cache",
+            "Reuse KV cache blocks stored in kv_cache_offload_dir by a previous run. Default: true.",
+            cxxopts::value<std::string>(),
+            "KV_CACHE_OFFLOAD_REUSE_SSD_CACHE")
+        ("kv_cache_offload_write_policy",
+            "When KV cache blocks are offloaded: on_evict or write_through. Default: on_evict.",
+            cxxopts::value<std::string>(),
+            "KV_CACHE_OFFLOAD_WRITE_POLICY")
+        ("kv_cache_offload_debug_log_path",
+            "Debug log path for KV cache offload. Currently has no effect.",
+            cxxopts::value<std::string>(),
+            "KV_CACHE_OFFLOAD_DEBUG_LOG_PATH");
 
     options->add_options("plugin config")
         ("max_prompt_len",
@@ -231,6 +255,29 @@ void GraphCLIParser::prepare(OvmsServerMode serverMode, HFSettingsImpl& hfSettin
                 throw std::invalid_argument("input_video_max_frames must be greater than zero");
             }
             graphSettings.inputVideoMaxFrames = maxFrames;
+        }
+        if (result->count("kv_cache_offload_dir")) {
+            graphSettings.kvCacheOffloadDir = result->operator[]("kv_cache_offload_dir").as<std::string>();
+        }
+        if (result->count("kv_cache_offload_ssd_capacity_gb")) {
+            graphSettings.kvCacheOffloadSsdCapacityGb = result->operator[]("kv_cache_offload_ssd_capacity_gb").as<double>();
+        }
+        if (result->count("kv_cache_offload_dram_capacity_gb")) {
+            graphSettings.kvCacheOffloadDramCapacityGb = result->operator[]("kv_cache_offload_dram_capacity_gb").as<double>();
+        }
+        if (result->count("kv_cache_offload_reuse_ssd_cache")) {
+            graphSettings.kvCacheOffloadReuseSsdCache = result->operator[]("kv_cache_offload_reuse_ssd_cache").as<std::string>();
+        }
+        if (result->count("kv_cache_offload_write_policy")) {
+            std::string policy = result->operator[]("kv_cache_offload_write_policy").as<std::string>();
+            std::transform(policy.begin(), policy.end(), policy.begin(), [](unsigned char ch) { return std::toupper(ch); });
+            if (policy != "ON_EVICT" && policy != "WRITE_THROUGH") {
+                throw std::invalid_argument("Unsupported kv_cache_offload_write_policy: \"" + policy + "\". Supported policies are: on_evict, write_through");
+            }
+            graphSettings.kvCacheOffloadWritePolicy = std::move(policy);
+        }
+        if (result->count("kv_cache_offload_debug_log_path")) {
+            graphSettings.kvCacheOffloadDebugLogPath = result->operator[]("kv_cache_offload_debug_log_path").as<std::string>();
         }
 
         // Plugin configuration

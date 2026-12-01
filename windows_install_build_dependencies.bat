@@ -159,7 +159,7 @@ if !errorlevel! neq 0 (
 
 :: Set default OV_USE_BINARY if not set
 if "%OV_USE_BINARY%"=="" (
-    set "OV_USE_BINARY=1"
+    set "OV_USE_BINARY=0"
 )
 
 set "genai_workspace=C:\\\\opt\\\\openvino\\\\runtime"

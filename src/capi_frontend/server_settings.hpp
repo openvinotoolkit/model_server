@@ -132,6 +132,20 @@ struct TextGenGraphSettingsImpl {
     std::optional<uint64_t> cacheIntervalMultiplier;
     std::optional<float> inputVideoFps;
     std::optional<uint32_t> inputVideoMaxFrames;
+    std::optional<std::string> kvCacheOffloadDir;
+    std::optional<double> kvCacheOffloadSsdCapacityGb;
+    std::optional<double> kvCacheOffloadDramCapacityGb;
+    std::optional<std::string> kvCacheOffloadReuseSsdCache;
+    std::optional<std::string> kvCacheOffloadWritePolicy;
+    std::optional<std::string> kvCacheOffloadDebugLogPath;
+    bool hasKvCacheOffload() const {
+        return kvCacheOffloadDir.has_value() ||
+               kvCacheOffloadSsdCapacityGb.has_value() ||
+               kvCacheOffloadDramCapacityGb.has_value() ||
+               kvCacheOffloadReuseSsdCache.has_value() ||
+               kvCacheOffloadWritePolicy.has_value() ||
+               kvCacheOffloadDebugLogPath.has_value();
+    }
 };
 
 struct EmbeddingsGraphSettingsImpl {

@@ -217,6 +217,36 @@ static Status createTextGenerationGraphTemplate(const std::string& directoryPath
         oss << R"(
             dynamic_split_fuse: false,)";
     }
+    if (graphSettings.hasKvCacheOffload()) {
+        oss << R"(
+            cache_offload_config: {)";
+        if (graphSettings.kvCacheOffloadSsdCapacityGb.has_value()) {
+            oss << R"(
+                ssd_cache_capacity_gb: )" << graphSettings.kvCacheOffloadSsdCapacityGb.value() << R"(,)";
+        }
+        if (graphSettings.kvCacheOffloadDramCapacityGb.has_value()) {
+            oss << R"(
+                dram_cache_capacity_gb: )" << graphSettings.kvCacheOffloadDramCapacityGb.value() << R"(,)";
+        }
+        if (graphSettings.kvCacheOffloadDir.has_value()) {
+            oss << R"(
+                kv_cache_dir: )" << std::quoted(toGenericPath(graphSettings.kvCacheOffloadDir.value())) << R"(,)";
+        }
+        if (graphSettings.kvCacheOffloadReuseSsdCache.has_value()) {
+            oss << R"(
+                reuse_ssd_cache: )" << graphSettings.kvCacheOffloadReuseSsdCache.value() << R"(,)";
+        }
+        if (graphSettings.kvCacheOffloadDebugLogPath.has_value()) {
+            oss << R"(
+                debug_log_path: )" << std::quoted(toGenericPath(graphSettings.kvCacheOffloadDebugLogPath.value())) << R"(,)";
+        }
+        if (graphSettings.kvCacheOffloadWritePolicy.has_value()) {
+            oss << R"(
+                write_policy: )" << graphSettings.kvCacheOffloadWritePolicy.value() << R"(,)";
+        }
+        oss << R"(
+            },)";
+    }
     if (graphSettings.draftModelDirName.has_value() || graphSettings.draftModelPath.has_value()) {
         oss << R"(
             # Speculative decoding configuration)";
