@@ -367,14 +367,14 @@ Export Speech-to-Text model with word timestamps enabled.
 :sync: Linux
 ```bash
 mkdir -p ${HOME}/models
-python export_model.py speech2text --source_model openai/whisper-large-v3-turbo --weight-format fp16 --model_name whisper-large-v3-turbo-word-ts --model_repository_path ${HOME}/models --overwrite_models --enable_word_timestamps
+python export_model.py speech2text --source_model openai/whisper-large-v3-turbo --weight-format fp16 --model_name whisper-large-v3-turbo-word-ts --config_file_path ${HOME}/models/config.json --model_repository_path ${HOME}/models --overwrite_models --enable_word_timestamps
 ```
 :::
 :::{tab-item} Windows
 :sync: Windows
 ```bat
 mkdir c:\models
-python export_model.py speech2text --source_model openai/whisper-large-v3-turbo --weight-format fp16 --model_name whisper-large-v3-turbo-word-ts --model_repository_path c:\models --overwrite_models --enable_word_timestamps
+python export_model.py speech2text --source_model openai/whisper-large-v3-turbo --weight-format fp16 --model_name whisper-large-v3-turbo-word-ts --config_file_path c:\models\config.json --model_repository_path c:\models --overwrite_models --enable_word_timestamps
 ```
 :::
 ::::
@@ -384,7 +384,7 @@ python export_model.py speech2text --source_model openai/whisper-large-v3-turbo 
 # in case GPU is available
 export GPU_ARGS=$(if ls /dev/dri/render* >/dev/null 2>&1; then echo "--device /dev/dri --group-add $(stat -c '%g' /dev/dri/render* | head -n1)"; fi)
 
-docker run -d ${GPU_ARGS} -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/models:rw openvino/model_server:weekly --rest_port 8000 --model_path /models/whisper-large-v3-turbo-word-ts --model_name whisper-large-v3-turbo-word-ts
+docker run -d ${GPU_ARGS} -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/models:rw openvino/model_server:weekly --rest_port 8000 --config_path /models/config.json
 ```
 :::
 
@@ -394,7 +394,7 @@ The same command can be used for CPU and GPU deployments.
 
 ```bat
 mkdir c:\models
-ovms --rest_port 8000 --model_path c:\models\whisper-large-v3-turbo-word-ts --model_name whisper-large-v3-turbo-word-ts
+ovms --rest_port 8000 --config_path c:\models\config.json
 ```
 :::
 
