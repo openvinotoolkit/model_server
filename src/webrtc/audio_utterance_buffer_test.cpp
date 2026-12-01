@@ -48,6 +48,25 @@ TEST(AudioUtteranceBufferTest, IgnoresSilenceBeforeSpeech) {
     EXPECT_EQ(utterance->timestampUs, speech.timestampUs);
 }
 
+TEST(AudioUtteranceBufferTest, DiscardsShortSpeechAfterSilenceHangover) {
+    AudioUtteranceBuffer buffer({0.1f, 2, 2});
+    const AudioChunk shortSpeech{{0.2f}, 48000, 1000, 1};
+    const AudioChunk silence{{0.0f}, 48000, 2000, 1};
+    const AudioChunk laterSpeech{{0.3f}, 48000, 5000, 1};
+
+    EXPECT_FALSE(buffer.push(shortSpeech).has_value());
+    EXPECT_FALSE(buffer.push(silence).has_value());
+    EXPECT_FALSE(buffer.push(silence).has_value());
+    EXPECT_FALSE(buffer.flush().has_value());
+    EXPECT_FALSE(buffer.push(laterSpeech).has_value());
+    EXPECT_FALSE(buffer.push(laterSpeech).has_value());
+    EXPECT_FALSE(buffer.push(silence).has_value());
+    const auto utterance = buffer.push(silence);
+    ASSERT_TRUE(utterance.has_value());
+    EXPECT_EQ(utterance->samples, (std::vector<float>{0.3f, 0.3f, 0.0f, 0.0f}));
+    EXPECT_EQ(utterance->timestampUs, laterSpeech.timestampUs);
+}
+
 TEST(AudioUtteranceBufferTest, FlushReturnsSpeechBeforeTrailingSilence) {
     AudioUtteranceBuffer buffer({0.1f, 1, 40});
     const AudioChunk silence{{0.0f, 0.0f}, 48000, 1000, 1};

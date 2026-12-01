@@ -409,5 +409,17 @@ TEST(WebRtcRuntimeLoaderTest, ExchangesDataChannelMessagesThroughRuntimeApi) {
         }));
         EXPECT_EQ(state->receivedByClient, reply);
     }
+    state->channel->close();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    bool removed = false;
+    while (!removed && std::chrono::steady_clock::now() < deadline) {
+        const int result = api->send_data(state->peer, state->channelId, nullptr, 0, 1, diagnostic.data(), diagnostic.size());
+        removed = result != 0 && std::string(diagnostic.data()).find("Unknown WebRTC data channel") != std::string::npos;
+        if (!removed) {
+            std::unique_lock<std::mutex> lock(state->mutex);
+            state->changed.wait_for(lock, std::chrono::milliseconds(10));
+        }
+    }
+    EXPECT_TRUE(removed) << diagnostic.data();
 }
 }  // namespace

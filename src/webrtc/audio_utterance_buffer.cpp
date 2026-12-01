@@ -58,7 +58,11 @@ std::optional<AudioChunk> AudioUtteranceBuffer::push(const AudioChunk& frame) {
     }
     samples_.insert(samples_.end(), frame.samples.begin(), frame.samples.end());
 
-    if (speechFrames_ >= config_.minimumSpeechFrames && silentFrames_ >= config_.silenceHangoverFrames) {
+    if (silentFrames_ >= config_.silenceHangoverFrames) {
+        if (speechFrames_ < config_.minimumSpeechFrames) {
+            reset();
+            return std::nullopt;
+        }
         AudioChunk utterance{std::move(samples_), sampleRate_, startTimestampUs_, channels_};
         reset();
         return utterance;

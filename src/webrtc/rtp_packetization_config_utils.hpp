@@ -31,7 +31,7 @@ inline std::optional<uint8_t> findOutboundMidExtensionId(rtc::Description::Media
         if (extension == nullptr || extension->uri != "urn:ietf:params:rtp-hdrext:sdes:mid") {
             continue;
         }
-        if (extension->direction == rtc::Description::Direction::SendOnly ||
+        if (extension->direction == rtc::Description::Direction::RecvOnly ||
             extension->direction == rtc::Description::Direction::Inactive) {
             continue;
         }

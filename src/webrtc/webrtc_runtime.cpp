@@ -222,6 +222,20 @@ struct OVMS_WebRtcPeer {
                 id = state->nextChannelId++;
                 state->channels.emplace(id, channel);
             }
+            const auto releaseClosed = [weak, id] {
+                std::shared_ptr<rtc::DataChannel> removed;
+                if (const auto current = weak.lock()) {
+                    std::lock_guard<std::mutex> lock(current->mutex);
+                    const auto entry = current->channels.find(id);
+                    if (entry != current->channels.end()) {
+                        removed = std::move(entry->second);
+                        current->channels.erase(entry);
+                    }
+                }
+            };
+            channel->onClosed(releaseClosed);
+            if (channel->isClosed())
+                releaseClosed();
             channel->onMessage([weak, id](rtc::message_variant message) {
                 const auto current = weak.lock();
                 if (!current)
