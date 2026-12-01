@@ -16,7 +16,7 @@ library remains resident for the process lifetime.
 
 To build and run the transport tests in a Linux OVMS build container:
 
-```bash
+```text
 bazel test --define BUILD_WITH_WEBRTC=1 --test_output=errors \
   //src/webrtc:audio_utterance_buffer_test \
   //src/webrtc:opus_audio_codec_test \
