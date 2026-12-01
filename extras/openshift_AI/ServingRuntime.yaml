@@ -2,12 +2,12 @@ apiVersion: serving.kserve.io/v1alpha1
 kind: ServingRuntime
 metadata:
   annotations:
-    opendatahub.io/runtime-version: 2026.2
-    openshift.io/display-name: OpenVINO Model Server - 2026.2
+    opendatahub.io/runtime-version: 2026.5
+    openshift.io/display-name: OpenVINO Model Server - 2026.5
     opendatahub.io/apiProtocol: REST
   labels:
     opendatahub.io/dashboard: "true"
-  name: kserve-ovms-2026-2
+  name: kserve-ovms-2026-5
 spec:
   annotations:
     opendatahub.io/kserve-runtime: ovms
@@ -21,7 +21,7 @@ spec:
         - --model_path=/mnt/models
         - --file_system_poll_wait_seconds=0
         - --metrics_enable
-      image: docker.io/openvino/model_server:weekly
+      image: docker.io/openvino/model_server:2026.5.0
       startupProbe:
         periodSeconds: 5
         failureThreshold: 9999
