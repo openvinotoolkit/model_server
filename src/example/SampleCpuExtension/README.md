@@ -38,7 +38,7 @@ sed -i '0,/ReLU/s//CustomReLU/' ${HOME}/models/resnet50.xml
 ```bash
 $ docker run -it --rm -p 9000:9000 -v `pwd`/lib/${BASE_OS}:/extension:ro -v ${HOME}/models:/models openvino/model_server \
  --port 9000 --model_name resnet --model_path /models/resnet50.xml \
- --mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" \
+ --mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" --color_format "RGB:BGR" \
  --cpu_extension /extension/libcustom_relu_cpu_extension.so
 ```
 
