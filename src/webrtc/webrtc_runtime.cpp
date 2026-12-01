@@ -13,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //*****************************************************************************
-#include "webrtc_runtime_api.h"
+#include "src/webrtc/webrtc_runtime_api.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -145,62 +145,70 @@ struct OVMS_WebRtcPeer {
         callbackState->context = context;
         const std::weak_ptr<CallbackState> weak = callbackState;
         connection.onLocalDescription([weak](const std::string& sdp, const std::string& type) {
-            if (const auto state = weak.lock())
+            if (const auto state = weak.lock()) {
                 state->invoke([&] {
                     if (state->callbacks.local_description)
                         state->callbacks.local_description(state->context, sdp.c_str(), type.c_str());
                 });
+            }
         });
         connection.onLocalCandidate([weak](const std::string& candidate, const std::string& mid) {
-            if (const auto state = weak.lock())
+            if (const auto state = weak.lock()) {
                 state->invoke([&] {
                     if (state->callbacks.local_candidate)
                         state->callbacks.local_candidate(state->context, candidate.c_str(), mid.c_str());
                 });
+            }
         });
         connection.onStateChange([weak](rtc::PeerConnection::State value) {
-            if (const auto state = weak.lock())
+            if (const auto state = weak.lock()) {
                 state->invoke([&] {
                     if (state->callbacks.state_changed)
                         state->callbacks.state_changed(state->context, toState(value));
                 });
+            }
         });
         connection.onGatheringComplete([weak] {
-            if (const auto state = weak.lock())
+            if (const auto state = weak.lock()) {
                 state->invoke([&] {
                     if (state->callbacks.gathering_complete)
                         state->callbacks.gathering_complete(state->context);
                 });
+            }
         });
         connection.onAudioFrame([weak](rtc::binary data, rtc::FrameInfo info) {
-            if (const auto state = weak.lock())
+            if (const auto state = weak.lock()) {
                 state->invoke([&] {
                     if (state->callbacks.audio_frame)
                         state->callbacks.audio_frame(state->context, reinterpret_cast<const uint8_t*>(data.data()),
                             data.size(), info.timestamp, info.payloadType, info.timestampSeconds.has_value(),
                             info.timestampSeconds ? info.timestampSeconds->count() : 0.0);
                 });
+            }
         });
         connection.onAudioTrack([weak] {
-            if (const auto state = weak.lock())
+            if (const auto state = weak.lock()) {
                 state->invoke([&] {
                     if (state->callbacks.audio_track)
                         state->callbacks.audio_track(state->context);
                 });
+            }
         });
         connection.onAudioTrackOpen([weak] {
-            if (const auto state = weak.lock())
+            if (const auto state = weak.lock()) {
                 state->invoke([&] {
                     if (state->callbacks.audio_track_open)
                         state->callbacks.audio_track_open(state->context);
                 });
+            }
         });
         connection.onLocalAudioTrackOpen([weak] {
-            if (const auto state = weak.lock())
+            if (const auto state = weak.lock()) {
                 state->invoke([&] {
                     if (state->callbacks.local_audio_track_open)
                         state->callbacks.local_audio_track_open(state->context);
                 });
+            }
         });
         connection.onDataChannel([weak](std::shared_ptr<rtc::DataChannel> channel) {
             const auto state = weak.lock();
@@ -221,10 +229,10 @@ struct OVMS_WebRtcPeer {
                 current->invoke([&] {
                     if (!current->callbacks.data_message)
                         return;
-                    if (const auto* text = std::get_if<std::string>(&message))
+                    if (const auto* text = std::get_if<std::string>(&message)) {
                         current->callbacks.data_message(current->context, id,
                             reinterpret_cast<const uint8_t*>(text->data()), text->size(), 1);
-                    else {
+                    } else {
                         const auto& data = std::get<rtc::binary>(message);
                         current->callbacks.data_message(current->context, id,
                             reinterpret_cast<const uint8_t*>(data.data()), data.size(), 0);
@@ -235,11 +243,12 @@ struct OVMS_WebRtcPeer {
             const auto reportOpen = [weak, id, openReported] {
                 if (openReported->exchange(true))
                     return;
-                if (const auto current = weak.lock())
+                if (const auto current = weak.lock()) {
                     current->invoke([&] {
                         if (current->callbacks.data_channel_open)
                             current->callbacks.data_channel_open(current->context, id);
                     });
+                }
             };
             state->invoke([&] {
                 if (state->callbacks.data_channel)

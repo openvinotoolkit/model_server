@@ -18,7 +18,7 @@
 #include <mutex>
 #include <string>
 
-#include "webrtc_runtime_api.h"
+#include "src/webrtc/webrtc_runtime_api.h"
 
 namespace ovms {
 

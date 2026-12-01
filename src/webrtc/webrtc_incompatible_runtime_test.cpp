@@ -13,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //*****************************************************************************
-#include "webrtc_runtime_api.h"
+#include "src/webrtc/webrtc_runtime_api.h"
 
 extern "C" __attribute__((visibility("default")))
 const OVMS_WebRtcRuntimeApi*
