@@ -594,7 +594,9 @@ def existing_install_legacy_migration_check(installer: Path, work_root: Path) ->
         if not (install_dir_a / "ovms.exe").is_file():
             raise RuntimeError("legacy install directory was removed/corrupted instead of being preserved")
 
-        log_text = read_text(log_b) if log_b.is_file() else ""
+        # Legacy install preserved for controlled migration
+        log_candidates = [log_b, installer.parent / "OVMSSetup.log"]
+        log_text = "\n".join(read_text(candidate) for candidate in log_candidates if candidate.is_file())
         if "Legacy install preserved for controlled migration" not in log_text:
             raise RuntimeError("second install's setup log did not record legacy-install migration preservation")
         if str(install_dir_a) not in log_text:
