@@ -24,6 +24,8 @@ load("//:common_settings.bzl",
 exports_files([
     "test/image_decoder_test.cpp",
     "test/images/gray16.png",
+    "test/images/openjpeg_tp_index_oob.j2k",
+    "test/images/openjpeg_five_tile_parts.j2k",
     "test/no_opencv_audit.c",
     "test/no_opencv_runtime_test.sh",
     "test/no_opencv_server_test.py",
@@ -2262,6 +2264,7 @@ cc_test(
                 "//src/llm:output_parsers",
                 "//src/llm:video_utils",
                 ":test_llm_output_parser_tests",
+                ":test_llm_generation_config_builder_tests",
                 "//src:libovms_mediapipe_http_executor",
                 "//src:kfs_graph_executor_impl",
                 # DO NOT REMOVE: tests require MediaPipe framework symbols/registrations
@@ -3073,8 +3076,28 @@ cc_library(
         ":test_platform_utils",
         "//src/llm:text_streamer",
         "//src/llm:output_parsers",
+        "//src/llm:generation_config_builders",
+        "//src/llm:openai_completions_api_handler",
         "//src/llm:io_processing_delta",
         "//src/llm:openai_delta_serializer",
+    ],
+    copts = COPTS_TESTS,
+    local_defines = COMMON_LOCAL_DEFINES,
+)
+
+cc_library(
+    name = "test_llm_generation_config_builder_tests",
+    linkstatic = 1,
+    alwayslink = True,
+    srcs = glob(["test/llm/generation_config_builders/*_test.cpp"]) + [
+        "test/llm/generation_config_builders/tool_guidance_test_cases.hpp",
+    ],
+    deps = [
+        "@com_google_googletest//:gtest",
+        ":test_platform_utils",
+        "//src/llm:generation_config_builders",
+        "//src/llm:openai_request",
+        "//src/port:rapidjson_document",
     ],
     copts = COPTS_TESTS,
     local_defines = COMMON_LOCAL_DEFINES,
