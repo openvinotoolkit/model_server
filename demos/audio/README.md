@@ -43,7 +43,7 @@ See the [T2s calculator documentation](../../docs/speech_generation/reference.md
 
 ### Deployment
 
-Select the model to deploy. Replace `<ovms_model>` with the OpenVINO model repository or local model path when the converted model is not published on Hugging Face.
+Select the model to deploy.
 
 ::::{tab-set}
 :::{tab-item} Kokoro
@@ -68,22 +68,37 @@ ovms --rest_port 8000 --source_model OpenVINO/Kokoro-82M-int8-ov --model_reposit
 :::
 :::{tab-item} Qwen3 TTS VoiceDesign
 :sync: Qwen3 TTS VoiceDesign
-**Deploying with Docker**
+> **Note:** A preconverted Qwen3 TTS model is not yet available in the [OpenVINO HuggingFace organization](https://huggingface.co/OpenVINO). Until it is published, export the model with `export_model.py`, which requires Python 3.10 or higher. The same command exports `CustomVoice` variants, for example `Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice`.
+
+```text
+curl https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/export_models/export_model.py -o export_model.py
+pip install -r https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/export_models/requirements.txt
+```
+
+**Exporting on Linux**
 ```text
 mkdir -p ${HOME}/models
+python export_model.py text2speech --source_model Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign --model_type qwen3_tts --weight-format fp16 --model_name qwen3-tts-voicedesign --config_file_path ${HOME}/models/config.json --model_repository_path ${HOME}/models
+```
+
+**Exporting on Windows**
+```text
+mkdir c:\models
+python export_model.py text2speech --source_model Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign --model_type qwen3_tts --weight-format fp16 --model_name qwen3-tts-voicedesign --config_file_path c:\models\config.json --model_repository_path c:\models
+```
+
+**Deploying with Docker**
+```text
 docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
   -v ${HOME}/models:/models:rw openvino/model_server:latest \
   --rest_port 8000 \
-  --source_model <ovms_model> \
-  --model_repository_path /models \
-  --model_name qwen3-tts-voicedesign \
-  --task text2speech
+  --model_path /models/qwen3-tts-voicedesign \
+  --model_name qwen3-tts-voicedesign
 ```
 
 **Deploying on Bare Metal**
 ```text
-mkdir c:\models
-ovms --rest_port 8000 --source_model <ovms_model> --model_repository_path c:\models --model_name qwen3-tts-voicedesign --task text2speech
+ovms --rest_port 8000 --model_path c:\models\qwen3-tts-voicedesign --model_name qwen3-tts-voicedesign
 ```
 :::
 ::::
