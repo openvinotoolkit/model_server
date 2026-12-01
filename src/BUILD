@@ -49,6 +49,23 @@ config_setting(
     visibility = ["//visibility:public"],
 )
 
+more_selects.config_setting_negation(
+    name = "not_windows",
+    negate = ":windows",
+)
+
+config_setting(
+    name = "build_with_webrtc",
+    define_values = {"BUILD_WITH_WEBRTC": "1"},
+    visibility = ["//visibility:public"],
+)
+
+selects.config_setting_group(
+    name = "webrtc_enabled",
+    match_all = [":build_with_webrtc", ":not_windows"],
+    visibility = ["//visibility:public"],
+)
+
 config_setting(
     name = "windows_with_mediapipe",
     values = {"cpu": "x64_windows"},
