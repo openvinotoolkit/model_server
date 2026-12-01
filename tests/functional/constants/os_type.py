@@ -42,10 +42,7 @@ WINDOWS_MSYS_NT = "msys_nt"
 
 def normalize_redhat_os(base_os):
     """Transparently map the 'redhat' input alias to the canonical 'redhat9' value.
-
-    'redhat10' is a distinct, genuinely different OS and is left untouched.
-    Should be applied as early as possible (e.g. right after reading TT_BASE_OS/BASE_OS),
-    so that no other code needs to be aware of the 'redhat' spelling at all.
+    'redhat10' is left untouched.
     """
     return OsType.Redhat9 if base_os == OsType.Redhat else base_os
 
