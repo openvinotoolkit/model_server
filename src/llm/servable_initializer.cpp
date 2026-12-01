@@ -558,7 +558,7 @@ Status determinePipelineTypeFromIR(const std::filesystem::path& irPath, const me
     }
 
     std::filesystem::path parsedModelsPathFs(parsedModelsPath);
-    
+
     // Existence of talker model indicates omni pipeline
     const bool hasTalkerModel = std::filesystem::exists(parsedModelsPathFs / "openvino_talker_model.xml");
     const bool hasAudioDecoderModel = std::filesystem::exists(parsedModelsPathFs / "openvino_audio_decoder_model.xml");
