@@ -63,7 +63,6 @@ TEST(OpusAudioCodecTest, EncodesAndDecodesTwentyMillisecondStereoFrame) {
 
 TEST(OpusAudioCodecTest, DecodesMaximumDurationPacket) {
     constexpr size_t framesPerPacket = 6;
-    constexpr size_t maxPacketBytes = 4000;
     OpusAudioCodec codec(OpusAudioCodec::SampleRate, 1);
     std::unique_ptr<OpusRepacketizer, decltype(&opus_repacketizer_destroy)> repacketizer(
         opus_repacketizer_create(), opus_repacketizer_destroy);
@@ -76,7 +75,7 @@ TEST(OpusAudioCodecTest, DecodesMaximumDurationPacket) {
         ASSERT_EQ(opus_repacketizer_cat(repacketizer.get(), frames.back().data(), frames.back().size()), OPUS_OK);
     }
 
-    std::vector<uint8_t> packet(maxPacketBytes);
+    std::vector<uint8_t> packet(OpusAudioCodec::MaxEncodedPacketSize);
     const int packetSize = opus_repacketizer_out(repacketizer.get(), packet.data(), packet.size());
     ASSERT_GT(packetSize, 0);
     packet.resize(static_cast<size_t>(packetSize));

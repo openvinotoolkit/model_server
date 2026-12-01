@@ -29,6 +29,7 @@ public:
     static constexpr uint32_t SampleRate = 48000;
     static constexpr size_t Channels = 1;
     static constexpr size_t FrameSamples = 960;
+    static constexpr size_t MaxEncodedPacketSize = 4000;
 
     OpusAudioCodec(uint32_t sampleRate, size_t channels);
     ~OpusAudioCodec();
@@ -38,6 +39,8 @@ public:
 
     std::vector<uint8_t> encode(const std::vector<float>& pcm) const;
     std::vector<float> decode(const std::vector<uint8_t>& encoded) const;
+    size_t encode(const float* pcm, size_t sampleCount, uint8_t* output, size_t capacity) const;
+    size_t decode(const uint8_t* encoded, size_t packetSize, float* output, size_t capacity) const;
     size_t channels() const;
     size_t encodedFrameSamples(const std::vector<uint8_t>& encoded) const;
 

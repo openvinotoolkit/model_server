@@ -83,8 +83,18 @@ ovms_cc_library(
 )
 
 filegroup(
+    name = "webrtc_optional_plugin",
+    srcs = select({
+        "//src:webrtc_enabled": ["//src/webrtc:libovms_webrtc.so"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
     name = "ovms_optional_plugins",
     srcs = [
+        ":webrtc_optional_plugin",
         "//src/image_utils:opencv_image_decoder",
         "//src/lib:ovms_opencv_calculators_plugin",
     ],

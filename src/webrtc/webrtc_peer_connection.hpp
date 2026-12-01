@@ -39,6 +39,7 @@ public:
     using GatheringCompleteCallback = std::function<void()>;
 
     explicit WebRtcPeerConnection(rtc::Configuration configuration);
+    ~WebRtcPeerConnection();
 
     void onLocalDescription(DescriptionCallback callback);
     void onLocalCandidate(CandidateCallback callback);
@@ -71,24 +72,11 @@ public:
     bool getSelectedCandidatePair(rtc::Candidate& local, rtc::Candidate& remote);
 
 private:
+    struct TrackState;
     void configureAudioTrackCallbacks();
 
     std::shared_ptr<rtc::PeerConnection> peerConnection_;
-    std::shared_ptr<rtc::Track> audioTrack_;
-    std::vector<std::shared_ptr<rtc::Track>> remoteAudioTracks_;
-    bool audioTrackCallbacksConfigured_ = false;
-    AudioFrameCallback audioFrameCallback_;
-    AudioTrackCallback audioTrackCallback_;
-    AudioTrackOpenCallback audioTrackOpenCallback_;
-    AudioTrackOpenCallback localAudioTrackOpenCallback_;
-    uint64_t outboundAudioPacketNumber_ = 0;
-    std::shared_ptr<rtc::RtpPacketizationConfig> outboundPacketizationConfig_;
-    std::string outboundCodecName_;
-    uint8_t outboundPayloadType_ = 0;
-    uint32_t outboundClockRate_ = 0;
-    uint8_t outboundChannels_ = 0;
-    bool outboundRtpTimestampInitialized_ = false;
-    uint32_t outboundRtpTimestamp_ = 0;
+    std::shared_ptr<TrackState> tracks_;
 };
 
 }  // namespace ovms

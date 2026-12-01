@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <ctime>
 #include <iomanip>
+#include <mutex>
 #include <sstream>
 #include <algorithm>
 #include <cctype>
@@ -105,11 +106,41 @@ const char* toString(rtc::PeerConnection::State state) {
 }
 }  // namespace
 
+struct WebRtcPeerConnection::TrackState {
+    std::mutex mutex;
+    std::mutex sendMutex;
+    std::shared_ptr<rtc::Track> audioTrack;
+    std::vector<std::shared_ptr<rtc::Track>> remoteAudioTracks;
+    bool callbacksConfigured = false;
+    AudioFrameCallback frameCallback;
+    AudioTrackCallback trackCallback;
+    AudioTrackOpenCallback trackOpenCallback;
+    AudioTrackOpenCallback localTrackOpenCallback;
+    uint64_t outboundPacketNumber = 0;
+    std::shared_ptr<rtc::RtpPacketizationConfig> outboundConfig;
+    std::string outboundCodecName;
+    uint8_t outboundPayloadType = 0;
+    uint32_t outboundClockRate = 0;
+    uint8_t outboundChannels = 0;
+    bool outboundTimestampInitialized = false;
+    uint32_t outboundTimestamp = 0;
+};
+
 WebRtcPeerConnection::WebRtcPeerConnection(rtc::Configuration configuration) :
-    peerConnection_(std::make_shared<rtc::PeerConnection>(std::move(configuration))) {
+    peerConnection_(std::make_shared<rtc::PeerConnection>(std::move(configuration))),
+    tracks_(std::make_shared<TrackState>()) {
     peerConnection_->onStateChange([](rtc::PeerConnection::State state) {
         SPDLOG_LOGGER_INFO(webrtc_logger, "PeerConnection state changed: {}", toString(state));
     });
+}
+
+WebRtcPeerConnection::~WebRtcPeerConnection() {
+    try {
+        peerConnection_->close();
+    } catch (const std::exception& e) {
+        SPDLOG_LOGGER_ERROR(webrtc_logger, "Failed to close peer connection: {}", e.what());
+    }
+    peerConnection_.reset();
 }
 
 void WebRtcPeerConnection::onLocalDescription(DescriptionCallback callback) {
@@ -136,27 +167,41 @@ void WebRtcPeerConnection::onStateChange(StateCallback callback) {
 }
 
 void WebRtcPeerConnection::onAudioFrame(AudioFrameCallback callback) {
-    audioFrameCallback_ = std::move(callback);
+    {
+        std::lock_guard<std::mutex> lock(tracks_->mutex);
+        tracks_->frameCallback = std::move(callback);
+    }
     configureAudioTrackCallbacks();
 }
 
 void WebRtcPeerConnection::onAudioTrackOpen(AudioTrackOpenCallback callback) {
-    audioTrackOpenCallback_ = std::move(callback);
+    {
+        std::lock_guard<std::mutex> lock(tracks_->mutex);
+        tracks_->trackOpenCallback = std::move(callback);
+    }
     configureAudioTrackCallbacks();
 }
 
 void WebRtcPeerConnection::onAudioTrack(AudioTrackCallback callback) {
-    audioTrackCallback_ = std::move(callback);
+    {
+        std::lock_guard<std::mutex> lock(tracks_->mutex);
+        tracks_->trackCallback = std::move(callback);
+    }
     configureAudioTrackCallbacks();
 }
 
 void WebRtcPeerConnection::onLocalAudioTrackOpen(AudioTrackOpenCallback callback) {
-    localAudioTrackOpenCallback_ = std::move(callback);
-    if (audioTrack_) {
-        if (audioTrack_->isOpen()) {
-            localAudioTrackOpenCallback_();
+    std::shared_ptr<rtc::Track> track;
+    {
+        std::lock_guard<std::mutex> lock(tracks_->mutex);
+        tracks_->localTrackOpenCallback = callback;
+        track = tracks_->audioTrack;
+    }
+    if (track) {
+        if (track->isOpen()) {
+            callback();
         } else {
-            audioTrack_->onOpen(localAudioTrackOpenCallback_);
+            track->onOpen(std::move(callback));
         }
     }
 }
@@ -177,7 +222,8 @@ void WebRtcPeerConnection::onGatheringComplete(GatheringCompleteCallback callbac
 }
 
 bool WebRtcPeerConnection::isLocalAudioTrackOpen() const {
-    return audioTrack_ && audioTrack_->isOpen();
+    std::lock_guard<std::mutex> lock(tracks_->mutex);
+    return tracks_->audioTrack && tracks_->audioTrack->isOpen();
 }
 
 std::string WebRtcPeerConnection::localDescriptionSdp() const {
@@ -190,11 +236,17 @@ void WebRtcPeerConnection::close() {
 }
 
 void WebRtcPeerConnection::configureAudioTrackCallbacks() {
-    if (audioTrackCallbacksConfigured_) {
-        return;
+    {
+        std::lock_guard<std::mutex> lock(tracks_->mutex);
+        if (tracks_->callbacksConfigured)
+            return;
+        tracks_->callbacksConfigured = true;
     }
-    audioTrackCallbacksConfigured_ = true;
-    peerConnection_->onTrack([this](std::shared_ptr<rtc::Track> track) {
+    const std::weak_ptr<TrackState> weakTracks = tracks_;
+    peerConnection_->onTrack([weakTracks](std::shared_ptr<rtc::Track> track) {
+        const auto tracks = weakTracks.lock();
+        if (!tracks)
+            return;
         if (track->description().type() != "audio") {
             SPDLOG_LOGGER_DEBUG(webrtc_logger, "Ignoring non-audio track, mid: {}", track->mid());
             return;
@@ -213,11 +265,19 @@ void WebRtcPeerConnection::configureAudioTrackCallbacks() {
             "negotiated_audio_codec={} payload_type={} clock_rate={} channels={} mid_extension_id={}",
             negotiatedCodec->name, negotiatedCodec->payloadType, negotiatedCodec->clockRate, negotiatedCodec->channels,
             midExtensionId ? std::to_string(*midExtensionId) : "unavailable");
-        remoteAudioTracks_.push_back(track);
-        if (audioTrackCallback_) {
-            audioTrackCallback_();
+        AudioTrackCallback trackCallback;
+        AudioFrameCallback frameCallback;
+        AudioTrackOpenCallback trackOpenCallback;
+        {
+            std::lock_guard<std::mutex> lock(tracks->mutex);
+            tracks->remoteAudioTracks.push_back(track);
+            trackCallback = tracks->trackCallback;
+            frameCallback = tracks->frameCallback;
+            trackOpenCallback = tracks->trackOpenCallback;
         }
-        if (audioFrameCallback_) {
+        if (trackCallback)
+            trackCallback();
+        if (frameCallback) {
             // Chain a packetizer after the depacketizer so this same (sendrecv)
             // remote track can also be used to send processed audio back,
             // without adding a second local m-line via addAudioTrack().
@@ -239,33 +299,55 @@ void WebRtcPeerConnection::configureAudioTrackCallbacks() {
                 depacketizer = std::make_shared<rtc::G722RtpDepacketizer>(negotiatedCodec->clockRate);
                 packetizer = std::make_shared<rtc::G722RtpPacketizer>(packetizationConfig);
             }
-            outboundPacketizationConfig_ = packetizationConfig;
-            outboundCodecName_ = negotiatedCodec->name;
-            outboundPayloadType_ = negotiatedCodec->payloadType;
-            outboundClockRate_ = negotiatedCodec->clockRate;
-            outboundChannels_ = negotiatedCodec->channels;
-            outboundRtpTimestampInitialized_ = false;
+            {
+                std::lock_guard<std::mutex> lock(tracks->mutex);
+                tracks->outboundConfig = packetizationConfig;
+                tracks->outboundCodecName = negotiatedCodec->name;
+                tracks->outboundPayloadType = negotiatedCodec->payloadType;
+                tracks->outboundClockRate = negotiatedCodec->clockRate;
+                tracks->outboundChannels = negotiatedCodec->channels;
+                tracks->outboundTimestampInitialized = false;
+            }
             depacketizer->addToChain(std::move(packetizer));
             track->setMediaHandler(depacketizer);
-            track->onFrame([this](rtc::binary data, rtc::FrameInfo info) {
-                SPDLOG_LOGGER_TRACE(webrtc_logger,
-                    "Inbound audio packet: codec={}, payload_type={}, clock_rate={}, channels={}, ssrc={}, bytes={}, "
-                    "rtp_timestamp={}, timestamp_seconds={}",
-                    outboundCodecName_, outboundPayloadType_, outboundClockRate_, outboundChannels_, kOutboundAudioSsrc,
-                    data.size(), info.timestamp,
-                    info.timestampSeconds ? info.timestampSeconds->count() : -1);
-                if (audioFrameCallback_) {
-                    audioFrameCallback_(std::move(data), info);
+            track->onFrame([weakTracks](rtc::binary data, rtc::FrameInfo info) {
+                const auto current = weakTracks.lock();
+                if (!current)
+                    return;
+                AudioFrameCallback callback;
+                std::string codecName;
+                uint8_t payloadType;
+                uint32_t clockRate;
+                uint8_t channels;
+                const bool trace = webrtc_logger->should_log(spdlog::level::trace);
+                {
+                    std::lock_guard<std::mutex> lock(current->mutex);
+                    callback = current->frameCallback;
+                    if (trace) {
+                        codecName = current->outboundCodecName;
+                        payloadType = current->outboundPayloadType;
+                        clockRate = current->outboundClockRate;
+                        channels = current->outboundChannels;
+                    }
                 }
+                if (trace) {
+                    SPDLOG_LOGGER_TRACE(webrtc_logger,
+                        "Inbound audio packet: codec={}, payload_type={}, clock_rate={}, channels={}, ssrc={}, bytes={}, "
+                        "rtp_timestamp={}, timestamp_seconds={}",
+                        codecName, payloadType, clockRate, channels, kOutboundAudioSsrc, data.size(), info.timestamp,
+                        info.timestampSeconds ? info.timestampSeconds->count() : -1);
+                }
+                if (callback)
+                    callback(std::move(data), info);
             });
         }
-        if (audioTrackOpenCallback_) {
+        if (trackOpenCallback) {
             if (track->isOpen()) {
                 SPDLOG_LOGGER_INFO(webrtc_logger, "Remote audio track already open, mid: {}", track->mid());
-                audioTrackOpenCallback_();
+                trackOpenCallback();
             } else {
-                track->onOpen([this, track, callback = audioTrackOpenCallback_] {
-                    SPDLOG_LOGGER_INFO(webrtc_logger, "Remote audio track opened, mid: {}", track->mid());
+                track->onOpen([mid = track->mid(), callback = std::move(trackOpenCallback)] {
+                    SPDLOG_LOGGER_INFO(webrtc_logger, "Remote audio track opened, mid: {}", mid);
                     callback();
                 });
             }
@@ -278,14 +360,20 @@ void WebRtcPeerConnection::addAudioTrack(rtc::Description::Direction direction) 
     rtc::Description::Audio audio("audio", direction);
     audio.addOpusCodec(111);
     audio.addSSRC(kOutboundAudioSsrc, "ovms-audio", "ovms-audio", "ovms-audio");
-    audioTrack_ = peerConnection_->addTrack(audio);
+    auto track = peerConnection_->addTrack(audio);
     auto packetizationConfig = std::make_shared<rtc::RtpPacketizationConfig>(kOutboundAudioSsrc, "ovms", 111, 48000);
-    audioTrack_->setMediaHandler(std::make_shared<rtc::OpusRtpPacketizer>(std::move(packetizationConfig)));
-    if (localAudioTrackOpenCallback_) {
-        if (audioTrack_->isOpen()) {
-            localAudioTrackOpenCallback_();
+    track->setMediaHandler(std::make_shared<rtc::OpusRtpPacketizer>(std::move(packetizationConfig)));
+    AudioTrackOpenCallback callback;
+    {
+        std::lock_guard<std::mutex> lock(tracks_->mutex);
+        tracks_->audioTrack = track;
+        callback = tracks_->localTrackOpenCallback;
+    }
+    if (callback) {
+        if (track->isOpen()) {
+            callback();
         } else {
-            audioTrack_->onOpen(localAudioTrackOpenCallback_);
+            track->onOpen(std::move(callback));
         }
     }
 }
@@ -309,22 +397,38 @@ void WebRtcPeerConnection::createAnswer() {
 bool WebRtcPeerConnection::sendAudioFrame(rtc::binary data, rtc::FrameInfo info) {
     // Answering a browser's single sendrecv m-line reuses that remote track for
     // sending back; a distinct local track is only added when we are the offerer.
-    const auto& track = audioTrack_ ? audioTrack_ : (remoteAudioTracks_.empty() ? nullptr : remoteAudioTracks_.back());
-    if (!track) {
-        SPDLOG_LOGGER_WARN(webrtc_logger, "Cannot send audio frame, no local or remote audio track available");
-        return false;
-    }
-    const uint64_t packetNumber = ++outboundAudioPacketNumber_;
-    if (outboundCodecName_ == "opus" && outboundClockRate_ == OpusAudioCodec::SampleRate) {
-        if (!outboundRtpTimestampInitialized_) {
-            outboundRtpTimestamp_ = info.timestamp;
-            outboundRtpTimestampInitialized_ = true;
+    std::lock_guard<std::mutex> sendLock(tracks_->sendMutex);
+    std::shared_ptr<rtc::Track> track;
+    std::shared_ptr<rtc::RtpPacketizationConfig> packetizationConfig;
+    std::string codecName;
+    uint8_t payloadType;
+    uint32_t clockRate;
+    uint8_t channels;
+    uint64_t packetNumber;
+    {
+        std::lock_guard<std::mutex> lock(tracks_->mutex);
+        track = tracks_->audioTrack ? tracks_->audioTrack :
+            (tracks_->remoteAudioTracks.empty() ? nullptr : tracks_->remoteAudioTracks.back());
+        if (!track) {
+            SPDLOG_LOGGER_WARN(webrtc_logger, "Cannot send audio frame, no local or remote audio track available");
+            return false;
         }
-        info.payloadType = outboundPayloadType_;
-        info.timestamp = outboundRtpTimestamp_;
-        info.timestampSeconds.reset();
-        if (outboundPacketizationConfig_) {
-            outboundPacketizationConfig_->timestamp = outboundRtpTimestamp_;
+        packetizationConfig = tracks_->outboundConfig;
+        codecName = tracks_->outboundCodecName;
+        payloadType = tracks_->outboundPayloadType;
+        clockRate = tracks_->outboundClockRate;
+        channels = tracks_->outboundChannels;
+        packetNumber = ++tracks_->outboundPacketNumber;
+        if (codecName == "opus" && clockRate == OpusAudioCodec::SampleRate) {
+            if (!tracks_->outboundTimestampInitialized) {
+                tracks_->outboundTimestamp = info.timestamp;
+                tracks_->outboundTimestampInitialized = true;
+            }
+            info.payloadType = payloadType;
+            info.timestamp = tracks_->outboundTimestamp;
+            info.timestampSeconds.reset();
+            if (packetizationConfig)
+                packetizationConfig->timestamp = tracks_->outboundTimestamp;
         }
     }
     const size_t payloadBytes = data.size();
@@ -337,20 +441,21 @@ bool WebRtcPeerConnection::sendAudioFrame(rtc::binary data, rtc::FrameInfo info)
         SPDLOG_LOGGER_TRACE(webrtc_logger,
             "Outbound audio packet: utc_timestamp={}, send_packet_number={}, codec={}, payload_type={}, clock_rate={}, channels={}, "
             "ssrc={}, bytes={}, hex={}, rtp_timestamp={}, timestamp_seconds={}",
-            utcTimestamp(), packetNumber, outboundCodecName_, info.payloadType, outboundClockRate_, outboundChannels_,
+            utcTimestamp(), packetNumber, codecName, info.payloadType, clockRate, channels,
             kOutboundAudioSsrc, data.size(), hexPayload.str(), info.timestamp,
             info.timestampSeconds ? info.timestampSeconds->count() : -1);
     }
-    if (outboundPacketizationConfig_ && packetNumber % 50 == 0) {
+    if (packetizationConfig && packetNumber % 50 == 0) {
         SPDLOG_LOGGER_INFO(webrtc_logger,
             "outbound_rtp_pre_srtp: codec={} payload_type={} clock_rate={} channels={} ssrc={} sequence={} timestamp={} payload_bytes={}",
-            outboundCodecName_, outboundPayloadType_, outboundClockRate_, outboundChannels_,
-            outboundPacketizationConfig_->ssrc, outboundPacketizationConfig_->sequenceNumber,
-            outboundPacketizationConfig_->timestamp, payloadBytes);
+            codecName, payloadType, clockRate, channels,
+            packetizationConfig->ssrc, packetizationConfig->sequenceNumber,
+            packetizationConfig->timestamp, payloadBytes);
     }
     track->sendFrame(std::move(data), info);
-    if (outboundCodecName_ == "opus" && outboundClockRate_ == OpusAudioCodec::SampleRate) {
-        outboundRtpTimestamp_ += static_cast<uint32_t>(OpusAudioCodec::FrameSamples);
+    if (codecName == "opus" && clockRate == OpusAudioCodec::SampleRate) {
+        std::lock_guard<std::mutex> lock(tracks_->mutex);
+        tracks_->outboundTimestamp += static_cast<uint32_t>(OpusAudioCodec::FrameSamples);
     }
     return true;
 }

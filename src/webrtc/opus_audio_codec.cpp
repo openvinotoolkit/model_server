@@ -17,6 +17,7 @@
 
 #include <opus/opus.h>
 
+#include <limits>
 #include <stdexcept>
 
 namespace ovms {
@@ -56,20 +57,26 @@ OpusAudioCodec::OpusAudioCodec(uint32_t sampleRate, size_t channels) :
 OpusAudioCodec::~OpusAudioCodec() = default;
 
 std::vector<uint8_t> OpusAudioCodec::encode(const std::vector<float>& pcm) const {
-    if (pcm.size() != FrameSamples * channels_) {
+    std::vector<uint8_t> encoded(MaxEncodedPacketSize);
+    encoded.resize(encode(pcm.data(), pcm.size(), encoded.data(), encoded.size()));
+    return encoded;
+}
+
+size_t OpusAudioCodec::encode(const float* pcm, size_t sampleCount, uint8_t* output, size_t capacity) const {
+    if (!pcm || !output || sampleCount != FrameSamples * channels_) {
         throw std::invalid_argument("Opus input must contain one 20 ms frame");
     }
-
-    std::vector<uint8_t> encoded(4000);
-    const int encodedSize = opus_encode_float(encoder_.get(), pcm.data(), static_cast<int>(FrameSamples), encoded.data(), encoded.size());
+    if (capacity < MaxEncodedPacketSize) {
+        throw std::invalid_argument("Opus output buffer is too small");
+    }
+    const int encodedSize = opus_encode_float(encoder_.get(), pcm, static_cast<int>(FrameSamples), output, MaxEncodedPacketSize);
     if (encodedSize < 0) {
         throw std::runtime_error("Opus encoding failed");
     }
-    encoded.resize(static_cast<size_t>(encodedSize));
-    if (encodedFrameSamples(encoded) != FrameSamples) {
+    if (opus_packet_get_nb_samples(output, encodedSize, SampleRate) != FrameSamples) {
         throw std::runtime_error("Opus encoder did not produce a 20 ms frame");
     }
-    return encoded;
+    return static_cast<size_t>(encodedSize);
 }
 
 std::vector<float> OpusAudioCodec::decode(const std::vector<uint8_t>& encoded) const {
@@ -77,14 +84,27 @@ std::vector<float> OpusAudioCodec::decode(const std::vector<uint8_t>& encoded) c
         throw std::invalid_argument("Opus input packet is empty");
     }
 
-    const size_t frameSamples = encodedFrameSamples(encoded);
-    std::vector<float> decoded(frameSamples * channels_);
-    const int decodedSamples = opus_decode_float(decoder_.get(), encoded.data(), encoded.size(), decoded.data(), static_cast<int>(frameSamples), 0);
+    std::vector<float> decoded(encodedFrameSamples(encoded) * channels_);
+    decoded.resize(decode(encoded.data(), encoded.size(), decoded.data(), decoded.size()));
+    return decoded;
+}
+
+size_t OpusAudioCodec::decode(const uint8_t* encoded, size_t packetSize, float* output, size_t capacity) const {
+    if (!encoded || packetSize == 0 || !output || packetSize > static_cast<size_t>(std::numeric_limits<opus_int32>::max())) {
+        throw std::invalid_argument("Invalid Opus input packet or output buffer");
+    }
+    const int frameSamples = opus_packet_get_nb_samples(encoded, static_cast<opus_int32>(packetSize), SampleRate);
+    if (frameSamples < 0) {
+        throw std::runtime_error("Invalid Opus packet");
+    }
+    if (capacity < static_cast<size_t>(frameSamples) * channels_) {
+        throw std::invalid_argument("PCM output buffer is too small");
+    }
+    const int decodedSamples = opus_decode_float(decoder_.get(), encoded, static_cast<opus_int32>(packetSize), output, frameSamples, 0);
     if (decodedSamples < 0) {
         throw std::runtime_error("Opus decoding failed");
     }
-    decoded.resize(static_cast<size_t>(decodedSamples) * channels_);
-    return decoded;
+    return static_cast<size_t>(decodedSamples) * channels_;
 }
 
 size_t OpusAudioCodec::channels() const {
@@ -92,7 +112,7 @@ size_t OpusAudioCodec::channels() const {
 }
 
 size_t OpusAudioCodec::encodedFrameSamples(const std::vector<uint8_t>& encoded) const {
-    if (encoded.empty()) {
+    if (encoded.empty() || encoded.size() > static_cast<size_t>(std::numeric_limits<opus_int32>::max())) {
         throw std::invalid_argument("Opus input packet is empty");
     }
     const int samples = opus_packet_get_nb_samples(encoded.data(), static_cast<opus_int32>(encoded.size()), SampleRate);
