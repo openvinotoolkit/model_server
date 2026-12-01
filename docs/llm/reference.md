@@ -231,7 +231,7 @@ In different use cases and load specification, requests and tokens scheduling mi
     optional uint64 xattention_block_size = 6;
     optional uint64 xattention_stride = 7;
     ```
-    Description of parameters in that config can be found in GenAI docs about [SparseAttentionConfig](https://docs.openvino.ai/2026/api/genai_api/_autosummary/openvino_genai.SparseAttentionConfig.html#openvino-genai-sparseattentionconfig).
+    Description of parameters in that config can be found in GenAI docs about [SparseAttentionConfig](https://openvinotoolkit.github.io/openvino.genai/docs/concepts/optimization-techniques/sparse-attention-prefill).
 
     Example of graph with sparse attention configured:
 
@@ -319,22 +319,43 @@ ovms --rest_port 8000 --model_path /model --model_name my-model --task text_gene
 Note that using `tools` might require a chat template other than the original. 
 We recommend using templates from the [vLLM repository](https://github.com/vllm-project/vllm/tree/main/examples) for `hermes3`, `llama3`, `phi4`, `mistral`, `devstral`, `gptoss`, and `qwen3coder` models (if available). Save the selected template as `chat_template.jinja` in the model directory and it will take precedence over GenAI's resolved template. If no chat template is available, provide one or use `/completions`, which does not require a chat template.
 
-When `tool_parser` is used, it's possible to leverage tool guided generation with `enable_tool_guided_generation` option. That setting pushes the model to generate tool calls that matches the schemas specified in the `tools`.
+#### Tool-guided generation
 
-> **Note**: When `enable_tool_guided_generation` is set, but model server fails to load any tool schema from the request, the request will still be processed, but tool guided generation will be disabled.
+When a compatible `tool_parser` is configured, tool-guided generation constrains
+output using the schemas in the request's `tools`. For `tool_choice: "auto"`,
+guidance is enabled by `enable_tool_guided_generation` (default `false`).
+`tool_choice: "required"` and named function choices activate guidance regardless
+of that setting.
 
-Tool-guided generation is supported by the `hermes3` (including Qwen3), `llama3`,
-`phi4`, and `devstral` tool parsers. For these formats, `tool_choice: "required"`
-activates guidance regardless of `enable_tool_guided_generation` and requires at
-least one call. A named function choice also activates guidance regardless of
-the flag and requires exactly one call to that function. If `parameters` is
-omitted, the function is treated as parameterless and accepts an empty argument
-object. Explicit parameter schemas are left unchanged.
+Tool guidance is available for the `hermes3`, `llama3`, `phi4`, `devstral`,
+`mistral`, `qwen3coder`, and `gptoss` tool parsers.
 
-Tool-guided generation and `response_format` are not supported together. If tool
-guidance activates, its grammar takes precedence over `response_format`.
-Structured-output validation failures retain the existing fallback to
-unconstrained generation.
+> NOTE: Enabling tool guided generation with `gptoss` parser has significant impact on performance.
+> Harmony format, native to GPT OSS, is guided by complex grammar which compilation time is longer than others.
+
+##### Tool choice and schemas
+
+`tool_choice: "required"` requires at least one call. A named function choice
+requires exactly one call to that function, and its name must match a function in
+`tools`. Required and named choices are rejected when `tools` is missing, null,
+empty, or contains no usable functions. They also require a parser with a
+tool-guidance builder; otherwise the request is rejected. Function names `auto`,
+`none`, and `required` can still be selected through the named-function object
+form of `tool_choice`. An explicit `tool_choice: "none"` disables tool guidance.
+
+If a function's `parameters` are omitted, it is treated as parameterless and
+accepts an empty argument object. Explicit parameter schemas are left unchanged.
+If `enable_tool_guided_generation` is set but no tool schema can be loaded, the
+request is still processed without guidance.
+
+##### `response_format` compatibility
+
+Requests that activate tool guidance cannot also use `response_format`; such
+combinations are rejected. For automatic tool guidance, grammar construction or
+validation failures retain the fallback to unconstrained generation. If a
+`required` or named choice cannot be enforced, the request is rejected instead.
+
+#### Reasoning with `response_format`
 
 With the `qwen3` reasoning parser, thinking and `response_format` can be used in
 one request without enabling tool guidance. The model can produce free-form
@@ -444,9 +465,11 @@ When working with tools, `/chat/completions` API accepts `tool_choice` parameter
 `tool_choice` accepts three special string values:
   - `auto` - model is free to decide whether to call a tool or not
   - `none` - model server will try to push the model not to call any tool
-  - `required` - model server will try to push the model to call at least one tool
+  - `required` - the model must call at least one tool
 
 Additionally `tool_choice` can be an object describing specific tool to be called. For more see [API reference](../model_server_rest_api_chat.md#request).
+
+`required` and a specific tool are enforced through [tool-guided generation](#tool-guided-generation). Such requests are rejected when the configured tool parser does not support tool guidance, when the tool grammar cannot be built, or when `response_format` is also set.
 
 The `/chat/completions` endpoint also accepts an `add_generation_prompt` parameter (boolean, default `true`). When set to `false`, the chat template is rendered without the trailing assistant generation prompt — the standard technique for assistant prefill, where you supply a partial assistant turn and want the model to continue from it without any additional prompt injection.
 
