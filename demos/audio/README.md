@@ -359,27 +359,23 @@ Install the export dependencies:
 pip install -r https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/export_models/requirements.txt
 ```
 
-Run the export in a dedicated directory so its generated `config.json` lists only the Whisper model.
+Export to a dedicated directory so its generated `config.json` lists only the Whisper model.
 
 ::::{tab-set}
 :::{tab-item} Linux
 :sync: Linux
 ```bash
 mkdir -p "${HOME}/models/whisper-word-timestamps"
-cd "${HOME}/models/whisper-word-timestamps"
 curl -fsSL https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/export_models/export_model.py -o export_model.py
-python export_model.py speech2text --source_model openai/whisper-large-v3-turbo --weight-format fp16 --model_name whisper-large-v3-turbo-word-ts --model_repository_path . --overwrite_models --enable_word_timestamps
-cd -
+python export_model.py speech2text --source_model openai/whisper-large-v3-turbo --weight-format fp16 --model_name whisper-large-v3-turbo-word-ts --model_repository_path "${HOME}/models/whisper-word-timestamps" --config_file_path "${HOME}/models/whisper-word-timestamps/config.json" --overwrite_models --enable_word_timestamps
 ```
 :::
 :::{tab-item} Windows
 :sync: Windows
 ```bat
 mkdir c:\models\whisper-word-timestamps
-pushd c:\models\whisper-word-timestamps
 curl -fsSL https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/export_models/export_model.py -o export_model.py
-python export_model.py speech2text --source_model openai/whisper-large-v3-turbo --weight-format fp16 --model_name whisper-large-v3-turbo-word-ts --model_repository_path . --overwrite_models --enable_word_timestamps
-popd
+python export_model.py speech2text --source_model openai/whisper-large-v3-turbo --weight-format fp16 --model_name whisper-large-v3-turbo-word-ts --model_repository_path c:\models\whisper-word-timestamps --config_file_path c:\models\whisper-word-timestamps\config.json --overwrite_models --enable_word_timestamps
 ```
 :::
 ::::
