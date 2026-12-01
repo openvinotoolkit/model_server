@@ -29,11 +29,11 @@ namespace ovms {
 namespace {
 bool validApi(const OVMS_WebRtcRuntimeApi* api) {
     return api && api->abi_version == OVMS_WEBRTC_RUNTIME_ABI_VERSION &&
-        api->struct_size >= sizeof(OVMS_WebRtcRuntimeApi) &&
-        api->create_peer && api->close_peer && api->destroy_peer && api->add_audio_track &&
-        api->create_offer && api->create_answer && api->set_remote_description && api->add_remote_candidate &&
-        api->local_description && api->state && api->selected_candidates && api->is_local_audio_track_open && api->send_audio_frame &&
-        api->send_data && api->create_codec && api->destroy_codec && api->encode_audio && api->decode_audio;
+           api->struct_size >= sizeof(OVMS_WebRtcRuntimeApi) &&
+           api->create_peer && api->close_peer && api->destroy_peer && api->add_audio_track &&
+           api->create_offer && api->create_answer && api->set_remote_description && api->add_remote_candidate &&
+           api->local_description && api->state && api->selected_candidates && api->is_local_audio_track_open && api->send_audio_frame &&
+           api->send_data && api->create_codec && api->destroy_codec && api->encode_audio && api->decode_audio;
 }
 }  // namespace
 

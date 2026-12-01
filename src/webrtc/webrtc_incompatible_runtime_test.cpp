@@ -16,7 +16,8 @@
 #include "webrtc_runtime_api.h"
 
 extern "C" __attribute__((visibility("default")))
-const OVMS_WebRtcRuntimeApi* OVMS_GetWebRtcRuntimeApi(uint32_t) {
+const OVMS_WebRtcRuntimeApi*
+OVMS_GetWebRtcRuntimeApi(uint32_t) {
     static const OVMS_WebRtcRuntimeApi incompatible{};
     return &incompatible;
 }

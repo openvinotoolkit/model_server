@@ -72,7 +72,8 @@ TEST(WebRtcRuntimeLoaderTest, LoadsRuntimeAndDecodesAudio) {
     size_t encodedSize = 0;
     ASSERT_EQ(api->encode_audio(codec, audio.data(), audio.size(), encoded.data(), encoded.size(),
                   &encodedSize, diagnostic.data(), diagnostic.size()),
-        0) << diagnostic.data();
+        0)
+        << diagnostic.data();
     std::vector<float> decoded(FrameSamples);
     size_t decodedSize = 0;
     EXPECT_NE(api->decode_audio(codec, encoded.data(), encodedSize, decoded.data(), decoded.size() - 1,
@@ -80,7 +81,8 @@ TEST(WebRtcRuntimeLoaderTest, LoadsRuntimeAndDecodesAudio) {
         0);
     EXPECT_EQ(api->decode_audio(codec, encoded.data(), encodedSize, decoded.data(), decoded.size(),
                   &decodedSize, diagnostic.data(), diagnostic.size()),
-        0) << diagnostic.data();
+        0)
+        << diagnostic.data();
     EXPECT_EQ(decodedSize, audio.size());
     api->destroy_codec(codec);
 }
@@ -219,11 +221,15 @@ TEST(WebRtcRuntimeLoaderTest, ExchangesAudioThroughRuntimeApi) {
     std::vector<uint8_t> packet(EncodedCapacity);
     size_t packetSize = 0;
     ASSERT_EQ(api->encode_audio(cleanup.codec, samples.data(), samples.size(), packet.data(), packet.size(),
-                  &packetSize, diagnostic.data(), diagnostic.size()), 0) << diagnostic.data();
+                  &packetSize, diagnostic.data(), diagnostic.size()),
+        0)
+        << diagnostic.data();
     constexpr uint32_t timestamp = 12345;
     answerer.blockFrame = true;
     ASSERT_EQ(api->send_audio_frame(offerer.peer, packet.data(), packetSize, timestamp, 111,
-                  diagnostic.data(), diagnostic.size()), 0) << diagnostic.data();
+                  diagnostic.data(), diagnostic.size()),
+        0)
+        << diagnostic.data();
     {
         std::unique_lock<std::mutex> lock(answerer.mutex);
         ASSERT_TRUE(answerer.changed.wait_for(lock, std::chrono::seconds(10), [&] {
@@ -237,11 +243,14 @@ TEST(WebRtcRuntimeLoaderTest, ExchangesAudioThroughRuntimeApi) {
     size_t localSize = 0;
     size_t remoteSize = 0;
     EXPECT_NE(api->selected_candidates(offerer.peer, nullptr, 0, &localSize, nullptr, 0, &remoteSize,
-                  diagnostic.data(), diagnostic.size()), 0);
+                  diagnostic.data(), diagnostic.size()),
+        0);
     std::vector<char> local(localSize);
     std::vector<char> remote(remoteSize);
     EXPECT_EQ(api->selected_candidates(offerer.peer, local.data(), local.size(), &localSize,
-                  remote.data(), remote.size(), &remoteSize, diagnostic.data(), diagnostic.size()), 0) << diagnostic.data();
+                  remote.data(), remote.size(), &remoteSize, diagnostic.data(), diagnostic.size()),
+        0)
+        << diagnostic.data();
     auto closed = std::async(std::launch::async, [&] {
         std::array<char, ErrorCapacity> error{};
         return api->close_peer(answerer.peer, error.data(), error.size());
@@ -390,7 +399,9 @@ TEST(WebRtcRuntimeLoaderTest, ExchangesDataChannelMessagesThroughRuntimeApi) {
     }
     const std::string reply = "server event";
     ASSERT_EQ(api->send_data(state->peer, state->channelId, reinterpret_cast<const uint8_t*>(reply.data()),
-                  reply.size(), 1, diagnostic.data(), diagnostic.size()), 0) << diagnostic.data();
+                  reply.size(), 1, diagnostic.data(), diagnostic.size()),
+        0)
+        << diagnostic.data();
     {
         std::unique_lock<std::mutex> lock(state->mutex);
         ASSERT_TRUE(state->changed.wait_for(lock, std::chrono::seconds(10), [&] {

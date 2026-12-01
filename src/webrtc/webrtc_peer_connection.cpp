@@ -407,8 +407,7 @@ bool WebRtcPeerConnection::sendAudioFrame(rtc::binary data, rtc::FrameInfo info)
     uint64_t packetNumber;
     {
         std::lock_guard<std::mutex> lock(tracks_->mutex);
-        track = tracks_->audioTrack ? tracks_->audioTrack :
-            (tracks_->remoteAudioTracks.empty() ? nullptr : tracks_->remoteAudioTracks.back());
+        track = tracks_->audioTrack ? tracks_->audioTrack : (tracks_->remoteAudioTracks.empty() ? nullptr : tracks_->remoteAudioTracks.back());
         if (!track) {
             SPDLOG_LOGGER_WARN(webrtc_logger, "Cannot send audio frame, no local or remote audio track available");
             return false;

@@ -91,12 +91,18 @@ struct CallbackState {
 
 OVMS_WebRtcState toState(rtc::PeerConnection::State state) {
     switch (state) {
-    case rtc::PeerConnection::State::New: return OVMS_WEBRTC_NEW;
-    case rtc::PeerConnection::State::Connecting: return OVMS_WEBRTC_CONNECTING;
-    case rtc::PeerConnection::State::Connected: return OVMS_WEBRTC_CONNECTED;
-    case rtc::PeerConnection::State::Disconnected: return OVMS_WEBRTC_DISCONNECTED;
-    case rtc::PeerConnection::State::Failed: return OVMS_WEBRTC_FAILED;
-    case rtc::PeerConnection::State::Closed: return OVMS_WEBRTC_CLOSED;
+    case rtc::PeerConnection::State::New:
+        return OVMS_WEBRTC_NEW;
+    case rtc::PeerConnection::State::Connecting:
+        return OVMS_WEBRTC_CONNECTING;
+    case rtc::PeerConnection::State::Connected:
+        return OVMS_WEBRTC_CONNECTED;
+    case rtc::PeerConnection::State::Disconnected:
+        return OVMS_WEBRTC_DISCONNECTED;
+    case rtc::PeerConnection::State::Failed:
+        return OVMS_WEBRTC_FAILED;
+    case rtc::PeerConnection::State::Closed:
+        return OVMS_WEBRTC_CLOSED;
     }
     throw std::runtime_error("Unknown WebRTC peer state");
 }
@@ -248,7 +254,8 @@ struct OVMS_WebRtcPeer {
 
 struct OVMS_WebRtcCodec {
     ovms::OpusAudioCodec codec;
-    explicit OVMS_WebRtcCodec(uint32_t rate, size_t channels) : codec(rate, channels) {}
+    explicit OVMS_WebRtcCodec(uint32_t rate, size_t channels) :
+        codec(rate, channels) {}
 };
 
 namespace {
@@ -292,10 +299,17 @@ int addAudioTrack(OVMS_WebRtcPeer* peer, OVMS_WebRtcDirection direction, char* e
         require(peer, "Invalid WebRTC peer");
         rtc::Description::Direction rtcDirection;
         switch (direction) {
-        case OVMS_WEBRTC_SEND_ONLY: rtcDirection = rtc::Description::Direction::SendOnly; break;
-        case OVMS_WEBRTC_RECEIVE_ONLY: rtcDirection = rtc::Description::Direction::RecvOnly; break;
-        case OVMS_WEBRTC_SEND_RECEIVE: rtcDirection = rtc::Description::Direction::SendRecv; break;
-        default: throw std::invalid_argument("Invalid WebRTC audio direction");
+        case OVMS_WEBRTC_SEND_ONLY:
+            rtcDirection = rtc::Description::Direction::SendOnly;
+            break;
+        case OVMS_WEBRTC_RECEIVE_ONLY:
+            rtcDirection = rtc::Description::Direction::RecvOnly;
+            break;
+        case OVMS_WEBRTC_SEND_RECEIVE:
+            rtcDirection = rtc::Description::Direction::SendRecv;
+            break;
+        default:
+            throw std::invalid_argument("Invalid WebRTC audio direction");
         }
         peer->connection.addAudioTrack(rtcDirection);
     });
@@ -425,7 +439,8 @@ const OVMS_WebRtcRuntimeApi api{
 }  // namespace
 
 extern "C" __attribute__((visibility("default")))
-const OVMS_WebRtcRuntimeApi* OVMS_GetWebRtcRuntimeApi(uint32_t version) {
+const OVMS_WebRtcRuntimeApi*
+OVMS_GetWebRtcRuntimeApi(uint32_t version) {
     ovms::initialize_named_loggers_from_default();
     return version == OVMS_WEBRTC_RUNTIME_ABI_VERSION ? &api : nullptr;
 }
