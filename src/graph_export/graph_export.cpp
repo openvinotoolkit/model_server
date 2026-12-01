@@ -95,13 +95,13 @@ std::string GraphExport::getDraftModelDirectoryName(std::string draftModel) {
 std::string GraphExport::getDraftModelDirectoryPath(const std::string& directoryPath, const std::string& draftModel) {
     return ovms::getDraftModelDirectoryPath(directoryPath, draftModel);
 }
-#define GET_PLUGIN_CONFIG_OPT_OR_FAIL_AND_RETURN(...)                              \
-    auto pluginConfigOrStatus = GraphExport::createPluginString(__VA_ARGS__);      \
-    if (std::holds_alternative<Status>(pluginConfigOrStatus)) {                   \
-        auto status = std::get<Status>(pluginConfigOrStatus);                     \
-        SPDLOG_ERROR("Failed to create plugin config: {}", status.string());      \
-        return status;                                                            \
-    }                                                                             \
+#define GET_PLUGIN_CONFIG_OPT_OR_FAIL_AND_RETURN(...)                         \
+    auto pluginConfigOrStatus = GraphExport::createPluginString(__VA_ARGS__); \
+    if (std::holds_alternative<Status>(pluginConfigOrStatus)) {               \
+        auto status = std::get<Status>(pluginConfigOrStatus);                 \
+        SPDLOG_ERROR("Failed to create plugin config: {}", status.string());  \
+        return status;                                                        \
+    }                                                                         \
     auto pluginConfigOpt = std::get<std::optional<std::string>>(pluginConfigOrStatus)
 
 // Validates the generated MediaPipe graph text proto. Disk vs. in-memory placement
