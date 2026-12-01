@@ -5,12 +5,12 @@ OpenVINO Model Server includes now the `embeddings` endpoint using OpenAI API.
 Please see the [OpenAI API Reference](https://platform.openai.com/docs/api-reference/embeddings) for more information on the API.
 The endpoint is exposed via a path:
 
-<b>http://server_name:port/v3/embeddings</b>
+<b>http://server_name:port/v1/embeddings</b>
 
 ### Example request
 
 ```
-curl http://localhost/v3/embeddings \
+curl http://localhost:8000/v1/embeddings \
   -H "Content-Type: application/json" \
   -d '{
     "model": "gte-large",

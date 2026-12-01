@@ -13,7 +13,7 @@ The API includes following endpoints:
 * [Inference API](#inference-api)
 * [Streaming Inference API](#streaming-inference-api-extension)
 
-> **NOTE**: Examples of using each of above endpoints can be found in [KServe samples](https://github.com/openvinotoolkit/model_server/tree/main/client/python/kserve-api/samples/README.md).
+> **NOTE**: Examples of using each of above endpoints can be found in [KServe samples](https://github.com/openvinotoolkit/model_server/tree/releases/2026/5/client/python/kserve-api/samples/README.md).
 
 
 ## Server Live API
@@ -48,7 +48,7 @@ Check KServe documentation for more [details](https://github.com/kserve/kserve/b
 
 > **NOTE**: Inference supports putting tensor buffers either in `ModelInferRequest`'s [InferTensorContents](https://github.com/kserve/kserve/blob/master/docs/predict-api/v2/grpc_predict_v2.proto#L155) and [raw_input_contents](https://github.com/kserve/kserve/blob/master/docs/predict-api/v2/grpc_predict_v2.proto#L202). There is no support for BF16 data type and there is no support for using FP16 in `InferTensorContents`. In case of sending images files or strings BYTES data type should be used and data should be put in `InferTensorContents`'s `bytes_contents` or `raw_input_contents`.
 
-Also, using `BYTES` datatype it is possible to send binary encoded images to a model that has 4 shape dimensions. The images are preprocessed by OVMS using OpenCV and converted to an OpenVINO-friendly format. For more information check [how binary data is handled in OpenVINO Model Server](./binary_input_kfs.md)
+Using the `BYTES` datatype, clients can send encoded images to compatible four-dimensional model inputs. OVMS decodes and preprocesses them before inference. See the [encoded image guide](./binary_input.md) for requirements and examples.
 
 ## Streaming Inference API (extension)
 Run streaming inference with [MediaPipe Graph](./mediapipe.md).
@@ -57,7 +57,7 @@ Check documentation for more [details](./streaming_endpoints.md).
 
 ## See Also
 
-- [Example client code](https://github.com/openvinotoolkit/model_server/tree/main/client/python/kserve-api/samples/README.md) shows how to use GRPC API and REST API.
+- [Example client code](https://github.com/openvinotoolkit/model_server/tree/releases/2026/5/client/python/kserve-api/samples/README.md) shows how to use GRPC API and REST API.
 - [KServe API](https://github.com/kserve/kserve/tree/master/docs/predict-api/v2)
 - [gRPC](https://grpc.io/)
 
