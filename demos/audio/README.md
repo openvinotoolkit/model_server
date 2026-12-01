@@ -354,27 +354,32 @@ If you need word-level timestamps support, export the model with `export_model.p
 
 > **Model preparation:** Python 3.10 or higher with pip is required to run `export_model.py`.
 
-Prepare export script and dependencies:
+Install the export dependencies:
 ```console
-curl https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/export_models/export_model.py -o export_model.py
 pip install -r https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/export_models/requirements.txt
 ```
 
-Export Speech-to-Text model with word timestamps enabled.
+Run the export in a dedicated directory so its generated `config.json` lists only the Whisper model.
 
 ::::{tab-set}
 :::{tab-item} Linux
 :sync: Linux
 ```bash
-mkdir -p ${HOME}/models
-python export_model.py speech2text --source_model openai/whisper-large-v3-turbo --weight-format fp16 --model_name whisper-large-v3-turbo-word-ts --model_repository_path ${HOME}/models --overwrite_models --enable_word_timestamps
+mkdir -p "${HOME}/models/whisper-word-timestamps"
+cd "${HOME}/models/whisper-word-timestamps"
+curl -fsSL https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/export_models/export_model.py -o export_model.py
+python export_model.py speech2text --source_model openai/whisper-large-v3-turbo --weight-format fp16 --model_name whisper-large-v3-turbo-word-ts --model_repository_path . --overwrite_models --enable_word_timestamps
+cd -
 ```
 :::
 :::{tab-item} Windows
 :sync: Windows
 ```bat
-mkdir c:\models
-python export_model.py speech2text --source_model openai/whisper-large-v3-turbo --weight-format fp16 --model_name whisper-large-v3-turbo-word-ts --model_repository_path c:\models --overwrite_models --enable_word_timestamps
+mkdir c:\models\whisper-word-timestamps
+pushd c:\models\whisper-word-timestamps
+curl -fsSL https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/export_models/export_model.py -o export_model.py
+python export_model.py speech2text --source_model openai/whisper-large-v3-turbo --weight-format fp16 --model_name whisper-large-v3-turbo-word-ts --model_repository_path . --overwrite_models --enable_word_timestamps
+popd
 ```
 :::
 ::::
@@ -384,7 +389,7 @@ python export_model.py speech2text --source_model openai/whisper-large-v3-turbo 
 # in case GPU is available
 export GPU_ARGS=$(if ls /dev/dri/render* >/dev/null 2>&1; then echo "--device /dev/dri --group-add $(stat -c '%g' /dev/dri/render* | head -n1)"; fi)
 
-docker run -d ${GPU_ARGS} -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/models:rw openvino/model_server:weekly --rest_port 8000 --model_path /models/whisper-large-v3-turbo-word-ts --model_name whisper-large-v3-turbo-word-ts
+docker run -d ${GPU_ARGS} -u $(id -u):$(id -g) --rm -p 8000:8000 -v "${HOME}/models/whisper-word-timestamps:/models:rw" openvino/model_server:weekly --rest_port 8000 --config_path /models/config.json
 ```
 :::
 
@@ -393,8 +398,7 @@ docker run -d ${GPU_ARGS} -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/mode
 The same command can be used for CPU and GPU deployments.
 
 ```bat
-mkdir c:\models
-ovms --rest_port 8000 --model_path c:\models\whisper-large-v3-turbo-word-ts --model_name whisper-large-v3-turbo-word-ts
+ovms --rest_port 8000 --config_path c:\models\whisper-word-timestamps\config.json
 ```
 :::
 
