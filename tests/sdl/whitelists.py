@@ -110,6 +110,9 @@ libraries = {
         'libopenvino_tensorflow_lite_frontend.so',
         'libopenvino_tokenizers.so',
         'libovms_llm_calculators.so',
+        'libovms_mediapipe_runtime_shared.so',
+        'libovms_opencv_calculators.so',
+        'libovms_opencv_image_decoder.so',
         'libovmspython.so',
         'libpython_calculators.so',
         'libtbb.so',
@@ -128,6 +131,7 @@ libraries = {
         'libcurl-x64.dll',
         'libovmspython.dll',
         'libpython_calculators.dll',
+        'libtommath.dll',
         'opencv_world4140.dll',
         'openvino.dll',
         'openvino_auto_batch_plugin.dll',
@@ -150,6 +154,8 @@ libraries = {
         'openvino_tensorflow_frontend.dll',
         'openvino_tensorflow_lite_frontend.dll',
         'openvino_tokenizers.dll',
+        'ovms_opencv_calculators.dll',
+        'ovms_opencv_image_decoder.dll',
         'tbb12.dll',
         'cli.exe',
         'cli-32.exe',
@@ -164,10 +170,10 @@ libraries = {
         'libssl-3.dll',
         'pip.exe',
         'pip3.exe',
-        'pip3.12.exe',
+        'pip3.14.exe',
         'python.exe',
         'python3.dll',
-        'python312.dll',
+        'python314.dll',
         'pythonw.exe',
         'sqlite3.dll',
         't32.exe',
@@ -191,6 +197,29 @@ whitelisted_libraries = {
     OvmsType.REDHAT: {"default": libraries[OvmsBaseType.COMMON] | libraries[OvmsBaseType.REDHAT]},
     OvmsType.REDHAT_GPU: {"default": libraries[OvmsBaseType.COMMON] | libraries[OvmsBaseType.REDHAT]},
     OvmsType.WINDOWS: {"default": libraries[OvmsBaseType.WINDOWS]},
+}
+
+# Libraries in /usr/lib64 not owned by any rpm (GPU and NPU stack built from source in Dockerfile.redhat)
+whitelisted_system_libraries = {
+    OvmsType.REDHAT_GPU: {"default": {
+        'libiga64.so',
+        'libigc.so',
+        'libigdfcl.so',
+        'libigdgmm.so',
+        'libigdrcl.so',
+        'libocloc.so',
+        'libopencl-clang.so',
+        'libopenvino_intel_npu_compiler.so',
+        'libopenvino_intel_npu_compiler_loader.so',
+        'libtbb.so',
+        'libtbbmalloc.so',
+        'libtbbmalloc_proxy.so',
+        'libze_intel_gpu.so',
+        'libze_intel_npu.so',
+        'libze_loader.so',
+        'libze_tracing_layer.so',
+        'libze_validation_layer.so',
+    }},
 }
 
 # Apt/yum packages
@@ -271,7 +300,6 @@ packages = {
         'nginx',
     },
     OvmsBaseType.REDHAT: {
-        "findutils",
         'libtirpc',
         'mpdecimal',
         'libnsl2',
@@ -279,20 +307,7 @@ packages = {
         'python3.12-libs',
         'python3.12-pip-wheel',
     },
-    OvmsBaseType.REDHAT_GPU: {
-        'intel-gmmlib',
-        'intel-igc-core',
-        'intel-igc-opencl',
-        'intel-level-zero-gpu',
-        'intel-opencl',
-        'level-zero',
-        'libedit',
-        'libnl3',
-        'ocl-icd',
-        'libpsl',
-        'publicsuffix-list-dafsa',
-        'wget',
-    },
+    OvmsBaseType.REDHAT_GPU: set(), # empty since packages are not installed with rpm (libs are checked in another step)
 }
 
 whitelisted_packages = {

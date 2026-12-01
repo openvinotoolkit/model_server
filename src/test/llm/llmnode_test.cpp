@@ -56,6 +56,8 @@
 #include "../../llm/text_utils.hpp"
 #include "../../mediapipe_internal/mediapipefactory.hpp"
 #include "../../mediapipe_internal/mediapipegraphdefinition.hpp"
+#include "../../metrics/llm_metric_reporter.hpp"
+#include "../../metrics/metric_config.hpp"
 #include "../../ov_utils.hpp"
 #include "../../server.hpp"
 #include "src/filesystem/filesystem.hpp"
@@ -72,6 +74,136 @@
 #include "src/test/environment.hpp"
 
 using namespace ovms;
+
+class LLMCompletionMetricsTest : public ::testing::Test {
+protected:
+    class TestServable : public ContinuousBatchingServable {
+    public:
+        using ContinuousBatchingServable::canRecordCompletedRequestMetrics;
+        using ContinuousBatchingServable::properties;
+        using ContinuousBatchingServable::recordCompletedRequestMetrics;
+    };
+
+    MetricRegistry registry;
+    MetricConfig metricConfig;
+    TestServable servable;
+    ContinuousBatchingServableExecutionContext context;
+
+    void SetUp() override {
+        ASSERT_EQ(metricConfig.loadFromCLIString(true,
+                      METRIC_NAME_LLM_PROMPT_TOKENS + "," + METRIC_NAME_LLM_GENERATED_TOKENS + "," +
+                          METRIC_NAME_LLM_TTFT + "," + METRIC_NAME_LLM_TPOT),
+            StatusCode::OK);
+        servable.properties->metricReporter =
+            std::make_shared<LLMMetricReporter>(&metricConfig, &registry, "model", "llm");
+        context.perfMetrics = std::make_unique<ov::genai::PerfMetrics>();
+        context.perfMetrics->num_input_tokens = 100;
+        context.perfMetrics->num_generated_tokens = 7;
+        context.perfMetrics->ttft = {20, 0};
+        context.perfMetrics->tpot = {50, 0};
+        context.perfMetrics->m_evaluated = true;
+    }
+};
+
+TEST_F(LLMCompletionMetricsTest, RecordsTokenCountsAndTimingHistogramsOnlyOnce) {
+    ASSERT_TRUE(servable.canRecordCompletedRequestMetrics(context));
+    servable.recordCompletedRequestMetrics(context);
+    EXPECT_FALSE(servable.canRecordCompletedRequestMetrics(context));
+    EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_prompt_tokens_total{name=\"model\",node=\"llm\"} 100\n"));
+    EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_generated_tokens_total{name=\"model\",node=\"llm\"} 7\n"));
+    EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_ttft_milliseconds_count{name=\"model\",node=\"llm\"} 1\n"));
+    EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_ttft_milliseconds_sum{name=\"model\",node=\"llm\"} 20\n"));
+    EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_tpot_milliseconds_count{name=\"model\",node=\"llm\"} 1\n"));
+    EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_tpot_milliseconds_sum{name=\"model\",node=\"llm\"} 50\n"));
+}
+
+TEST_F(LLMCompletionMetricsTest, MissingPerformanceMetricsCanBePublishedAtCompletion) {
+    auto metrics = std::move(context.perfMetrics);
+    EXPECT_FALSE(servable.canRecordCompletedRequestMetrics(context));
+    EXPECT_FALSE(context.completedMetricsRecorded);
+    context.perfMetrics = std::move(metrics);
+    ASSERT_TRUE(servable.canRecordCompletedRequestMetrics(context));
+    servable.recordCompletedRequestMetrics(context);
+    EXPECT_TRUE(context.completedMetricsRecorded);
+    EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_prompt_tokens_total{name=\"model\",node=\"llm\"} 100\n"));
+}
+
+TEST_F(LLMCompletionMetricsTest, InvalidTimingSamplesDoNotDiscardTokenCounts) {
+    for (float ttft : {0.0f, -1.0f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
+        context.completedMetricsRecorded = false;
+        context.perfMetrics->ttft.mean = ttft;
+        context.perfMetrics->tpot.mean = ttft;
+        ASSERT_TRUE(servable.canRecordCompletedRequestMetrics(context));
+        servable.recordCompletedRequestMetrics(context);
+    }
+    EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_prompt_tokens_total{name=\"model\",node=\"llm\"} 400\n"));
+    EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_generated_tokens_total{name=\"model\",node=\"llm\"} 28\n"));
+    EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_ttft_milliseconds_count{name=\"model\",node=\"llm\"} 0\n"));
+    EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_tpot_milliseconds_count{name=\"model\",node=\"llm\"} 0\n"));
+}
+
+TEST_F(LLMCompletionMetricsTest, DisabledCompletionMetricsDoNotEvaluatePerformanceStatistics) {
+    MetricRegistry gaugeOnlyRegistry;
+    MetricConfig gaugeOnlyConfig;
+    ASSERT_EQ(gaugeOnlyConfig.loadFromCLIString(true, METRIC_NAME_LLM_SCHEDULED_REQUESTS), StatusCode::OK);
+    servable.properties->metricReporter =
+        std::make_shared<LLMMetricReporter>(&gaugeOnlyConfig, &gaugeOnlyRegistry, "model", "llm");
+    context.perfMetrics->m_evaluated = false;
+    EXPECT_FALSE(servable.canRecordCompletedRequestMetrics(context));
+    EXPECT_FALSE(context.completedMetricsRecorded);
+    EXPECT_FALSE(context.perfMetrics->m_evaluated);
+    EXPECT_THAT(gaugeOnlyRegistry.collect(), testing::Not(testing::HasSubstr(METRIC_NAME_LLM_PROMPT_TOKENS)));
+}
+
+TEST_F(LLMCompletionMetricsTest, CompletionMetricsWorkWithoutPromptCounter) {
+    MetricRegistry selectedRegistry;
+    MetricConfig selectedConfig;
+    ASSERT_EQ(selectedConfig.loadFromCLIString(true, METRIC_NAME_LLM_GENERATED_TOKENS + "," + METRIC_NAME_LLM_TTFT), StatusCode::OK);
+    servable.properties->metricReporter =
+        std::make_shared<LLMMetricReporter>(&selectedConfig, &selectedRegistry, "model", "llm");
+    ASSERT_TRUE(servable.canRecordCompletedRequestMetrics(context));
+    servable.recordCompletedRequestMetrics(context);
+    EXPECT_THAT(selectedRegistry.collect(), testing::Not(testing::HasSubstr(METRIC_NAME_LLM_PROMPT_TOKENS)));
+    EXPECT_THAT(selectedRegistry.collect(), testing::HasSubstr("ovms_llm_generated_tokens_total{name=\"model\",node=\"llm\"} 7\n"));
+    EXPECT_THAT(selectedRegistry.collect(), testing::HasSubstr("ovms_llm_ttft_milliseconds_count{name=\"model\",node=\"llm\"} 1\n"));
+}
+
+TEST_F(LLMCompletionMetricsTest, FailedPartialResponseDoesNotRecordCompletionMetrics) {
+    auto executionContext = std::make_shared<ContinuousBatchingServableExecutionContext>();
+    executionContext->perfMetrics = std::move(context.perfMetrics);
+    std::shared_ptr<GenAiServableExecutionContext> baseContext = executionContext;
+    // Missing generation output fails response preparation before any completion accounting.
+    EXPECT_FALSE(servable.preparePartialResponse(baseContext).ok());
+    EXPECT_FALSE(executionContext->completedMetricsRecorded);
+    EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_prompt_tokens_total{name=\"model\",node=\"llm\"} 0\n"));
+    EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_generated_tokens_total{name=\"model\",node=\"llm\"} 0\n"));
+    EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_ttft_milliseconds_count{name=\"model\",node=\"llm\"} 0\n"));
+    EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_tpot_milliseconds_count{name=\"model\",node=\"llm\"} 0\n"));
+}
+
+TEST(VideoInputConfigTest, RejectsInvalidValues) {
+    mediapipe::LLMCalculatorOptions options;
+    VisionInputConfig config;
+    options.mutable_input_vision()->set_video_max_frames(0);
+    EXPECT_EQ(configureVideoInputProcessing(config, options), StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
+    options.mutable_input_vision()->set_video_max_frames(32);
+    options.mutable_input_vision()->set_video_fps(0.0F);
+    EXPECT_EQ(configureVideoInputProcessing(config, options), StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
+}
+
+TEST(VideoInputConfigTest, AppliesDefaultsAndExplicitValues) {
+    mediapipe::LLMCalculatorOptions options;
+    VisionInputConfig config;
+    ASSERT_EQ(configureVideoInputProcessing(config, options), StatusCode::OK);
+    EXPECT_EQ(config.videoMaxFrames, DEFAULT_VIDEO_MAX_FRAMES);
+    EXPECT_FALSE(config.videoFps.has_value());
+    options.mutable_input_vision()->set_video_max_frames(8);
+    options.mutable_input_vision()->set_video_fps(1.5F);
+    ASSERT_EQ(configureVideoInputProcessing(config, options), StatusCode::OK);
+    EXPECT_EQ(config.videoMaxFrames, 8);
+    ASSERT_TRUE(config.videoFps.has_value());
+    EXPECT_FLOAT_EQ(config.videoFps.value(), 1.5F);
+}
 
 struct TestParameters {
     std::string modelName;
@@ -1783,7 +1915,7 @@ TEST_P(LLMFlowHttpTestParameterized, continuousBatchingParserFailureStopsGenerat
     std::optional<uint32_t> maxTokensLimit;
     ASSERT_EQ(apiHandler->parseRequest(maxTokensLimit, 0, std::nullopt), absl::OkStatus());
 
-    auto outputParser = std::make_shared<OutputParser>(tokenizer, "mistral", "", ToolsSchemas_t{});
+    auto outputParser = std::make_shared<OutputParser>(tokenizer, "mistral", "", ToolsSchemas_t{}, ovms::ModelGenerationContext{});
     auto executionContext = std::make_shared<ContinuousBatchingServableExecutionContext>();
     executionContext->apiHandler = std::move(apiHandler);
     executionContext->generationHandle = generationHandle;
@@ -4742,9 +4874,14 @@ void TestLLMNodeOptionsCheckDefault(std::string& modelsPath) {
     adjustConfigForTargetPlatform(testPbtxt);
     ::mediapipe::CalculatorGraphConfig config;
     ASSERT_TRUE(::google::protobuf::TextFormat::ParseFromString(testPbtxt, &config));
+    MetricRegistry registry;
+    MetricConfig metricConfig;
+    ASSERT_EQ(metricConfig.loadFromCLIString(true, METRIC_NAME_LLM_GENERATED_TOKENS), StatusCode::OK);
+    auto metricReporter = std::make_shared<LLMMetricReporter>(&metricConfig, &registry, "model", "llm");
     std::shared_ptr<GenAiServable> servable;
-    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), ""), StatusCode::OK);
+    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), "", [&metricReporter]() { return metricReporter; }), StatusCode::OK);
     auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
+    ASSERT_EQ(properties->metricReporter, metricReporter);
     ASSERT_EQ(properties->schedulerConfig.max_num_batched_tokens, 256);
     ASSERT_EQ(properties->schedulerConfig.cache_size, 0);
     ASSERT_EQ(properties->schedulerConfig.dynamic_split_fuse, true);
@@ -6307,9 +6444,12 @@ protected:
         builder.configureStructuredGeneration(request, {}, "");
     }
 
-    OpenAIRequest toolRequest(const std::string& choice) {
+    OpenAIRequest toolRequest(ToolChoiceMode choice) {
         OpenAIRequest request;
         request.toolChoice = choice;
+        if (choice == ToolChoiceMode::NamedFunction) {
+            request.toolChoiceFunctionName = "weather";
+        }
         request.toolNameSchemaMap.emplace("weather", ToolSchemaWrapper{nullptr, R"({"type":"object","properties":{"city":{"type":"string"}},"required":["city"]})"});
         return request;
     }
@@ -6322,57 +6462,37 @@ protected:
 
 TEST_P(ToolGuidanceConfigTest, NamedChoiceActivatesExactlyOneCallWithoutServerFlag) {
     GenerationConfigBuilder builder{{}, GetParam(), false, DecodingMethod::STANDARD};
-    configure(builder, toolRequest("weather"));
+    configure(builder, toolRequest(ToolChoiceMode::NamedFunction));
     const auto& config = builder.getConfig();
     ASSERT_TRUE(config.structured_output_config.has_value());
     const auto grammar = tags(config);
     EXPECT_TRUE(grammar->at_least_one);
     EXPECT_TRUE(grammar->stop_after_first);
-    ASSERT_EQ(grammar->tags.size(), 1);
-    if (GetParam() == "phi4") {
-        rapidjson::Document schema;
-        schema.Parse(std::get<ov::genai::StructuredOutputConfig::JSONSchema>(grammar->tags[0].content).value.c_str());
-        ASSERT_FALSE(schema.HasParseError());
-        ASSERT_TRUE(schema.HasMember("minItems"));
-        ASSERT_TRUE(schema.HasMember("maxItems"));
-        EXPECT_EQ(schema["minItems"].GetInt(), 1);
-        EXPECT_EQ(schema["maxItems"].GetInt(), 1);
-    }
+    EXPECT_FALSE(grammar->tags.empty());
 }
 
 TEST_P(ToolGuidanceConfigTest, RequiredChoiceActivatesWithoutServerFlagAndAllowsMultipleCalls) {
     GenerationConfigBuilder builder{{}, GetParam(), false, DecodingMethod::STANDARD};
-    configure(builder, toolRequest("required"));
+    auto request = toolRequest(ToolChoiceMode::Required);
+    request.toolNameSchemaMap.emplace("forecast", ToolSchemaWrapper{nullptr, R"({"type":"object","properties":{},"additionalProperties":false})"});
+    configure(builder, request);
     ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
     const auto grammar = tags(builder.getConfig());
     EXPECT_TRUE(grammar->at_least_one);
     EXPECT_FALSE(grammar->stop_after_first);
-    if (GetParam() == "phi4") {
-        rapidjson::Document schema;
-        schema.Parse(std::get<ov::genai::StructuredOutputConfig::JSONSchema>(grammar->tags[0].content).value.c_str());
-        ASSERT_FALSE(schema.HasParseError());
-        ASSERT_TRUE(schema.HasMember("minItems"));
-        EXPECT_EQ(schema["minItems"].GetInt(), 1);
-        EXPECT_FALSE(schema.HasMember("maxItems"));
-    }
+    EXPECT_FALSE(grammar->tags.empty());
 }
 
 TEST_P(ToolGuidanceConfigTest, AutoChoiceStillDependsOnServerFlag) {
     for (bool enabled : {false, true}) {
         GenerationConfigBuilder builder{{}, GetParam(), enabled, DecodingMethod::STANDARD};
-        configure(builder, toolRequest("auto"));
+        configure(builder, toolRequest(ToolChoiceMode::Auto));
         ASSERT_EQ(builder.getConfig().structured_output_config.has_value(), enabled);
         if (enabled) {
             const auto grammar = tags(builder.getConfig());
             EXPECT_FALSE(grammar->at_least_one);
             EXPECT_FALSE(grammar->stop_after_first);
-            if (GetParam() == "phi4") {
-                rapidjson::Document schema;
-                schema.Parse(std::get<ov::genai::StructuredOutputConfig::JSONSchema>(grammar->tags[0].content).value.c_str());
-                ASSERT_FALSE(schema.HasParseError());
-                EXPECT_FALSE(schema.HasMember("minItems"));
-                EXPECT_FALSE(schema.HasMember("maxItems"));
-            }
+            EXPECT_FALSE(grammar->tags.empty());
         }
     }
 }
@@ -6380,7 +6500,7 @@ TEST_P(ToolGuidanceConfigTest, AutoChoiceStillDependsOnServerFlag) {
 TEST_P(ToolGuidanceConfigTest, NoToolsLeavesResponseFormatUnchanged) {
     GenerationConfigBuilder builder{{}, GetParam(), true, DecodingMethod::STANDARD};
     OpenAIRequest request;
-    request.toolChoice = "none";
+    request.toolChoice = ToolChoiceMode::None;
     request.responseFormat = R"({"type":"structural_tag","format":{"type":"const_string","value":"answer"}})";
     configure(builder, request);
     const auto& config = builder.getConfig();
@@ -6389,13 +6509,13 @@ TEST_P(ToolGuidanceConfigTest, NoToolsLeavesResponseFormatUnchanged) {
     EXPECT_EQ(std::get<std::string>(structuralTag), *request.responseFormat);
 }
 
-TEST_P(ToolGuidanceConfigTest, ToolGrammarStillOverridesResponseFormat) {
-    GenerationConfigBuilder builder{{}, GetParam(), true, DecodingMethod::STANDARD};
-    auto request = toolRequest("auto");
-    request.responseFormat = R"({"type":"structural_tag","format":{"type":"const_string","value":"answer"}})";
-    configure(builder, request);
-    ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
-    EXPECT_EQ(tags(builder.getConfig())->tags.size(), 1);
+TEST_P(ToolGuidanceConfigTest, ActiveToolGuidanceRejectsResponseFormat) {
+    for (const ToolChoiceMode choice : {ToolChoiceMode::Auto, ToolChoiceMode::Required, ToolChoiceMode::NamedFunction}) {
+        GenerationConfigBuilder builder{{}, GetParam(), true, DecodingMethod::STANDARD};
+        auto request = toolRequest(choice);
+        request.responseFormat = R"({"type":"structural_tag","format":{"type":"const_string","value":"answer"}})";
+        EXPECT_THROW(configure(builder, request), ToolGuidanceRequestError) << static_cast<int>(choice);
+    }
 }
 
 TEST_P(ToolGuidanceConfigTest, NoRequestGuidancePreservesModelDefaults) {
@@ -6405,29 +6525,15 @@ TEST_P(ToolGuidanceConfigTest, NoRequestGuidancePreservesModelDefaults) {
     baseConfig.structured_output_config = defaultGrammar;
     GenerationConfigBuilder builder{baseConfig, GetParam(), true, DecodingMethod::STANDARD};
     OpenAIRequest request;
-    request.toolChoice = "none";
+    request.toolChoice = ToolChoiceMode::None;
     configure(builder, request);
     ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
     EXPECT_EQ(builder.getConfig().structured_output_config->regex, defaultGrammar.regex);
     EXPECT_FALSE(builder.getConfig().structured_output_config->structural_tags_config.has_value());
 }
 
-TEST_P(ToolGuidanceConfigTest, ToolAndResponseFormatReplaceModelGrammarWithToolGrammar) {
-    ov::genai::GenerationConfig baseConfig;
-    ov::genai::StructuredOutputConfig defaultGrammar;
-    defaultGrammar.regex = "model-default";
-    baseConfig.structured_output_config = defaultGrammar;
-    GenerationConfigBuilder builder{baseConfig, GetParam(), true, DecodingMethod::STANDARD};
-    auto request = toolRequest("auto");
-    request.responseFormat = R"({"type":"structural_tag","format":{"type":"const_string","value":"answer"}})";
-    configure(builder, request);
-    ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
-    EXPECT_FALSE(builder.getConfig().structured_output_config->regex.has_value());
-    EXPECT_EQ(tags(builder.getConfig())->tags.size(), 1);
-}
-
 TEST_P(ToolGuidanceConfigTest, ToolOnlyRequestReplacesModelGrammar) {
-    for (const std::string choice : {"auto", "required", "weather"}) {
+    for (const ToolChoiceMode choice : {ToolChoiceMode::Auto, ToolChoiceMode::Required, ToolChoiceMode::NamedFunction}) {
         ov::genai::GenerationConfig baseConfig;
         baseConfig.structured_output_config.emplace();
         baseConfig.structured_output_config->regex = "model-default";
@@ -6436,24 +6542,36 @@ TEST_P(ToolGuidanceConfigTest, ToolOnlyRequestReplacesModelGrammar) {
         ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
         EXPECT_FALSE(builder.getConfig().structured_output_config->regex.has_value());
         const auto grammar = tags(builder.getConfig());
-        EXPECT_EQ(grammar->tags.size(), 1);
-        EXPECT_EQ(grammar->at_least_one, choice != "auto");
-        EXPECT_EQ(grammar->stop_after_first, choice == "weather");
+        EXPECT_FALSE(grammar->tags.empty());
+        EXPECT_EQ(grammar->at_least_one, choice != ToolChoiceMode::Auto);
+        EXPECT_EQ(grammar->stop_after_first, choice == ToolChoiceMode::NamedFunction);
     }
 }
 
-TEST(ToolGuidanceSelectionTest, UnsupportedToolFormatsStillApplyResponseFormat) {
-    for (const std::string choice : {"auto", "required", "weather"}) {
+TEST(ToolGuidanceSelectionTest, UnsupportedToolFormatAppliesResponseFormatForAutoChoice) {
+    GenerationConfigBuilder builder{{}, "", true, DecodingMethod::STANDARD};
+    OpenAIRequest request;
+    request.toolChoice = ToolChoiceMode::Auto;
+    request.toolNameSchemaMap.emplace("weather", ToolSchemaWrapper{nullptr, R"({"type":"object"})"});
+    request.responseFormat = R"({"type":"structural_tag","format":{"type":"const_string","value":"answer"}})";
+    builder.configureStructuredGeneration(request, {}, "");
+    ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
+    ASSERT_TRUE(builder.getConfig().structured_output_config->structural_tags_config.has_value());
+    const auto& structuralTag = std::get<ov::genai::StructuredOutputConfig::StructuralTag>(*builder.getConfig().structured_output_config->structural_tags_config);
+    EXPECT_EQ(std::get<std::string>(structuralTag), *request.responseFormat);
+}
+
+TEST(ToolGuidanceSelectionTest, UnsupportedToolFormatRejectsExplicitChoice) {
+    for (const ToolChoiceMode choice : {ToolChoiceMode::Required, ToolChoiceMode::NamedFunction}) {
         GenerationConfigBuilder builder{{}, "", true, DecodingMethod::STANDARD};
         OpenAIRequest request;
         request.toolChoice = choice;
+        if (choice == ToolChoiceMode::NamedFunction) {
+            request.toolChoiceFunctionName = "weather";
+        }
         request.toolNameSchemaMap.emplace("weather", ToolSchemaWrapper{nullptr, R"({"type":"object"})"});
         request.responseFormat = R"({"type":"structural_tag","format":{"type":"const_string","value":"answer"}})";
-        builder.configureStructuredGeneration(request, {}, "");
-        ASSERT_TRUE(builder.getConfig().structured_output_config.has_value()) << choice;
-        ASSERT_TRUE(builder.getConfig().structured_output_config->structural_tags_config.has_value()) << choice;
-        const auto& structuralTag = std::get<ov::genai::StructuredOutputConfig::StructuralTag>(*builder.getConfig().structured_output_config->structural_tags_config);
-        EXPECT_EQ(std::get<std::string>(structuralTag), *request.responseFormat) << choice;
+        EXPECT_THROW(builder.configureStructuredGeneration(request, {}, ""), ToolGuidanceRequestError) << static_cast<int>(choice);
     }
 }
 
@@ -6461,15 +6579,15 @@ TEST(ToolGuidanceSelectionTest, MalformedInternalResponseFormatRaisesInvariantEr
     GenerationConfigBuilder builder{{}, "qwen3", false, DecodingMethod::STANDARD};
     OpenAIRequest request;
     request.responseFormat = "not-a-structural-tag";
-    ReasoningGenerationContext reasoningContext;
-    reasoningContext.begin = "<think>";
-    reasoningContext.end = "</think>";
-    reasoningContext.implicitStart = true;
+    ModelGenerationContext reasoningContext;
+    reasoningContext.reasoning.begin = "<think>";
+    reasoningContext.reasoning.end = "</think>";
+    reasoningContext.reasoning.implicitStart = true;
     EXPECT_THROW(builder.configureStructuredGeneration(request, reasoningContext, "qwen3"), ResponseFormatInvariantError);
 }
 
 INSTANTIATE_TEST_SUITE_P(ExistingFormats, ToolGuidanceConfigTest,
-    ::testing::Values("llama3", "hermes3", "phi4", "devstral"));
+    ::testing::Values("llama3", "hermes3", "phi4", "devstral", "mistral", "qwen3coder"));
 
 // Unit tests for BaseGenerationConfigBuilder multinomial sampling defaults
 

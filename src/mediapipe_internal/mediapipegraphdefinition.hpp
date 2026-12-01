@@ -46,9 +46,8 @@
 #include "graphqueue.hpp"
 
 namespace ovms {
-class MetricConfig;
+class MetricProvider;
 class GraphMetadata;
-class MetricRegistry;
 class ServableNameChecker;
 class MediapipeGraphExecutor;
 class Status;
@@ -57,10 +56,9 @@ class PythonBackend;
 class MediapipeGraphDefinition : public SingleVersionServableDefinition {
 public:
     virtual ~MediapipeGraphDefinition();
-    MediapipeGraphDefinition(const std::string name,
+    MediapipeGraphDefinition(const std::string& name,
         const MediapipeGraphConfig& config = MGC,
-        MetricRegistry* registry = nullptr,
-        const MetricConfig* metricConfig = nullptr,
+        const MetricProvider* metricsProvider = nullptr,
         PythonBackend* pythonBackend = nullptr,
         bool lazyLoad = false);
 
@@ -180,6 +178,8 @@ private:
 
     PythonBackend* pythonBackend;
 
+    // The provider must outlive the graph definition.
+    const MetricProvider* metricsProvider;
     std::unique_ptr<MediapipeServableMetricReporter> reporter;
     std::shared_ptr<GraphQueue> queue;
 
