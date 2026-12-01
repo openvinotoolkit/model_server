@@ -16,10 +16,12 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -50,6 +52,29 @@ COMPONENTS = (
     "tensorflow_frontend",
 )
 CASES = BASE_CASES + COMPONENTS
+
+# Cases that need exclusive access to shared, non-per-run-isolated installer state for their
+# *entire* run, not just around a single install/uninstall call: existing-install and
+# invalid-multiinstance read/write the real HKCU\Software\OpenVINO\OVMS registry key across
+# multiple install steps, path-management asserts on the real per-user PATH environment variable
+# before/after each phase, and repair/uninstall-datamode directly read and write files inside the
+# fixed %LOCALAPPDATA%\OVMS data directory (not an isolated one) throughout multiple phases. These
+# cases run one at a time, serialized against everything else, via _SHARED_STATE_LOCK.
+EXCLUSIVE_CASES = frozenset({
+    "existing-install", "invalid-multiinstance", "path-management", "repair", "uninstall-datamode",
+})
+
+# Every installer/uninstaller invocation -- even an isolated /MULTIINSTANCE=1 one -- unconditionally
+# writes the shared per-user %LOCALAPPDATA%\OVMS\install-options.json file (OVMSInstaller.iss's
+# WriteOptionalInstallSelection has no /MULTIINSTANCE guard) and mutates the real per-user PATH
+# environment variable (set-path.ps1 runs on every install/uninstall, also unguarded). Running two
+# installer/uninstaller processes at the same moment would race on that shared file/PATH string.
+# This lock serializes only those brief install/uninstall invocations (and, for EXCLUSIVE_CASES,
+# the whole case body); starting ovms.exe, waiting for readiness, and running inference requests
+# against isolated ports/install dirs runs unlocked and can safely overlap across cases. It is
+# reentrant so EXCLUSIVE_CASES can hold it for their whole body while still calling helpers
+# (install_component, uninstall) that also acquire it internally.
+_SHARED_STATE_LOCK = threading.RLock()
 
 COMPONENT_ARTIFACTS = {
     "core": (
@@ -727,7 +752,8 @@ def invalid_components_check(installer: Path, work_root: Path) -> str:
         command = [str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
                   f"/DIR={install_dir}", f"/LOG={log_path}", "/MULTIINSTANCE=1",
                   f"/COMPONENTS={components}", "/PYTHONMODE=none"]
-        result = run(command)
+        with _SHARED_STATE_LOCK:
+            result = run(command)
         try:
             if result.returncode:
                 raise RuntimeError(f"installer exit={result.returncode} for {label!r} /COMPONENTS; "
@@ -753,11 +779,13 @@ def python_component_conflict_check(installer: Path, work_root: Path) -> str:
     command = [str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
               f"/DIR={install_dir}", f"/LOG={log_path}", "/MULTIINSTANCE=1",
               "/COMPONENTS=core,python_system,python_embedded"]
-    result = run(command)
+    with _SHARED_STATE_LOCK:
+        result = run(command)
+        if result.returncode == 0:
+            options = read_install_options()
     try:
         if result.returncode:
             raise RuntimeError(f"installer exit={result.returncode}; {result.stdout[-2000:]}")
-        options = read_install_options()
         if options.get("pythonMode") != "embedded":
             raise RuntimeError(
                 "exclusive Python component conflict was not resolved as expected: pythonMode was "
@@ -821,7 +849,8 @@ def invalid_dir_check(installer: Path, work_root: Path) -> str:
     command = [str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
               "/MULTIINSTANCE=1", f"/DIR={target}", f"/LOG={log_path}",
               "/COMPONENTS=core,python_none", "/PYTHONMODE=none"]
-    result = run(command)
+    with _SHARED_STATE_LOCK:
+        result = run(command)
     if result.returncode == 0:
         raise RuntimeError("installer reported success despite /DIR pointing at an existing file")
     if target.is_dir():
@@ -893,7 +922,8 @@ def uninstall(install_dir: Path) -> None:
     uninstaller = install_dir / "unins000.exe"
     if not uninstaller.is_file():
         return
-    run([str(uninstaller), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"])
+    with _SHARED_STATE_LOCK:
+        run([str(uninstaller), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"])
     # Inno Setup's silent uninstaller copies itself into %TEMP% and exits immediately while
     # that background copy keeps deleting files; without waiting, the next test's install can
     # race it and fail with WinError 32 (file in use). Wait for the directory to actually be
@@ -941,11 +971,11 @@ def install_component(installer: Path, work_root: Path, python_mode: str,
         f'/DIR={install_dir}', f'/LOG={log_path}', '/MULTIINSTANCE=1',
         f'/COMPONENTS={components}', f'/PYTHONMODE={python_mode}',
     ]
-    result = run(command)
-    if result.returncode:
-        raise RuntimeError(f"installer exit={result.returncode}; {result.stdout[-2000:]}")
-
-    options = read_install_options()
+    with _SHARED_STATE_LOCK:
+        result = run(command)
+        if result.returncode:
+            raise RuntimeError(f"installer exit={result.returncode}; {result.stdout[-2000:]}")
+        options = read_install_options()
     if options.get("pythonMode") != python_mode:
         raise RuntimeError(f"pythonMode was {options.get('pythonMode')!r}, expected {python_mode!r}")
 
@@ -986,8 +1016,9 @@ def check_case(case: str, installer: Path) -> list[tuple[str, bool, str]]:
             work_root = Path(temp)
             if case == "invalid-mode":
                 log_path = work_root / "invalid.log"
-                result = run([str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
-                              "/PYTHONMODE=invalid", f"/LOG={log_path}", "/MULTIINSTANCE=1"], timeout=120)
+                with _SHARED_STATE_LOCK:
+                    result = run([str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
+                                  "/PYTHONMODE=invalid", f"/LOG={log_path}", "/MULTIINSTANCE=1"], timeout=120)
                 if result.returncode == 0:
                     return [("", False, "installer accepted invalid /PYTHONMODE")]
                 log_candidates = [log_path, installer.parent / "OVMSSetup.log"]
@@ -1098,28 +1129,32 @@ def check_case(case: str, installer: Path) -> list[tuple[str, bool, str]]:
 
             if case == "repair":
                 try:
-                    summary = repair_flow_check(installer, work_root)
+                    with _SHARED_STATE_LOCK:
+                        summary = repair_flow_check(installer, work_root)
                     return [("", True, summary)]
                 except Exception as error:
                     return [("", False, str(error))]
 
             if case == "uninstall-datamode":
                 try:
-                    summary = uninstall_datamode_check(installer, work_root)
+                    with _SHARED_STATE_LOCK:
+                        summary = uninstall_datamode_check(installer, work_root)
                     return [("", True, summary)]
                 except Exception as error:
                     return [("", False, str(error))]
 
             if case == "path-management":
                 try:
-                    summary = path_management_check(installer, work_root)
+                    with _SHARED_STATE_LOCK:
+                        summary = path_management_check(installer, work_root)
                     return [("", True, summary)]
                 except Exception as error:
                     return [("", False, str(error))]
 
             if case == "existing-install":
                 try:
-                    summary = existing_install_legacy_migration_check(installer, work_root)
+                    with _SHARED_STATE_LOCK:
+                        summary = existing_install_legacy_migration_check(installer, work_root)
                     return [("", True, summary)]
                 except Exception as error:
                     return [("", False, str(error))]
@@ -1140,7 +1175,8 @@ def check_case(case: str, installer: Path) -> list[tuple[str, bool, str]]:
 
             if case == "invalid-multiinstance":
                 try:
-                    summary = invalid_multiinstance_check(installer, work_root)
+                    with _SHARED_STATE_LOCK:
+                        summary = invalid_multiinstance_check(installer, work_root)
                     return [("", True, summary)]
                 except Exception as error:
                     return [("", False, str(error))]
@@ -1601,12 +1637,23 @@ def report_passed(path: Path) -> bool:
     return found
 
 
+def format_result(passed: bool, detail: str) -> tuple[str, str]:
+    status = "PASS" if passed else "FAIL"
+    if detail.startswith("SKIP-ready:"):
+        status = "SKIP"
+        detail = detail.removeprefix("SKIP-ready:").strip()
+    return status, " ".join(detail.splitlines()).replace("|", "/")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Windows OVMS installer CLI smoke tests")
     parser.add_argument("--installer", type=Path, default=ROOT / "dist" / "windows" / "OVMS-Setup.exe")
     parser.add_argument("--report", type=Path, default=ROOT / "windows_installer_smoke_report.log")
     parser.add_argument("--case", dest="cases", action="append", choices=CASES,
                         help="Run one case; repeat for multiple cases")
+    parser.add_argument("--jobs", type=int, default=4,
+                        help="Max installer smoke-test cases to run concurrently (default: 4). "
+                             "Cases in EXCLUSIVE_CASES always run one at a time regardless of this value.")
     args = parser.parse_args()
 
     if os.name != "nt":
@@ -1640,17 +1687,24 @@ def main() -> int:
         report.write(f"- Cases: `{' '.join(cases)}`\n\n")
         report.write("| Case | Result | Summary |\n| --- | --- | --- |\n")
 
+        jobs = max(1, min(args.jobs, len(cases)))
+        print(f"Running installer smoke tests: {' '.join(cases)} (up to {jobs} concurrently; "
+              f"{', '.join(sorted(EXCLUSIVE_CASES & set(cases))) or 'none'} run exclusively)", flush=True)
+        results_by_case: dict[str, list[tuple[str, bool, str]]] = {}
+        with ThreadPoolExecutor(max_workers=jobs) as executor:
+            future_to_case = {executor.submit(check_case, case, installer): case for case in cases}
+            for future in as_completed(future_to_case):
+                case = future_to_case[future]
+                results = future.result()
+                results_by_case[case] = results
+                for level, passed, detail in results:
+                    status, summary = format_result(passed, detail)
+                    print(f"{status}: {case}{level}: {summary}", flush=True)
+
         for case in cases:
-            print(f"Running installer smoke test: {case}", flush=True)
-            results = check_case(case, installer)
-            for level, passed, detail in results:
-                status = "PASS" if passed else "FAIL"
-                if detail.startswith("SKIP-ready:"):
-                    status = "SKIP"
-                    detail = detail.removeprefix("SKIP-ready:").strip()
-                summary = " ".join(detail.splitlines()).replace("|", "/")
+            for level, passed, detail in results_by_case[case]:
+                status, summary = format_result(passed, detail)
                 label = f"`{case}`{level}"
-                print(f"{status}: {case}{level}: {summary}", flush=True)
                 report.write(f"| {label} | {status} | {summary} |\n")
 
     passed = report_passed(args.report)
