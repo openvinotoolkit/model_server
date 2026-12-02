@@ -4,8 +4,6 @@ This demo shows how to deploy GGUF model with the OpenVINO Model Server.
 
 OVMS enables OpenVINO GGUF frontend feature to compile model directly from this format. It is a preview feature with possible limitations or missing final optimizations.
 
-GGUF detection uses the `.gguf` filename extension. GenAI validates model metadata and architecture support when loading the selected pipeline.
-
 Currently only text input is supported. VLM models can be deployed but multimodal input will be rejected. It is expected to be fixed soon. Companion vision projectors are not loaded.
 This page demonstrate the usage of model Ternary-Bonsai-2-27B PQ2_0.
 
