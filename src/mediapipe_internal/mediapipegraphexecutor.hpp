@@ -98,6 +98,9 @@ inline StatusCode mediapipeAbslToOvmsStatus(absl::StatusCode code) {
     if (code == absl::StatusCode::kFailedPrecondition) {  // ovms session calculator returns this status code when loading model fails
         return StatusCode::MEDIAPIPE_PRECONDITION_FAILED;
     }
+    if (code == absl::StatusCode::kUnavailable) {  // LLM executor returns this status code after its thread has failed
+        return StatusCode::LLM_EXECUTOR_FAILED;
+    }
     return StatusCode::MEDIAPIPE_EXECUTION_ERROR;
 }
 

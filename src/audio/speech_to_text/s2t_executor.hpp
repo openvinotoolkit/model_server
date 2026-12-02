@@ -20,6 +20,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -49,6 +50,14 @@ struct SttServableExecutionContext {
         onFinished(std::move(onFinished)),
         finished(finishedPromise.get_future()) {}
 };
+
+inline void failRequest(SttServableExecutionContext& context) {
+    try {
+        context.finishedPromise.set_exception(std::make_exception_ptr(std::runtime_error("STT executor has failed")));
+    } catch (const std::future_error&) {
+    }
+    context.onFinished();
+}
 
 struct SttExecutor : public Executor<std::shared_ptr<SttServableExecutionContext>> {
     std::shared_ptr<ov::genai::ASRPipeline> sttPipeline;
