@@ -254,7 +254,9 @@ def restore_registered_install_dir(value: str) -> None:
 
 
 _OVMS_REGISTRY_SUBKEY = r"Software\OpenVINO\OVMS"
-_OVMS_UNINSTALL_SUBKEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{9F35B167-C72A-4E1D-93E9-448CE4AE5270}_is1"
+_OVMS_UNINSTALL_SUBKEY = (
+    r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{9F35B167-C72A-4E1D-93E9-448CE4AE5270}_is1"
+)
 
 
 def backup_registry_key(subkey: str = _OVMS_REGISTRY_SUBKEY) -> dict[str, tuple[object, int]] | None:
