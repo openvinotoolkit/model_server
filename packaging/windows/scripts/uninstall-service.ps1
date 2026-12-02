@@ -66,12 +66,22 @@ try {
         }
     }
 
+    # sc.exe delete normally removes this entire registry key immediately. However, if
+    # the key still exists afterward (for example the service was already missing from
+    # the SCM, or a handle held elsewhere - such as an open Services console - deferred
+    # the removal), remove the whole key tree here. Only deleting the "Environment"
+    # value would leave ImagePath/DisplayName/ObjectName and other service registry
+    # values permanently orphaned.
     $serviceRegistryPath = "SYSTEM\CurrentControlSet\Services\$ServiceName"
-    $serviceRegistryKey = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($serviceRegistryPath, $true)
-    if ($null -ne $serviceRegistryKey) {
-        $serviceRegistryKey.DeleteValue("Environment", $false)
-        $serviceRegistryKey.Close()
-        Write-SetupLog -Message "[INFO] Removed OVMS service-specific environment registry values." -LogPath $SetupLogPath
+    $leftoverKey = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($serviceRegistryPath)
+    if ($null -ne $leftoverKey) {
+        $leftoverKey.Close()
+        try {
+            [Microsoft.Win32.Registry]::LocalMachine.DeleteSubKeyTree($serviceRegistryPath, $false)
+            Write-SetupLog -Message "[INFO] Removed leftover OVMS service registry key." -LogPath $SetupLogPath
+        } catch {
+            Write-SetupLog -Message "[WARN] Failed to remove leftover OVMS service registry key: $($_.Exception.Message)" -LogPath $SetupLogPath
+        }
     }
 
     Write-SetupLog -Message "[INFO] OVMS service cleanup completed." -LogPath $SetupLogPath
