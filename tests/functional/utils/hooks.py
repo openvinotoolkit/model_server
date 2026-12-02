@@ -166,6 +166,8 @@ def get_driver_version(os_type):
 
     if os_type == OsType.Redhat:
         return redhat_driver
+    if os_type == OsType.Redhat9:
+        return redhat_driver
     elif os_type == OsType.Ubuntu22:
         return ubuntu_22_driver
     elif os_type == OsType.Ubuntu24:
