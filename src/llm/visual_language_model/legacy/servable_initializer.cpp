@@ -98,9 +98,11 @@ Status VisualLanguageModelLegacyServableInitializer::initialize(std::shared_ptr<
     }
 
     applyGlobalCacheDir(properties);
-    status = applyMoeOffloading(*properties, nodeOptions);
-    if (!status.ok()) {
-        return status;
+    if (nodeOptions.has_offload_moe_ratio()) {
+        status = applyMoeOffloading(*properties, nodeOptions);
+        if (!status.ok()) {
+            return status;
+        }
     }
 
     try {

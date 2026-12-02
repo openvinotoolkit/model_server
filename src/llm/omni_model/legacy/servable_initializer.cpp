@@ -91,9 +91,11 @@ Status OmniModelLegacyServableInitializer::initialize(std::shared_ptr<GenAiServa
         return status;
     }
 
-    status = applyMoeOffloading(*properties, nodeOptions);
-    if (!status.ok()) {
-        return status;
+    if (nodeOptions.has_offload_moe_ratio()) {
+        status = applyMoeOffloading(*properties, nodeOptions);
+        if (!status.ok()) {
+            return status;
+        }
     }
     try {
         properties->pipeline = std::make_shared<ov::genai::OmniPipeline>(

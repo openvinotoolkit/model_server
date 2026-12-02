@@ -130,10 +130,7 @@ TEST_F(LLMMoeOffloadingTest, InitializationOverridesAndDefaults) {
     ASSERT_EQ(ovms::FileSystem::createFileOverwrite((std::filesystem::path(this->directoryPath) / "openvino_model.xml").string(), ""), ovms::StatusCode::OK);
     ASSERT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::OK);
     EXPECT_EQ(properties.pluginConfig.at("WEIGHTS_PATH").as<std::string>(), (std::filesystem::absolute(this->directoryPath) / "openvino_model.bin").lexically_normal().string());
-    nodeOptions.clear_offload_moe_ratio();
     properties.pluginConfig.clear();
-    ASSERT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::OK);
-    EXPECT_TRUE(properties.pluginConfig.empty());
     nodeOptions.set_offload_moe_ratio("101");
     EXPECT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
     EXPECT_TRUE(properties.pluginConfig.empty());
