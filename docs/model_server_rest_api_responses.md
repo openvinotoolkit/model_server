@@ -103,7 +103,7 @@ Models with audio input capabilities, for example Qwen3-Omni or Gemma 4, can als
 
 Audio parts can be combined with `input_text` and `input_image`. Generated Responses API output remains text-only for VLMs; use the native Omni pipeline to request speech output.
 
-In case of VLM models that support video understanding (e.g. Qwen3-VL), a video can be sent as an `input_video` content part. This is an OVMS extension: the OpenAI Responses API does not define a video content type. `video_url` accepts the same sources as the `video_url.url` field of the [Chat Completions API](./model_server_rest_api_chat.md): a single encoded H.264/AVC MP4 source (HTTP(S) URL or local path) or an array of already-decoded image frames in temporal order. Both a plain value and an object with a `url` field are accepted. Frame-array length, sampling and decode limits are the same as for chat completions.
+In case of VLM models that support video understanding (e.g. Qwen3-VL), a video can be sent as an `input_video` content part. This is an OVMS extension: the OpenAI Responses API does not define a video content type. `video_url` accepts single encoded H.264/AVC MP4 source (HTTP(S) URL or local path) or an array of already-decoded image frames in temporal order. Both a plain value and an object with a `url` field are accepted. Frame-array length, sampling and decode limits are the same as for chat completions.
 ```
 curl http://localhost:8000/v1/responses \
   -H "Content-Type: application/json" \
