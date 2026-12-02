@@ -172,6 +172,20 @@ public:
                     }
                     language = languageIt->value.GetString();
                 }
+                // input_type: "text" (default behaviour of the pipeline) or "phonemes" (caller already ran the
+                // text front end, e.g. Kokoro zh/ja). Forwarded ONLY when the client sent it: no implicit default here.
+                std::optional<std::string> inputType;
+                auto inputTypeIt = payload.parsedJson->FindMember("input_type");
+                if (inputTypeIt != payload.parsedJson->MemberEnd() && !inputTypeIt->value.IsNull()) {
+                    if (!inputTypeIt->value.IsString()) {
+                        return absl::InvalidArgumentError("input_type field is not a string");
+                    }
+                    const std::string_view inputTypeView(inputTypeIt->value.GetString(), inputTypeIt->value.GetStringLength());
+                    if (inputTypeView != "text" && inputTypeView != "phonemes") {
+                        return absl::InvalidArgumentError(absl::StrCat("input_type must be 'text' or 'phonemes', got '", inputTypeView, "'"));
+                    }
+                    inputType.emplace(inputTypeView);
+                }
                 float speed = 1.0f;
                 auto speedIt = payload.parsedJson->FindMember("speed");
                 if (speedIt != payload.parsedJson->MemberEnd()) {
@@ -210,6 +224,9 @@ public:
                     return disconnectStatus;
                 const ov::Tensor* speakerEmbedding = nullptr;
                 ov::AnyMap properties{{"language", language}, {"speed", speed}};
+                if (inputType.has_value()) {
+                    properties["input_type"] = inputType.value();
+                }
                 if (instructions.has_value()) {
                     properties["instruct"] = instructions.value();
                 }
