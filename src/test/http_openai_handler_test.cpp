@@ -6587,6 +6587,33 @@ TEST_F(HttpOpenAIHandlerParsingTest, ParsingInputVideoNonStringFrameInResponsesF
         absl::InvalidArgumentError("input_video.video_url array must contain only strings"));
 }
 
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingInputVideoEmptyStringInResponsesFails) {
+    std::string json = R"({"model":"llama","input":[{"role":"user","content":[{"type":"input_video","video_url":""}]}]})";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::RESPONSES);
+    EXPECT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt),
+        absl::InvalidArgumentError("input_video.video_url string cannot be empty"));
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingInputVideoObjectWithoutUrlInResponsesFails) {
+    std::string json = R"({"model":"llama","input":[{"role":"user","content":[{"type":"input_video","video_url":{}}]}]})";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::RESPONSES);
+    EXPECT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt),
+        absl::InvalidArgumentError("input_video.video_url.url is missing"));
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingInputVideoInvalidTypeInResponsesFails) {
+    std::string json = R"({"model":"llama","input":[{"role":"user","content":[{"type":"input_video","video_url":42}]}]})";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::RESPONSES);
+    EXPECT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt),
+        absl::InvalidArgumentError("input_video.video_url must be a string, an array of strings or an object with url field"));
+}
+
 TEST_F(HttpOpenAIHandlerParsingTest, ParsingInputVideoOversizedFrameArrayInResponsesFails) {
     constexpr uint32_t MAX_FRAMES = 2;
     std::string frames;
