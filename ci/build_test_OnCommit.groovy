@@ -602,7 +602,11 @@ pipeline {
                         // Parallel stages on one node get separate workspaces, so restore the package built earlier
                         unstash 'ovms-windows-package'
                         try {
-                          def exitCode = bat(returnStatus: true, script: "python -m tests.functional.windows_installer_smoke_test --installer dist\\windows\\OVMS-Setup.exe --report windows_installer_smoke_report.log > windows_installer_smoke_test.log 2>&1\nset \"rc=%errorlevel%\"\n@if exist windows_installer_smoke_test.log type windows_installer_smoke_test.log\n@exit /b %rc%")
+                          def pipExitCode = bat(returnStatus: true, script: "pip install -r tests\\requirements.txt > windows_installer_smoke_test.log 2>&1\nset \"rc=%errorlevel%\"\n@if exist windows_installer_smoke_test.log type windows_installer_smoke_test.log\n@exit /b %rc%")
+                          if (pipExitCode != 0) {
+                            error "Installing tests/requirements.txt failed with exit code ${pipExitCode}"
+                          }
+                          def exitCode = bat(returnStatus: true, script: "python -m tests.functional.windows_installer_smoke_test --installer dist\\windows\\OVMS-Setup.exe --report windows_installer_smoke_report.log >> windows_installer_smoke_test.log 2>&1\nset \"rc=%errorlevel%\"\n@if exist windows_installer_smoke_test.log type windows_installer_smoke_test.log\n@exit /b %rc%")
                           if (exitCode != 0) {
                             error "Windows installer CLI tests failed with exit code ${exitCode}"
                           }
