@@ -164,6 +164,69 @@ does not guarantee that every model's chat template will render successfully.
 
 For runtime diagnostics, see [Python Runtime Setup and Troubleshooting](python_runtime_setup_and_troubleshooting.md).
 
+
+## Optional OpenCV Integration
+
+OpenCV decodes encoded input images for inference. It is generally faster and supports more image formats than the built-in stb_image decoder, 
+which OVMS uses when the OpenCV plugin is not available. Without OpenCV, OVMS can still decode supported formats such as JPEG and PNG, 
+but OpenCV-only formats and OpenCV-backed MediaPipe calculators are unavailable. See the [encoded image guide](./binary_input.md) for request and model requirements.
+
+The image decoder backend is selected once, on the first encoded-image request. If the OpenCV plugin loads, OpenCV is used for all decoding. 
+Otherwise, stb_image is used. The backend does not change afterwards, so a decoding failure is returned to the client and the image is not retried with the other decoder. 
+Formats such as WebP, JPEG 2000, and PFM require the OpenCV plugin and corresponding codecs. 
+Image dimensions and the per-request pixel budget are checked regardless of backend; see [image decoding limits](./parameters.md).
+
+The decoder plugin is `libovms_opencv_image_decoder.so` on Linux and
+`ovms_opencv_image_decoder.dll` on Windows. Install a plugin matching the OVMS
+and OpenVINO build alongside the OVMS library, or in the release package's
+`lib` directory, with its OpenCV dependencies discoverable by the OS loader.
+Restart OVMS after installing or replacing it.
+
+To remove the bundled OpenCV libraries and plugins, stop OVMS and run the
+following from the directory containing the extracted `ovms` folder.
+
+On Linux:
+
+```text
+rm -f ovms/lib/libopencv*.so* ovms/lib/libovms_opencv_image_decoder.so \
+  ovms/lib/libovms_opencv_calculators.so
+```
+
+On Windows, in Command Prompt:
+
+```text
+del /Q ovms\opencv_world*.dll ovms\ovms_opencv_image_decoder.dll ovms\ovms_opencv_calculators.dll
+```
+
+## Optional eSpeak Integration
+
+eSpeak NG provides phonemization for Kokoro speech generation in multiple
+languages and a fallback for uncommon English words. Without it, Kokoro remains
+available for English, but non-English phonemization and the English fallback
+are unavailable. See [speech generation language options](model_server_rest_api_text_to_speech.md).
+
+To remove the bundled eSpeak library and language data, stop OVMS and run the
+following from the directory containing the extracted `ovms` folder.
+
+On Linux:
+
+```text
+rm -f ovms/lib/libespeak-ng.so*
+rm -rf ovms/share/espeak-ng-data
+```
+
+On Windows, in Command Prompt:
+
+```text
+del /Q ovms\espeak-ng.dll
+if exist ovms\espeak-ng-data rmdir /S /Q ovms\espeak-ng-data
+```
+
+Removing bundled files does not remove libraries or eSpeak data installed
+elsewhere on the system. OVMS may still find those through the system library
+search path or `ESPEAK_DATA_PATH`.
+
+
 ## Test the Deployment
 
 Download a ResNet50 model (use `curl.exe` instead of `curl` in Windows PowerShell):
