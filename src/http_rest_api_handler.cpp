@@ -148,8 +148,9 @@ const std::string HttpRestApiHandler::v3_RegexExp =
 
 const std::string HttpRestApiHandler::metricsRegexExp = R"((.?)\/metrics(\?(.*))?)";
 
-HttpRestApiHandler::HttpRestApiHandler(ovms::Server& ovmsServer, int timeout_in_ms, const std::string& apiKey) :
+HttpRestApiHandler::HttpRestApiHandler(ovms::Server& ovmsServer, int timeout_in_ms, const std::string& apiKey, const std::string& priorityApiKey) :
     apiKey(apiKey),
+    priorityApiKey(priorityApiKey),
     configReloadRegex(configReloadRegexExp),
     configStatusRegex(configStatusRegexExp),
     kfs_modelreadyRegex(kfs_modelreadyRegexExp),
@@ -670,21 +671,25 @@ Status HttpRestApiHandler::processListModelsRequest(std::string& response) {
     return StatusCode::OK;
 }
 
-bool HttpRestApiHandler::isAuthorized(const std::unordered_map<std::string, std::string>& headers, const std::string& apiKey) {
-    std::unordered_map<std::string, std::string> lowercaseHeaders;
+bool HttpRestApiHandler::isAuthorized(const std::unordered_map<std::string, std::string>& headers, bool fastTier) const {
+    if (apiKey.empty() && priorityApiKey.empty()) {
+        return true;
+    }
+    bool normalKeyMatched = false;
+    bool priorityKeyMatched = false;
     for (const auto& [key, value] : headers) {
         std::string lowercaseKey = key;
         std::transform(lowercaseKey.begin(), lowercaseKey.end(), lowercaseKey.begin(), ::tolower);
         if (lowercaseKey == "authorization") {
-            if (value == "Bearer " + apiKey) {
-                return true;
-            } else {
-                SPDLOG_DEBUG("Unauthorized request - invalid API key provided.");
-                return false;
-            }
+            normalKeyMatched = !apiKey.empty() && value == "Bearer " + apiKey;
+            priorityKeyMatched = !priorityApiKey.empty() && value == "Bearer " + priorityApiKey;
+            break;
         }
     }
-    SPDLOG_DEBUG("Unauthorized request - missing API key");
+    if ((fastTier && priorityKeyMatched) || (!fastTier && (normalKeyMatched || priorityKeyMatched))) {
+        return true;
+    }
+    SPDLOG_DEBUG("Unauthorized request - missing or invalid API key for requested service tier.");
     return false;
 }
 
@@ -727,16 +732,20 @@ Status HttpRestApiHandler::processOpenAI(const std::string_view uri, const HttpR
     request = std::make_unique<HttpPayload>();
     std::string modelName;
     bool streamFieldVal = false;
-    if (!this->apiKey.empty()) {
-        if (!isAuthorized(request_components.headers, this->apiKey)) {
-            return StatusCode::UNAUTHORIZED;
-        }
-    }
-
     auto status = createV3HttpPayload(uri, request_components, response, request_body, serverReaderWriter, std::move(multiPartParser), *request, modelName, streamFieldVal);
     if (!status.ok()) {
         SPDLOG_DEBUG("Failed to create V3 payload: {} [{}]", status.string(), request_body);
         return status;
+    }
+
+    bool fastTier = false;
+    const auto serviceTierIt = request->parsedJson->FindMember("service_tier");
+    if (serviceTierIt != request->parsedJson->MemberEnd() && serviceTierIt->value.IsString()) {
+        const std::string serviceTier = serviceTierIt->value.GetString();
+        fastTier = serviceTier == "fast" || serviceTier == "priority";
+    }
+    if (!isAuthorized(request_components.headers, fastTier)) {
+        return StatusCode::UNAUTHORIZED;
     }
 
     if (streamFieldVal == false) {

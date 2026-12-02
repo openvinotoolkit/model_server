@@ -2462,6 +2462,34 @@ TEST(OvmsAPIKeyConfig, positiveAPIKeyFile) {
     std::remove("api_key.txt");
 }
 
+TEST(OvmsAPIKeyConfig, positivePriorityAPIKeyFile) {
+    std::ofstream priorityApiKeyFileTmp("priority_api_key.txt");
+    priorityApiKeyFileTmp << "5678";
+    priorityApiKeyFileTmp.close();
+    std::string modelName = "test_name";
+    std::string modelPath = "model_path";
+    std::string priorityApiKeyFile = "priority_api_key.txt";
+    std::string rest_port = "8080";
+    const char* n_argv[] = {
+        (char*)"ovms",
+        (char*)"--model_path",
+        (char*)modelPath.c_str(),
+        (char*)"--model_name",
+        (char*)modelName.c_str(),
+        (char*)"--priority_api_key_file",
+        (char*)priorityApiKeyFile.c_str(),
+        (char*)"--rest_port",
+        (char*)rest_port.c_str(),
+    };
+
+    int arg_count = 9;
+    ConstructorEnabledConfig config;
+    config.parse(arg_count, n_argv);
+
+    ASSERT_EQ(config.getServerSettings().priorityApiKey, "5678");
+    std::remove("priority_api_key.txt");
+}
+
 TEST(OvmsAPIKeyConfig, positiveAPIKeyEnv) {
     EnvGuard envGuard;
     envGuard.set("API_KEY", "ABCD");
@@ -2484,6 +2512,29 @@ TEST(OvmsAPIKeyConfig, positiveAPIKeyEnv) {
     config.parse(arg_count, n_argv);
 
     ASSERT_EQ(config.getServerSettings().apiKey, "ABCD");
+}
+
+TEST(OvmsAPIKeyConfig, positivePriorityAPIKeyEnv) {
+    EnvGuard envGuard;
+    envGuard.set("PRIORITY_API_KEY", "EFGH");
+    std::string modelName = "test_name";
+    std::string modelPath = "model_path";
+    std::string rest_port = "8080";
+    const char* n_argv[] = {
+        (char*)"ovms",
+        (char*)"--model_path",
+        (char*)modelPath.c_str(),
+        (char*)"--model_name",
+        (char*)modelName.c_str(),
+        (char*)"--rest_port",
+        (char*)rest_port.c_str(),
+    };
+
+    int arg_count = 7;
+    ConstructorEnabledConfig config;
+    config.parse(arg_count, n_argv);
+
+    ASSERT_EQ(config.getServerSettings().priorityApiKey, "EFGH");
 }
 
 class OvmsParamsTest : public ::testing::Test {
@@ -3350,6 +3401,43 @@ TEST(OvmsGraphCliParserTest, noneParserNamesAreAccepted) {
     EXPECT_EQ(graphSettings.toolParser.value(), "none");
     ASSERT_TRUE(graphSettings.reasoningParser.has_value());
     EXPECT_EQ(graphSettings.reasoningParser.value(), "none");
+}
+
+TEST(OvmsGraphCliParserTest, PrioritySchedulingOptionsAreParsed) {
+    ovms::HFSettingsImpl hfSettings;
+    ovms::GraphCLIParser parser;
+    std::vector<std::string> args = {
+        "--priority_scheduling_preemption_mode", "keep_if_possible",
+        "--priority_scheduling_preemption_threshold", "3",
+        "--priority_scheduling_max_lower_priority_tokens_per_step", "64",
+        "--share_in_flight_prefix", "true"};
+    parser.parse(args);
+    EXPECT_NO_THROW(parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model"));
+    auto& graphSettings = std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings);
+    ASSERT_TRUE(graphSettings.prioritySchedulingPreemptionMode.has_value());
+    EXPECT_EQ(graphSettings.prioritySchedulingPreemptionMode.value(), "KEEP_IF_POSSIBLE");
+    ASSERT_TRUE(graphSettings.prioritySchedulingPreemptionThreshold.has_value());
+    EXPECT_EQ(graphSettings.prioritySchedulingPreemptionThreshold.value(), 3);
+    ASSERT_TRUE(graphSettings.prioritySchedulingMaxLowerPriorityTokensPerStep.has_value());
+    EXPECT_EQ(graphSettings.prioritySchedulingMaxLowerPriorityTokensPerStep.value(), 64u);
+    EXPECT_EQ(graphSettings.shareInFlightPrefix, "true");
+}
+
+TEST(OvmsGraphCliParserTest, PrioritySchedulingOptionsAreValidated) {
+    ovms::HFSettingsImpl hfSettings;
+    ovms::GraphCLIParser parser;
+    parser.parse({"--priority_scheduling_preemption_mode", "invalid"});
+    EXPECT_THROW(parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model"), std::invalid_argument);
+
+    ovms::HFSettingsImpl thresholdSettings;
+    ovms::GraphCLIParser thresholdParser;
+    thresholdParser.parse({"--priority_scheduling_preemption_threshold", "0"});
+    EXPECT_THROW(thresholdParser.prepare(ovms::HF_PULL_MODE, thresholdSettings, "test_model"), std::invalid_argument);
+
+    ovms::HFSettingsImpl sharingSettings;
+    ovms::GraphCLIParser sharingParser;
+    sharingParser.parse({"--enable_prefix_caching", "false", "--share_in_flight_prefix", "true"});
+    EXPECT_THROW(sharingParser.prepare(ovms::HF_PULL_MODE, sharingSettings, "test_model"), std::invalid_argument);
 }
 
 TEST(OvmsGraphCliParserTest, draftSourceModelIsParsed) {

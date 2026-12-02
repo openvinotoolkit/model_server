@@ -23,8 +23,9 @@ See also:
 - [Securing models with OVSA](https://docs.openvino.ai/2026/about-openvino/openvino-ecosystem/openvino-project/openvino-security-add-on.html)
 
 ---
-Generative endpoints starting with `/v3`, might be restricted with authorization and API key. It can be set during the server initialization with a parameter `api_key_file` or environment variable `API_KEY`. 
-The `api_key_file` should contain a path to the file containing the value of API key. The content of the file first line is used. If parameter api_key_file and variable  API_KEY are not set, the server will not require any authorization. The client should send the API key inside the `Authorization` header as `Bearer <api_key>`.
+Generative endpoints starting with `/v3` may be restricted with API-key authorization. Configure normal requests with `api_key_file` or `API_KEY`, and optionally configure fast-priority requests with `priority_api_key_file` or `PRIORITY_API_KEY`.
+
+Each file's first line is used as the key. The normal key authorizes normal-priority requests. The priority key authorizes both normal and fast-priority requests. A normal key cannot make a request with `service_tier="fast"`. If neither key is configured, authorization is disabled and no key restriction applies. The client sends the selected key in the `Authorization` header as `Bearer <api_key>`.
 
 OVMS supports multimodal models with image inputs provided as URL. However, to prevent Request Forgery (SSRF) attacks, all the URLs are restricted by default. To allow fetching image from specific domains use `--allowed_media_domains` parameter described [here](parameters.md). Also, consider setting OVMS_MEDIA_URL_ALLOW_REDIRECTS=1 to allow HTTP redirects, by default disabled to prevent from bypassing domain restrictions. 
 

@@ -44,6 +44,7 @@ namespace ovms {
 
 constexpr const char* CONFIG_MANAGEMENT_HELP_GROUP{"config management"};
 constexpr const char* API_KEY_ENV_VAR{"API_KEY"};
+constexpr const char* PRIORITY_API_KEY_ENV_VAR{"PRIORITY_API_KEY"};
 constexpr const char* MODEL_CONFIG_FILENAME{"config.json"};
 constexpr const char* MODEL_INDEX_FILENAME{"model_index.json"};
 
@@ -220,7 +221,11 @@ std::variant<bool, std::pair<int, std::string>> CLIParser::parse(int argc, const
             ("api_key_file",
                 "path to the text file containing API key for authentication for generative endpoints. If not set, authentication is disabled.",
                 cxxopts::value<std::string>()->default_value(""),
-                "API_KEY");
+                "API_KEY")
+            ("priority_api_key_file",
+                "path to the text file containing the API key authorized for both normal and fast generative requests.",
+                cxxopts::value<std::string>()->default_value(""),
+                "PRIORITY_API_KEY");
 
         options->add_options("multi model")
             ("config_path",
@@ -692,6 +697,27 @@ void CLIParser::prepareServer(ServerSettingsImpl& serverSettings) {
         const char* envApiKey = std::getenv(API_KEY_ENV_VAR);
         if (envApiKey != nullptr) {
             serverSettings.apiKey = envApiKey;
+        }
+    }
+
+    std::filesystem::path priorityApiKeyFile = result->operator[]("priority_api_key_file").as<std::string>();
+    serverSettings.priorityApiKey = "";
+    if (!priorityApiKeyFile.empty()) {
+        std::ifstream file(priorityApiKeyFile);
+        if (file.is_open()) {
+            std::getline(file, serverSettings.priorityApiKey);
+            size_t endpos = serverSettings.priorityApiKey.find_last_not_of(" \n\r\t");
+            if (endpos != std::string::npos) {
+                serverSettings.priorityApiKey = serverSettings.priorityApiKey.substr(0, endpos + 1);
+            }
+            file.close();
+        } else {
+            throw std::filesystem::filesystem_error("Error reading priority API key file: Unable to open file ", priorityApiKeyFile, std::error_code(2, std::generic_category()));
+        }
+    } else {
+        const char* envPriorityApiKey = std::getenv(PRIORITY_API_KEY_ENV_VAR);
+        if (envPriorityApiKey != nullptr) {
+            serverSettings.priorityApiKey = envPriorityApiKey;
         }
     }
 }

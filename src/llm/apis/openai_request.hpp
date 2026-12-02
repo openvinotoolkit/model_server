@@ -33,6 +33,11 @@
 #include "tool_schema_wrapper.hpp"
 
 namespace ovms {
+enum class OpenAIServiceTier {
+    NORMAL,
+    FAST,
+};
+
 struct StreamOptions {
     bool includeUsage = false;
 };
@@ -48,6 +53,7 @@ struct OpenAIRequest {
     std::optional<std::string> prompt{std::nullopt};
     bool stream{false};
     StreamOptions streamOptions;
+    OpenAIServiceTier serviceTier{OpenAIServiceTier::NORMAL};
     std::string model;
     std::optional<int> maxTokens{std::nullopt};
     bool logprobs{false};

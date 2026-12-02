@@ -627,6 +627,22 @@ absl::Status OpenAIApiHandler::parseCommonPart(std::optional<uint32_t> maxTokens
         }
     }
 
+    const auto serviceTierIt = doc.FindMember("service_tier");
+    if (serviceTierIt != doc.MemberEnd() && !serviceTierIt->value.IsNull()) {
+        if (endpoint != Endpoint::CHAT_COMPLETIONS && endpoint != Endpoint::RESPONSES)
+            return absl::InvalidArgumentError("service_tier is supported only for chat/completions and responses");
+        if (!serviceTierIt->value.IsString())
+            return absl::InvalidArgumentError("service_tier is not a string");
+        const std::string serviceTier = serviceTierIt->value.GetString();
+        if (serviceTier == "normal" || serviceTier == "default" || serviceTier == "auto") {
+            request.serviceTier = OpenAIServiceTier::NORMAL;
+        } else if (serviceTier == "fast" || serviceTier == "priority") {
+            request.serviceTier = OpenAIServiceTier::FAST;
+        } else {
+            return absl::InvalidArgumentError("service_tier must be one of: normal, fast");
+        }
+    }
+
     // model: string; required
     it = doc.FindMember("model");
     if (it != doc.MemberEnd()) {

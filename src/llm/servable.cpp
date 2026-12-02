@@ -222,6 +222,9 @@ absl::Status GenAiServable::parseRequest(std::shared_ptr<GenAiServableExecutionC
         SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Failed to parse request: {}", status.message());
         return status;
     }
+    if (executionContext->apiHandler->getRequest().serviceTier == OpenAIServiceTier::FAST && !getProperties()->prioritySchedulingEnabled) {
+        return absl::InvalidArgumentError("service_tier fast requires a continuous-batching node with priority_scheduling_config enabled");
+    }
 
     auto inputRequestResult = executionContext->apiHandler->extractInputRequest();
     if (!inputRequestResult.ok()) {

@@ -199,6 +199,30 @@ static Status createTextGenerationGraphTemplate(const std::string& directoryPath
         oss << R"(
             cache_interval_multiplier: )" << graphSettings.cacheIntervalMultiplier.value() << R"(,)";
     }
+    if (graphSettings.prioritySchedulingPreemptionMode.has_value() ||
+        graphSettings.prioritySchedulingPreemptionThreshold.has_value() ||
+        graphSettings.prioritySchedulingMaxLowerPriorityTokensPerStep.has_value()) {
+        oss << R"(
+            priority_scheduling_config: {)";
+        if (graphSettings.prioritySchedulingPreemptionMode.has_value()) {
+            oss << R"(
+                preemption_mode: )" << graphSettings.prioritySchedulingPreemptionMode.value() << R"(,)";
+        }
+        if (graphSettings.prioritySchedulingPreemptionThreshold.has_value()) {
+            oss << R"(
+                preemption_threshold: )" << graphSettings.prioritySchedulingPreemptionThreshold.value() << R"(,)";
+        }
+        if (graphSettings.prioritySchedulingMaxLowerPriorityTokensPerStep.has_value()) {
+            oss << R"(
+                max_lower_priority_tokens_per_step: )" << graphSettings.prioritySchedulingMaxLowerPriorityTokensPerStep.value() << R"(,)";
+        }
+        oss << R"(
+            })";
+    }
+    if (graphSettings.shareInFlightPrefix == "true") {
+        oss << R"(
+            share_in_flight_prefix: true,)";
+    }
     if (graphSettings.inputVideoFps.has_value() || graphSettings.inputVideoMaxFrames.has_value()) {
         oss << R"(
             input_vision: {)";

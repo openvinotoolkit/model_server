@@ -212,6 +212,36 @@ TEST_F(HttpOpenAIHandlerAuthorizationTest, MissingApiKey) {
     ASSERT_EQ(status, ovms::StatusCode::UNAUTHORIZED) << status.string();
 }
 
+TEST_F(HttpOpenAIHandlerAuthorizationTest, NormalApiKeyCannotMakeFastRequest) {
+    std::string requestBody = R"(
+        {
+            "model": "gpt",
+            "service_tier": "fast",
+            "messages": []
+        }
+    )";
+    comp.headers["authorization"] = "Bearer 1234";
+    auto stream = std::make_shared<MockedServerRequestInterface>();
+    auto multiPartParser = std::make_shared<MockedMultiPartParser>();
+    auto status = handler->processOpenAI(endpoint, comp, response, requestBody, responseComponents,
+        std::static_pointer_cast<ovms::HttpAsyncWriter>(stream), multiPartParser);
+    ASSERT_EQ(status, ovms::StatusCode::UNAUTHORIZED) << status.string();
+}
+
+TEST_F(HttpOpenAIHandlerAuthorizationTest, PriorityApiKeyCanMakeNormalAndFastRequests) {
+    handler = std::make_unique<ovms::HttpRestApiHandler>(server, 5, "1234", "5678");
+    auto stream = std::make_shared<MockedServerRequestInterface>();
+    auto multiPartParser = std::make_shared<MockedMultiPartParser>();
+    const auto streamPtr = std::static_pointer_cast<ovms::HttpAsyncWriter>(stream);
+
+    for (const std::string serviceTier : {"normal", "fast"}) {
+        std::string requestBody = "{\"model\":\"gpt\",\"service_tier\":\"" + serviceTier + "\",\"messages\":[]}";
+        comp.headers["authorization"] = "Bearer 5678";
+        const auto status = handler->processOpenAI(endpoint, comp, response, requestBody, responseComponents, streamPtr, multiPartParser);
+        ASSERT_EQ(status, ovms::StatusCode::OK) << status.string();
+    }
+}
+
 TEST_F(HttpOpenAIHandlerTest, Unary) {
     std::string requestBody = R"(
         {
@@ -869,6 +899,16 @@ protected:
             std::move(allowedLocalMediaPath), std::move(allowedMediaDomains));
     }
 };
+
+TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ServiceTierParsesNormalAndFast) {
+    auto normalHandler = parseCurrentRequest(createTextRequest("hello", R"(,"service_tier":"normal")"));
+    ASSERT_NE(normalHandler, nullptr);
+    EXPECT_EQ(normalHandler->getRequest().serviceTier, ovms::OpenAIServiceTier::NORMAL);
+
+    auto fastHandler = parseCurrentRequest(createTextRequest("hello", R"(,"service_tier":"fast")"));
+    ASSERT_NE(fastHandler, nullptr);
+    EXPECT_EQ(fastHandler->getRequest().serviceTier, ovms::OpenAIServiceTier::FAST);
+}
 
 TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ResponseFormatContinuesImplicitReasoningBeforeFinalAnswer) {
     auto apiHandler = parseCurrentRequest(responseFormatRequest(""), "qwen3coder", "qwen3");

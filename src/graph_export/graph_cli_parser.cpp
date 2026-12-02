@@ -103,6 +103,22 @@ void GraphCLIParser::createOptions() {
             "Multiplier for the KV cache block interval. Controls the granularity of cache allocation. Default: unset.",
             cxxopts::value<uint64_t>(),
             "CACHE_INTERVAL_MULTIPLIER")
+        ("priority_scheduling_preemption_mode",
+            "Priority scheduling preemption mode: KEEP or KEEP_IF_POSSIBLE.",
+            cxxopts::value<std::string>(),
+            "PRIORITY_SCHEDULING_PREEMPTION_MODE")
+        ("priority_scheduling_preemption_threshold",
+            "Minimum priority difference that permits KV cache preemption. Must be at least 1.",
+            cxxopts::value<int64_t>(),
+            "PRIORITY_SCHEDULING_PREEMPTION_THRESHOLD")
+        ("priority_scheduling_max_lower_priority_tokens_per_step",
+            "Maximum lower-priority tokens scheduled together with the highest active priority.",
+            cxxopts::value<uint64_t>(),
+            "PRIORITY_SCHEDULING_MAX_LOWER_PRIORITY_TOKENS_PER_STEP")
+        ("share_in_flight_prefix",
+            "Share a prompt prefix computed concurrently by multiple requests. Default false.",
+            cxxopts::value<std::string>()->default_value("false"),
+            "SHARE_IN_FLIGHT_PREFIX")
         ("input_video_fps",
             "Sampling rate for encoded video inputs. Must be greater than zero. Default: unset (frames are retained up to input_video_max_frames).",
             cxxopts::value<float>(),
@@ -217,6 +233,31 @@ void GraphCLIParser::prepare(OvmsServerMode serverMode, HFSettingsImpl& hfSettin
         graphSettings.enableToolGuidedGeneration = result->operator[]("enable_tool_guided_generation").as<std::string>();
         if (result->count("cache_interval_multiplier")) {
             graphSettings.cacheIntervalMultiplier = result->operator[]("cache_interval_multiplier").as<uint64_t>();
+        }
+        if (result->count("priority_scheduling_preemption_mode")) {
+            std::string mode = result->operator[]("priority_scheduling_preemption_mode").as<std::string>();
+            std::transform(mode.begin(), mode.end(), mode.begin(), [](unsigned char ch) { return std::toupper(ch); });
+            if (mode != "KEEP" && mode != "KEEP_IF_POSSIBLE") {
+                throw std::invalid_argument("Unsupported priority scheduling preemption mode: \"" + mode + "\". Supported modes are KEEP, KEEP_IF_POSSIBLE");
+            }
+            graphSettings.prioritySchedulingPreemptionMode = std::move(mode);
+        }
+        if (result->count("priority_scheduling_preemption_threshold")) {
+            const int64_t threshold = result->operator[]("priority_scheduling_preemption_threshold").as<int64_t>();
+            if (threshold < 1) {
+                throw std::invalid_argument("priority_scheduling_preemption_threshold must be at least 1");
+            }
+            graphSettings.prioritySchedulingPreemptionThreshold = threshold;
+        }
+        if (result->count("priority_scheduling_max_lower_priority_tokens_per_step")) {
+            graphSettings.prioritySchedulingMaxLowerPriorityTokensPerStep = result->operator[]("priority_scheduling_max_lower_priority_tokens_per_step").as<uint64_t>();
+        }
+        graphSettings.shareInFlightPrefix = result->operator[]("share_in_flight_prefix").as<std::string>();
+        if (graphSettings.shareInFlightPrefix != "true" && graphSettings.shareInFlightPrefix != "false") {
+            throw std::invalid_argument("share_in_flight_prefix must be true or false");
+        }
+        if (graphSettings.shareInFlightPrefix == "true" && graphSettings.enablePrefixCaching != "true") {
+            throw std::invalid_argument("share_in_flight_prefix requires enable_prefix_caching=true");
         }
         if (result->count("input_video_fps")) {
             const float fps = result->operator[]("input_video_fps").as<float>();

@@ -56,7 +56,8 @@ Configuration options for the server are defined only via command-line options a
 | `allowed_headers` | `string` (default: *) | Comma-separated list of allowed headers in CORS requests. |
 | `allowed_methods` | `string` (default: *) | Comma-separated list of allowed methods in CORS requests. |
 | `allowed_origins` | `string` (default: *) | Comma-separated list of allowed origins in CORS requests. |
-| `api_key_file` | `string` | Path to the text file with the API key for generative endpoints `/v3/`. The value of first line is used. If not specified, server is using environment variable API_KEY. If not set, requests will not require authorization.| 
+| `api_key_file` | `string` | Path to a text file containing the normal API key for generative endpoints. The first line is used. If not specified, the server uses the `API_KEY` environment variable. A normal key authorizes normal-priority requests. |
+| `priority_api_key_file` | `string` | Path to a text file containing the priority API key. The first line is used. If not specified, the server uses the `PRIORITY_API_KEY` environment variable. A priority key authorizes normal and fast-priority requests. If neither API key is configured, requests do not require authorization. |
 | `allowed_local_media_path` | `string` | Path to the directory containing image and encoded-video files to include in requests. If unset, local filesystem media in requests is not supported.|
 | `allowed_media_domains` | `string` | Comma separated list of media domains from which URLs can be used as input for LLMs. Set to \"all\" to disable this restriction. If unset, remote media URLs in requests are not supported.|
 | `verbose_response` | `NA` | When enabled, responses include an extra `__verbose` object with additional debug information. Applies for text generation models |
@@ -172,6 +173,10 @@ Task specific parameters for different tasks (text generation/image generation/e
 | `--chat_template_engine` | `string` | Chat template renderer: `jinja` or `minja`. Defaults to Jinja when Python is available, otherwise Minja. An explicitly selected engine requires a compatible chat template; Jinja also requires Python. |
 | `--enable_tool_guided_generation`     | `bool`       | Enables enforcing tool schema during generation. Requires setting response parser. Default: false.                         |
 | `--cache_interval_multiplier`         | `integer`    | Multiplier for the KV cache block interval. Controls the granularity of cache allocation. Default: adaptive for the model.                  |
+| `--priority_scheduling_preemption_mode` | `string` | Priority scheduling preemption mode. Choices: `KEEP`, `KEEP_IF_POSSIBLE`. Default: `KEEP`. |
+| `--priority_scheduling_preemption_threshold` | `integer` | Minimum priority difference that permits KV cache preemption. Must be at least 1. Default: 1. |
+| `--priority_scheduling_max_lower_priority_tokens_per_step` | `integer` | Maximum lower-priority tokens that may be scheduled together with the highest active priority. Default: unlimited. |
+| `--share_in_flight_prefix` | `bool` | Shares a prompt prefix computed concurrently by multiple requests. Requires `--enable_prefix_caching=true`. Default: false. |
 | `--input_video_fps`                   | `float`      | Sampling rate for encoded video inputs. Must be greater than zero. Default: unset (frames are retained up to `--input_video_max_frames`). Encoded-video output is also subject to the request-wide [`--max_video_decode_pixels`](#input-media-decode-protection) budget. |
 | `--input_video_max_frames`            | `integer`    | Maximum number of frames retained from one encoded video or supplied in a frame array. Must be greater than zero. Default: 32. Encoded-video output is also subject to the request-wide [`--max_video_decode_pixels`](#input-media-decode-protection) budget. |
 

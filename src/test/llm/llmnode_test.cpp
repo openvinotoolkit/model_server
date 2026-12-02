@@ -6545,6 +6545,20 @@ TEST(BaseGenerationConfigBuilderTest, TopKNotChangedWhenSamplingDisabled) {
     EXPECT_EQ(builder.getConfig().top_k, std::numeric_limits<size_t>::max());
 }
 
+TEST(BaseGenerationConfigBuilderTest, ServiceTierMapsToGenerationPriority) {
+    ov::genai::GenerationConfig baseConfig;
+    BaseGenerationConfigBuilder normalBuilder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
+    OpenAIRequest normalRequest;
+    normalBuilder.parseConfigFromRequest(normalRequest);
+    EXPECT_EQ(normalBuilder.getConfig().priority, 0);
+
+    BaseGenerationConfigBuilder fastBuilder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
+    OpenAIRequest fastRequest;
+    fastRequest.serviceTier = OpenAIServiceTier::FAST;
+    fastBuilder.parseConfigFromRequest(fastRequest);
+    EXPECT_EQ(fastBuilder.getConfig().priority, 1);
+}
+
 TEST(BaseGenerationConfigBuilderTest, SeedRandomizedWhenOmittedDuringSampling) {
     ov::genai::GenerationConfig baseConfig;
     OpenAIRequest request;
