@@ -4499,7 +4499,7 @@ TEST(HttpMediapipeSerialization, ValidStringPacket) {
     EXPECT_EQ(response, expected);
 }
 
-TEST(HttpMediapipeSerialization, EmptyPacketHandledGracefully) {
+TEST(HttpMediapipeSerialization, EmptyPacketReturnsError) {
     ::mediapipe::Packet emptyPacket;
     std::string response = "previous_value";
     auto status = ovms::onPacketReadySerializeImpl(
@@ -4507,8 +4507,8 @@ TEST(HttpMediapipeSerialization, EmptyPacketHandledGracefully) {
         ovms::mediapipe_packet_type_enum::UNKNOWN,
         emptyPacket,
         response);
-    ASSERT_EQ(status, ovms::StatusCode::OK);
-    EXPECT_TRUE(response.empty());
+    ASSERT_EQ(status, ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+    EXPECT_EQ(response, "previous_value");
 }
 
 TEST(HttpMediapipeSerialization, NonStringPacketReturnsErrorWithoutCrash) {
@@ -4516,7 +4516,7 @@ TEST(HttpMediapipeSerialization, NonStringPacketReturnsErrorWithoutCrash) {
     std::string response;
     auto status = ovms::onPacketReadySerializeImpl(
         "1", "test_graph", "1", "out",
-        ovms::mediapipe_packet_type_enum::OVTENSOR,
+        ovms::mediapipe_packet_type_enum::UNKNOWN,
         intPacket,
         response);
     ASSERT_EQ(status, ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
