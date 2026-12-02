@@ -199,7 +199,9 @@ var
 begin
   LogText := MessageText;
 
-  if WizardSilent() or UninstallSilent() then
+  // Setup-only helper: every call site runs during Setup (InitializeSetup,
+  // NextButtonClick, CurStepChanged, button-click handlers)
+  if WizardSilent() then
   begin
     SaveStringToFile(GetSetupLogPath,
       '[SETUP] ' + LogText + #13#10,

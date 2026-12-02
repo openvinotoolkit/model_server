@@ -254,45 +254,48 @@ def restore_registered_install_dir(value: str) -> None:
 
 
 _OVMS_REGISTRY_SUBKEY = r"Software\OpenVINO\OVMS"
+_OVMS_UNINSTALL_SUBKEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{9F35B167-C72A-4E1D-93E9-448CE4AE5270}_is1"
 
 
-def backup_registry_key() -> dict[str, str] | None:
-    """Snapshots every value under HKCU\\Software\\OpenVINO\\OVMS, or returns None if the key does
-    not exist. Used to fully preserve a real managed install's registry state (InstallDir,
-    DataDir, Version, and anything else that might be added later) across a test that needs the
-    key to be temporarily absent/overwritten."""
+def backup_registry_key(subkey: str = _OVMS_REGISTRY_SUBKEY) -> dict[str, tuple[object, int]] | None:
+    """Snapshots every value (and its registry type) under HKCU\\<subkey>, or returns None if the
+    key does not exist. Used to fully preserve a real managed install's registry state (e.g. the
+    custom Software\\OpenVINO\\OVMS key, or Inno Setup's auto-generated Add/Remove Programs
+    Uninstall\\{AppId}_is1 key, which also carries non-string DWORD values like NoModify/
+    EstimatedSize) across a test that needs the key to be temporarily absent/overwritten."""
     import winreg  # pylint: disable=import-outside-toplevel,import-error  # Windows-only module
     try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _OVMS_REGISTRY_SUBKEY) as key:
-            values: dict[str, str] = {}
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, subkey) as key:
+            values: dict[str, tuple[object, int]] = {}
             index = 0
             while True:
                 try:
-                    name, data, _ = winreg.EnumValue(key, index)
+                    name, data, value_type = winreg.EnumValue(key, index)
                 except OSError:
                     break
-                values[name] = data
+                values[name] = (data, value_type)
                 index += 1
             return values
     except FileNotFoundError:
         return None
 
 
-def restore_registry_key(values: dict[str, str] | None) -> None:
-    """Deletes HKCU\\Software\\OpenVINO\\OVMS if present, then recreates it with exactly the
-    values captured by a prior backup_registry_key() call, or leaves it absent if values is None.
-    Pairs with backup_registry_key() to make a real registered install's registry state survive a
-    test that needs the key temporarily cleared or overwritten."""
+def restore_registry_key(subkey: str, values: dict[str, tuple[object, int]] | None) -> None:
+    """Deletes HKCU\\<subkey> if present, then recreates it with exactly the values/types captured
+    by a prior backup_registry_key() call, or leaves it absent if values is None. Pairs with
+    backup_registry_key() to make a real managed install's registry state survive a test that
+    needs the key temporarily cleared or overwritten."""
     import winreg  # pylint: disable=import-outside-toplevel,import-error  # Windows-only module
     try:
-        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, _OVMS_REGISTRY_SUBKEY)
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, subkey)
     except FileNotFoundError:
         pass
     if values is None:
         return
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _OVMS_REGISTRY_SUBKEY) as key:
-        for name, data in values.items():
-            winreg.SetValueEx(key, name, 0, winreg.REG_SZ, data)
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, subkey) as key:
+        for name, (data, value_type) in values.items():
+            winreg.SetValueEx(key, name, 0, value_type, data)
+
 
 
 def clean_stale_ovms_installer_path_entries() -> list[str]:
@@ -641,12 +644,16 @@ def existing_install_legacy_migration_check(installer: Path, work_root: Path) ->
     while the registry's InstallDir is updated to point at the new location.
 
     If a real managed OVMS install is already registered on this machine (e.g. a developer's own
-    install, or a leftover from a previous local run), its full registry state (InstallDir,
-    DataDir, Version, ...) is snapshotted and the key is cleared so the installer's own
-    existing-install detection has a clean slate to exercise for real, instead of this case being
-    skipped. The real registry state is always restored in the finally block below, after this
-    test's own throwaway installs have uninstalled and cleaned up after themselves."""
-    real_install_registry = backup_registry_key()
+    install, or a leftover from a previous local run), its full registry state is snapshotted —
+    both the custom Software\\OpenVINO\\OVMS key (InstallDir, DataDir, Version, ...) and Inno
+    Setup's auto-generated Add/Remove Programs Uninstall\\{AppId}_is1 key (UninstallString and
+    friends), since this test's own synthetic installs/uninstalls overwrite and ultimately delete
+    both keys for real — and both keys are cleared so the installer's own existing-install
+    detection has a clean slate to exercise for real, instead of this case being skipped. Both
+    keys' real state are always restored in the finally block below, after this test's own
+    throwaway installs have uninstalled and cleaned up after themselves."""
+    real_install_registry = backup_registry_key(_OVMS_REGISTRY_SUBKEY)
+    real_uninstall_registry = backup_registry_key(_OVMS_UNINSTALL_SUBKEY)
 
     install_dir_a = work_root / "legacy_install_a"
     install_dir_b = work_root / "legacy_install_b"
@@ -663,7 +670,9 @@ def existing_install_legacy_migration_check(installer: Path, work_root: Path) ->
 
     try:
         if real_install_registry is not None:
-            restore_registry_key(None)
+            restore_registry_key(_OVMS_REGISTRY_SUBKEY, None)
+        if real_uninstall_registry is not None:
+            restore_registry_key(_OVMS_UNINSTALL_SUBKEY, None)
 
         install_non_multiinstance(install_dir_a, log_a)
 
@@ -699,8 +708,9 @@ def existing_install_legacy_migration_check(installer: Path, work_root: Path) ->
         summary = (f"First install registered at {install_dir_a}; second install to a different /DIR was "
                   f"detected as an existing install, preserved it on disk (logged), re-registered at "
                   f"{install_dir_b}, and {ready_summary}")
-        if real_install_registry is not None:
-            summary += ("; the real pre-existing managed install's registry state was backed up, "
+        if real_install_registry is not None or real_uninstall_registry is not None:
+            summary += ("; the real pre-existing managed install's registry state (both the custom "
+                       "OVMS key and the Add/Remove Programs uninstall key) was backed up, "
                        "temporarily cleared for this test, and is restored below")
         return summary
     finally:
@@ -729,9 +739,17 @@ def existing_install_legacy_migration_check(installer: Path, work_root: Path) ->
                  "-SetupLogPath", str(work_root / "legacy_cleanup_set_path.log")], timeout=30)
         shutil.rmtree(install_dir_a, ignore_errors=True)
         # Always restore the real pre-existing managed install's registry state last, after this
-        # test's own installs have been fully uninstalled/cleaned up above.
+        # test's own installs have been fully uninstalled/cleaned up above. Both keys must be
+        # restored: install_dir_b's own uninstaller (run above) deletes both the custom OVMS key
+        # and, via Inno's own built-in Add/Remove Programs cleanup, the Uninstall\{AppId}_is1 key
+        # -- leaving either one unrestored corrupts the real install's existing-install detection
+        # on its next real run (QueryExistingManagedInstall finds the custom key but no matching
+        # UninstallString, logging "uninstaller could not be found").
         if real_install_registry is not None:
-            restore_registry_key(real_install_registry)
+            restore_registry_key(_OVMS_REGISTRY_SUBKEY, real_install_registry)
+        if real_uninstall_registry is not None:
+            restore_registry_key(_OVMS_UNINSTALL_SUBKEY, real_uninstall_registry)
+
 
 
 def invalid_components_check(installer: Path, work_root: Path) -> str:
