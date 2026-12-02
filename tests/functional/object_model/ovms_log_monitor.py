@@ -110,7 +110,7 @@ class OvmsLogMonitor(LogMonitor):
     def _get_log_models_loaded(self, models):
         result = []
         for model in models or []:
-            if model.is_hf_direct_load:
+            if model.is_hf_direct_load or (model.is_generative and not model.is_mediapipe):
                 result.append(OvmsMessages.MEDIAPIPE_PIPELINE_VALIDATION_PASS_MSG.format(model.name))
             elif model.is_mediapipe:
                 result.append(OvmsMessages.MEDIAPIPE_PIPELINE_VALIDATION_PASS_MSG.format(model.name))

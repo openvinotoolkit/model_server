@@ -105,6 +105,13 @@ class GenerativeModel(ModelInfo):
         return
 
     def prepare_input_data(self, batch_size=None, input_key=None, dataset=None, input_data_type=None):
+        if self.inputs is None:
+            # No node wrapper prepared the inputs, e.g. model started directly with the command line options.
+            dataset_obj = dataset if dataset is not None else self.get_default_dataset()
+            dataset_obj = dataset_obj() if isinstance(dataset_obj, type) else dataset_obj
+            if input_data_type == "string":
+                return {"input": dataset_obj.get_string_data()}
+            return {"input": dataset_obj.get_data(None, None, None)}
         if dataset is not None:
             input_data = {input_name: dataset().get_data(None, None, None) for input_name in self.input_names}
         elif input_data_type == "string":

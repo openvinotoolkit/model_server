@@ -80,6 +80,8 @@ class OvmsParams(object):
     remove_from_config: bool = False
     resolution: str = None
     cache_size: int = None
+    tool_parser: str = None
+    reasoning_parser: str = None
 
     def __post_init__(self):
         if self.models is not None:

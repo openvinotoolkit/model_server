@@ -14,6 +14,9 @@
 # limitations under the License.
 #
 
+UNSUPPORTED_PARSER_NAME = "nonexistent_parser"
+
+
 class GenerativeAIFiles:
     CHAT_TEMPLATE_JINJA = "chat_template.jinja"
     TEMPLATE_JINJA = "template.jinja"

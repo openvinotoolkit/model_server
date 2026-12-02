@@ -448,6 +448,14 @@ class OvmsMessages:
     EMBEDDINGS_APPLYING_POOLING = "Applying {} pooling to embeddings output"
     AUTO_DETECTED_TOOL_PARSER = "Auto-detected tool_parser: {}"
     AUTO_DETECTED_REASONING_PARSER = "Auto-detected reasoning_parser: {}"
+    UNSUPPORTED_TOOL_PARSER = 'Unsupported tool_parser "{}" specified in graph configuration. ' \
+                              'Supported tool parsers are:'
+    UNSUPPORTED_REASONING_PARSER = 'Unsupported reasoning_parser "{}" specified in graph configuration. ' \
+                                   'Supported reasoning parsers are:'
+    TOOL_PARSER_DISABLED = "Tool parser explicitly disabled"
+    REASONING_PARSER_DISABLED = "Reasoning parser explicitly disabled"
+    UNSUPPORTED_TOOL_PARSER_CLI = 'Unsupported tool_parser: "{}". Supported tool parsers are:'
+    UNSUPPORTED_REASONING_PARSER_CLI = 'Unsupported reasoning_parser: "{}". Supported reasoning parsers are:'
 
     EMPTY_RESPONSE_CONTENT = "Empty response content"
     FINISH_REASON_NULL = '"finish_reason":null'

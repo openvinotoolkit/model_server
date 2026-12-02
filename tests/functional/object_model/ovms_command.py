@@ -88,6 +88,8 @@ def create_ovms_command(
         "remove_from_config": remove_from_config,
         "resolution": resolution,
         "cache_size": cache_size,
+        "tool_parser": parameters.tool_parser,
+        "reasoning_parser": parameters.reasoning_parser,
     }
     if config_path is not None:
         if add_to_config or remove_from_config:
@@ -157,6 +159,8 @@ class OvmsCommand(object):
     resolution: str = None
     cache_size: int = None
     pooling: str = None
+    tool_parser: str = None
+    reasoning_parser: str = None
 
     def to_list(self):
         ovms_command, _ = Ovms.get_ovms_binary_paths(self.ovms_type, self.base_os)
@@ -206,6 +210,14 @@ class OvmsCommand(object):
             if self.cache_size is not None:
                 command_parts.append("--cache_size")
                 command_parts.append(str(self.cache_size))
+
+            if self.tool_parser is not None:
+                command_parts.append("--tool_parser")
+                command_parts.append(self.tool_parser)
+
+            if self.reasoning_parser is not None:
+                command_parts.append("--reasoning_parser")
+                command_parts.append(self.reasoning_parser)
 
             if self.model_path and self.config_path:
                 logger.debug("Both config_path and model_path with model_name not set!!!")
