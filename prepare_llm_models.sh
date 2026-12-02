@@ -60,7 +60,9 @@ else
     pip3 install -U pip
     pip3 install -U sentence_transformers==5.3.0 openvino-tokenizers
 fi
-mkdir -p $1
+mkdir -p "$1"
+exec 9>"$1/.model-cache.lock"
+flock -x 9
 
 # Dummy models are still actively being iterated on - always re-download a fresh copy
 # instead of skipping when already present, so local/CI caches can't go stale.

@@ -216,7 +216,7 @@ class BinaryInferenceRequest(InferenceRequest):
         request_header = json.dumps({"inputs": inputs}, separators=(",", ":"))
 
         # https://wiki.ith.intel.com/display/OVMS/Changes+in+KFS+BYTES+format
-        # https://github.com/openvinotoolkit/model_server/blob/main/docs/binary_input_kfs.md
+        # https://github.com/openvinotoolkit/model_server/blob/main/docs/binary_input.md
         if input_object is not None:
             _ovms_formatted_binary_objects = b"".join([len(x).to_bytes(4, "little") + x for x in input_object])
             binary_data = _ovms_formatted_binary_objects
