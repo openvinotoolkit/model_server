@@ -130,14 +130,14 @@ absl::Status OpenVINOModelServerSessionCalculator::Close(CalculatorContext* cc) 
 absl::Status OpenVINOModelServerSessionCalculator::Open(CalculatorContext* cc) {
     LOG(INFO) << "OpenVINOModelServerSessionCalculator Open start";
     for (CollectionItemId id = cc->Inputs().BeginId();
-         id < cc->Inputs().EndId(); ++id) {
+        id < cc->Inputs().EndId(); ++id) {
         if (!cc->Inputs().Get(id).Header().IsEmpty()) {
             cc->Outputs().Get(id).SetHeader(cc->Inputs().Get(id).Header());
         }
     }
     if (cc->OutputSidePackets().NumEntries() != 0) {
         for (CollectionItemId id = cc->InputSidePackets().BeginId();
-             id < cc->InputSidePackets().EndId(); ++id) {
+            id < cc->InputSidePackets().EndId(); ++id) {
             cc->OutputSidePackets().Get(id).Set(cc->InputSidePackets().Get(id));
         }
     }
@@ -150,7 +150,7 @@ absl::Status OpenVINOModelServerSessionCalculator::Open(CalculatorContext* cc) {
         std::unique_lock<std::mutex> lk(OpenVINOModelServerSessionCalculator::loadingMtx);
         bool isServerReady = false;
         bool isServerLive = false;
-        OVMS_ServerNew(&cserver);
+        ASSERT_CAPI_STATUS_NULL(OVMS_ServerNew(&cserver));
 
         ASSERT_CAPI_STATUS_NULL(OVMS_ServerLive(cserver, &isServerLive));
 
@@ -160,12 +160,12 @@ absl::Status OpenVINOModelServerSessionCalculator::Open(CalculatorContext* cc) {
             LOG(INFO) << "Will start new server";
             triedToStartOVMS = true;
             SettingsGuard guard;
-            OVMS_ServerSettingsNew(&guard.serverSettings);
-            OVMS_ModelsSettingsNew(&guard.modelsSettings);
-            OVMS_ServerSettingsSetGrpcPort(guard.serverSettings, 9178);
-            OVMS_ModelsSettingsSetConfigPath(guard.modelsSettings, options.server_config().c_str());
+            ASSERT_CAPI_STATUS_NULL(OVMS_ServerSettingsNew(&guard.serverSettings));
+            ASSERT_CAPI_STATUS_NULL(OVMS_ModelsSettingsNew(&guard.modelsSettings));
+            ASSERT_CAPI_STATUS_NULL(OVMS_ServerSettingsSetGrpcPort(guard.serverSettings, 9178));
+            ASSERT_CAPI_STATUS_NULL(OVMS_ModelsSettingsSetConfigPath(guard.modelsSettings, options.server_config().c_str()));
             LOG(INFO) << "state config file:" << options.server_config();
-            OVMS_ServerSettingsSetLogLevel(guard.serverSettings, OvmsLogLevel);
+            ASSERT_CAPI_STATUS_NULL(OVMS_ServerSettingsSetLogLevel(guard.serverSettings, OvmsLogLevel));
 
             ASSERT_CAPI_STATUS_NULL(OVMS_ServerStartFromConfigurationFile(cserver, guard.serverSettings, guard.modelsSettings));
 

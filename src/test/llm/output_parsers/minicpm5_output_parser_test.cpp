@@ -28,9 +28,9 @@
 using namespace ovms;
 
 #ifdef _WIN32
-const std::string minicpm5TokenizerPath = getWindowsRepoRootPath() + "\\src\\test\\llm_testing\\openbmb\\MiniCPM5-1B";
+const std::string minicpm5TokenizerPath = getWindowsRepoRootPath() + "\\src\\test\\llm_testing\\OpenVINO\\MiniCPM5-1B-int4-ov";
 #else
-const std::string minicpm5TokenizerPath = "/ovms/src/test/llm_testing/openbmb/MiniCPM5-1B";
+const std::string minicpm5TokenizerPath = "/ovms/src/test/llm_testing/OpenVINO/MiniCPM5-1B-int4-ov";
 #endif
 
 using ovms::ParameterType;
@@ -103,7 +103,7 @@ protected:
     }
 
     void SetUp() override {
-        outputParser = std::make_unique<OutputParser>(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas);
+        outputParser = std::make_unique<OutputParser>(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas, ovms::ModelGenerationContext{});
     }
 
     std::vector<int64_t> encodeInput(const std::string& input) {
@@ -256,13 +256,16 @@ TEST_F(Minicpm5OutputParserTest, ParseMixedStringAndIntegerParams) {
 }
 
 // In production, MiniCPM5's chat template appends <think> at the end of the
-// prompt; detectAndSetImplicitReasoningStart detects it and sets the parser
+// prompt; the detected reasoning context is applied to set the parser
 // into implicit reasoning mode. The model then outputs reasoning text directly
 // without emitting <think>, and terminates with </think>.
 // We simulate that here via setImplicitReasoningStart(true).
 TEST_F(Minicpm5OutputParserTest, ParseReasoningWithoutStartingTag) {
-    auto scopedParser = std::make_unique<OutputParser>(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas);
-    scopedParser->detectAndSetImplicitReasoningStart("Some text\n<|im_start|>assistant\n<think>");
+    auto scopedParser = std::make_unique<OutputParser>(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas, ovms::ModelGenerationContext{});
+    const std::string prompt = "Some text\n<|im_start|>assistant\n<think>";
+    const auto context = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("minicpm5"), prompt);
+    EXPECT_TRUE(context.reasoning.implicitStart);
+    scopedParser->setImplicitReasoningStart(context.reasoning.implicitStart);
 
     // Encode the reasoning text without BOS (in production these are generated
     // tokens, not prompt tokens — the model never emits <think> itself).
@@ -285,7 +288,7 @@ TEST_F(Minicpm5OutputParserTest, ParseWithThinkBlockHandledByReasoningParser) {
     constexpr int64_t thinkEndTokenId = 9;    // </think> token ID in MiniCPM5
 
     auto outputParserWithReasoning =
-        std::make_unique<OutputParser>(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas);
+        std::make_unique<OutputParser>(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas, ovms::ModelGenerationContext{});
 
     auto encode = [](ov::genai::Tokenizer& tok, const std::string& text) {
         auto tensor = tok.encode(text, ov::genai::add_special_tokens(false)).input_ids;
@@ -312,12 +315,12 @@ TEST_F(Minicpm5OutputParserTest, ParseWithThinkBlockHandledByReasoningParser) {
 
 TEST_F(Minicpm5OutputParserTest, RequiresSpecialTokens) {
     // Both parsers declare needsSpecialTokens via OutputParsingConfig.
-    Minicpm5ToolParser toolParser(*minicpm5Tokenizer, minicpm5ToolsSchemas);
+    Minicpm5ToolParser toolParser(*minicpm5Tokenizer, minicpm5ToolsSchemas, ModelGenerationContext{});
     EXPECT_TRUE(toolParser.getParsingConfig().needsSpecialTokens);
-    Minicpm5ReasoningParser reasoningParser(*minicpm5Tokenizer);
+    Minicpm5ReasoningParser reasoningParser(*minicpm5Tokenizer, std::nullopt, ModelGenerationContext{});
     EXPECT_TRUE(reasoningParser.getParsingConfig().needsSpecialTokens);
     EXPECT_NO_THROW({
-        OutputParser parser(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas);
+        OutputParser parser(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas, ovms::ModelGenerationContext{});
         (void)parser;
     });
 }

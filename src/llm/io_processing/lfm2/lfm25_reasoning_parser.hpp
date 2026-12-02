@@ -28,7 +28,7 @@ class Lfm25ReasoningParser : public Qwen3ReasoningParser {
 public:
     Lfm25ReasoningParser() = delete;
 
-    static OutputParsingConfig defaultParsingConfig() {
+    static OutputParsingConfig getDefaultReasoningParsingConfig() {
         OutputParsingConfig cfg;
         cfg.startTags = {"<think>"};
         cfg.tokenIdStartTags = {"<think>"};
@@ -39,8 +39,8 @@ public:
     }
 
     explicit Lfm25ReasoningParser(ov::genai::Tokenizer& tokenizer,
-        std::optional<OutputParsingConfig> configOverride = std::nullopt) :
+        std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
         Qwen3ReasoningParser(tokenizer,
-            configOverride.has_value() ? std::move(*configOverride) : defaultParsingConfig()) {}
+            configOverride.has_value() ? std::move(*configOverride) : getDefaultReasoningParsingConfig(), context) {}
 };
 }  // namespace ovms

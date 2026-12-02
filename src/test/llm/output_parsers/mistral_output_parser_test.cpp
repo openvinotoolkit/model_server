@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "../../../llm/io_processing/base_output_parser.hpp"
+#include "../../../llm/io_processing/generation_config_builder.hpp"
 #include "../../../llm/io_processing/output_parser.hpp"
 #include "output_parser_test_utils.hpp"
 #include "../../platform_utils.hpp"
@@ -26,10 +27,10 @@
 using namespace ovms;
 
 #ifdef _WIN32
-const std::string tokenizerPath = getWindowsRepoRootPath() + "\\src\\test\\llm_testing\\mistralai\\Mistral-7B-Instruct-v0.3";
+const std::string tokenizerPath = getWindowsRepoRootPath() + "\\src\\test\\llm_testing\\OpenVINO\\Mistral-7B-Instruct-v0.3-int4-ov";
 #else
 // Hardcoded for usage in docker container
-const std::string tokenizerPath = "/ovms/src/test/llm_testing/mistralai/Mistral-7B-Instruct-v0.3/";
+const std::string tokenizerPath = "/ovms/src/test/llm_testing/OpenVINO/Mistral-7B-Instruct-v0.3-int4-ov";
 #endif
 
 static ovms::ToolsSchemas_t EMPTY_TOOLS_SCHEMA = {};  // not used for mistral
@@ -54,9 +55,54 @@ protected:
     }
 
     void SetUp() override {
-        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*mistralTokenizer, "mistral", "", EMPTY_TOOLS_SCHEMA);
+        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*mistralTokenizer, "mistral", "", EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
     }
 };
+TEST_F(MistralOutputParserTest, ToolGuidanceValidatesAndParsesWithReasoning) {
+    for (const ToolChoiceMode choice : {ToolChoiceMode::Auto, ToolChoiceMode::Required, ToolChoiceMode::NamedFunction}) {
+        SCOPED_TRACE(static_cast<int>(choice));
+        OpenAIRequest request;
+        request.toolChoice = choice;
+        if (choice == ToolChoiceMode::NamedFunction)
+            request.toolChoiceFunctionName = "example_tool";
+        request.toolNameSchemaMap.emplace("example_tool", ToolSchemaWrapper{nullptr,
+                                                              R"({"type":"object","properties":{"arg1":{"type":"string"},"arg2":{"type":"integer"}},"required":["arg1","arg2"],"additionalProperties":false})"});
+        const std::string prompt = "<think>\n";
+        const auto context = determineModelGenerationContext(getDefaultReasoningParsingConfig("qwen3"), prompt);
+        GenerationConfigBuilder builder{{}, "mistral", choice == ToolChoiceMode::Auto, DecodingMethod::STANDARD};
+        builder.build(request, context, "qwen3", *mistralTokenizer);
+        ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
+
+        OutputParser parser(*mistralTokenizer, "mistral", "qwen3", EMPTY_TOOLS_SCHEMA, context);
+        const std::string call = R"({"name": "example_tool", "arguments": {"arg1":"value1","arg2":42}})";
+        const std::string calls = choice == ToolChoiceMode::Required ? call + ", " + call : call;
+        const auto encoded = mistralTokenizer->encode("thinking</think>[TOOL_CALLS][" + calls + "]", ov::genai::add_special_tokens(false)).input_ids;
+        const std::vector<int64_t> tokens(encoded.data<int64_t>(), encoded.data<int64_t>() + encoded.get_size());
+        const auto parsed = ovms::test::parseWithStreamer(*mistralTokenizer, parser, tokens, true, true);
+        EXPECT_EQ(parsed.reasoning, "thinking");
+        EXPECT_TRUE(parsed.content.empty());
+        ASSERT_EQ(parsed.toolCalls.size(), choice == ToolChoiceMode::Required ? 2 : 1);
+        for (const auto& toolCall : parsed.toolCalls) {
+            EXPECT_EQ(toolCall.name, "example_tool");
+            EXPECT_EQ(toolCall.arguments, R"({"arg1":"value1","arg2":42})");
+        }
+    }
+}
+
+TEST_F(MistralOutputParserTest, ToolGuidanceValidatesParameterlessAndReferencedArgumentSchemas) {
+    for (const std::string schema : {
+             R"({"type":"object","properties":{},"additionalProperties":false})",
+             R"({"type":"object","properties":{"location":{"$ref":"#/$defs/location"}},"required":["location"],"additionalProperties":false,"$defs":{"location":{"type":"string","enum":["Boston","Paris"]}}})"}) {
+        SCOPED_TRACE(schema);
+        OpenAIRequest request;
+        request.toolChoice = ToolChoiceMode::Required;
+        request.toolNameSchemaMap.emplace("weather", ToolSchemaWrapper{nullptr, schema});
+        GenerationConfigBuilder builder{{}, "mistral", false, DecodingMethod::STANDARD};
+        builder.build(request, {}, "", *mistralTokenizer);
+        ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
+    }
+}
+
 TEST_F(MistralOutputParserTest, ParseToolCallOutputWithSingleToolCall) {
     std::string input = "[TOOL_CALLS][{\"name\": \"example_tool\", \"arguments\": {\"arg1\": \"value1\", \"arg2\": 42}}]</s>";
     std::string testInput = input;
@@ -242,7 +288,7 @@ TEST_F(MistralOutputParserTest, HolisticStreaming) {
 
     for (auto lastFinishReason : {ov::genai::GenerationFinishReason::NONE, ov::genai::GenerationFinishReason::STOP, ov::genai::GenerationFinishReason::LENGTH}) {
         // Need to have new output parser per case to simulate separate request processing
-        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*mistralTokenizer, "mistral", "", EMPTY_TOOLS_SCHEMA);
+        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*mistralTokenizer, "mistral", "", EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
         auto chunkToDeltaVecCopy = chunkToDeltaVec;
         if (lastFinishReason == ov::genai::GenerationFinishReason::NONE) {
             chunkToDeltaVecCopy.push_back({"Paris\"}}", ov::genai::GenerationFinishReason::NONE, R"({"delta":{"tool_calls":[{"index":2,"function":{"arguments":"Paris\"}"}}]}})"});
@@ -365,7 +411,7 @@ TEST_F(MistralOutputParserTest, StreamingToolWithComplexArguments) {
             "{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"}}\"}}]}}"},
     };
 
-    auto outputParser = std::make_unique<OutputParser>(*mistralTokenizer, "mistral", "", EMPTY_TOOLS_SCHEMA);
+    auto outputParser = std::make_unique<OutputParser>(*mistralTokenizer, "mistral", "", EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
     for (const auto& [chunk, expectedDelta] : chunkToDeltaVec) {
         std::optional<ovms::Delta> doc = outputParser->parseChunk(chunk, {}, true, ov::genai::GenerationFinishReason::NONE);
         if (!expectedDelta.has_value() && !doc.has_value()) {

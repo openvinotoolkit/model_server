@@ -35,15 +35,6 @@ from tests.functional.constants.target_device import TargetDevice
 from tests.functional.constants.ovms import CurrentOvmsType
 from tests.functional.constants.ovms import CurrentTarget as ct
 
-
-# should be checked periodically with OVMS Dockerfiles
-GPU_INSTALL_DRIVER_VERSION = {
-    "redhat": "24.52.32224",
-    "ubuntu22": "24.39.31294",
-    "ubuntu24": "26.09.37435",
-    "ubuntu26": "26.31.39395",
-}
-
 GPU_INSTALL_SCRIPTS = {
     OsType.Ubuntu22: ["install_ubuntu_gpu_drivers.sh", "install_va.sh"],
     OsType.Ubuntu24: ["install_ubuntu_gpu_drivers.sh", "install_va.sh"],

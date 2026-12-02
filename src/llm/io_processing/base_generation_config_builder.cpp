@@ -18,8 +18,14 @@
 #include <limits>
 #include <random>
 #include <string>
+#include <stdexcept>
+#include <vector>
 #include <openvino/genai/generation_config.hpp>
+#include "src/port/rapidjson_document.hpp"
+#include "src/port/rapidjson_stringbuffer.hpp"
+#include "src/port/rapidjson_writer.hpp"
 #include "base_generation_config_builder.hpp"
+#include "output_parsing_config.hpp"
 
 namespace ovms {
 
@@ -134,6 +140,59 @@ void BaseGenerationConfigBuilder::setStructuralTagsConfig(const ov::genai::Struc
     }
 }
 
+bool BaseGenerationConfigBuilder::requiresNamedToolCall(const OpenAIRequest& request) {
+    return request.toolChoice == ToolChoiceMode::NamedFunction;
+}
+
+bool BaseGenerationConfigBuilder::shouldApplyToolGuidance(const OpenAIRequest& request) const {
+    const bool autoChoiceWithServerGuidance = enableToolGuidedGeneration && request.toolChoice == ToolChoiceMode::Auto;
+    const bool forcedToolChoice = request.toolChoice == ToolChoiceMode::Required || requiresNamedToolCall(request);
+    return supportsToolGuidance() && !request.toolNameSchemaMap.empty() &&
+           (autoChoiceWithServerGuidance || forcedToolChoice);
+}
+
+bool BaseGenerationConfigBuilder::shouldApplyResponseFormatGuidance(const OpenAIRequest& request) {
+    return request.responseFormat.has_value();
+}
+
+// Applies shared call-count policy to format-specific tool tags and, when reasoning is unfinished,
+// composes the reasoning continuation before the tool grammar.
+void BaseGenerationConfigBuilder::setToolGrammar(const OpenAIRequest& request,
+    const std::shared_ptr<ov::genai::StructuredOutputConfig::TriggeredTags>& tags,
+    const ModelGenerationContext& generationContext) {
+    using SOC = ov::genai::StructuredOutputConfig;
+    config.structured_output_config.emplace();
+    const bool namedChoice = requiresNamedToolCall(request);
+    tags->at_least_one = request.toolChoice == ToolChoiceMode::Required || namedChoice;
+    tags->stop_after_first = namedChoice;
+    const auto& reasoning = generationContext.reasoning;
+    SOC::StructuralTag grammar = tags;
+    if (reasoning.implicitStart && !reasoning.end.empty()) {
+        auto reasoningPrefix = std::make_shared<SOC::Tag>("", SOC::AnyText{}, reasoning.end);
+        grammar = std::make_shared<SOC::Concat>(std::vector<SOC::StructuralTag>{reasoningPrefix, grammar});
+    }
+    setStructuralTagsConfig(grammar);
+}
+
+ov::genai::StructuredOutputConfig::StructuralTag BaseGenerationConfigBuilder::buildToolArgumentGrammar(const std::string& schema) {
+    return ov::genai::StructuredOutputConfig::JSONSchema(schema);
+}
+
+// Covers formats expressible as a trigger and begin/name/arguments/end markers; ToolCallFormat
+// supplies the differences between Hermes/Llama/Devstral without duplicating grammar assembly.
+void BaseGenerationConfigBuilder::setTaggedToolGrammar(const OpenAIRequest& request, const ToolCallFormat& format,
+    const ModelGenerationContext& generationContext) {
+    using SOC = ov::genai::StructuredOutputConfig;
+    auto tags = std::make_shared<SOC::TriggeredTags>();
+    tags->triggers.push_back(format.trigger);
+    for (const auto& [name, schema] : request.toolNameSchemaMap) {
+        const std::string encodedName = format.encodeFunctionNameAsJson ? SOC::format_for_json(name) : name;
+        tags->tags.emplace_back(format.begin + encodedName + format.arguments,
+            buildToolArgumentGrammar(schema.stringRepr), format.end);
+    }
+    setToolGrammar(request, tags, generationContext);
+}
+
 void BaseGenerationConfigBuilder::addStopString(const std::string& decodedStopString) {
     config.stop_strings.insert(decodedStopString);
 }
@@ -146,6 +205,63 @@ void BaseGenerationConfigBuilder::validateStructuredOutputConfig(ov::genai::Toke
 
 void BaseGenerationConfigBuilder::unsetStructuredOutputConfig() {
     config.structured_output_config.reset();
+}
+
+void BaseGenerationConfigBuilder::applyToolGuidance(const OpenAIRequest&, const ModelGenerationContext&) {
+}
+
+void BaseGenerationConfigBuilder::configureStructuredGeneration(const OpenAIRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
+    const bool explicitToolChoice = request.toolChoice == ToolChoiceMode::Required || requiresNamedToolCall(request);
+    if (explicitToolChoice && !supportsToolGuidance()) {
+        throw ToolGuidanceRequestError("The selected tool parser cannot enforce the requested tool_choice");
+    }
+
+    const bool toolGuidanceActive = shouldApplyToolGuidance(request);
+    if (toolGuidanceActive && shouldApplyResponseFormatGuidance(request)) {
+        throw ToolGuidanceRequestError("Tool-guided generation cannot be combined with response_format");
+    }
+
+    if (toolGuidanceActive) {
+        applyToolGuidance(request, generationContext);
+    } else if (shouldApplyResponseFormatGuidance(request)) {
+        applyResponseFormatGuidance(request, generationContext, reasoningParserName);
+    } else {
+        // No request-specific guidance; preserve model defaults.
+    }
+}
+
+void BaseGenerationConfigBuilder::applyResponseFormatGuidance(const OpenAIRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
+    using SOC = ov::genai::StructuredOutputConfig;
+    const auto& reasoningContext = generationContext.reasoning;
+    config.structured_output_config.emplace();
+    SOC::StructuralTag answerFormat = *request.responseFormat;
+    // TODO: Hardcoded for qwen3 now - should be generalized
+    const bool shouldAllowReasoningWithResponseFormat = reasoningParserName == "qwen3" && !reasoningContext.completedInPrompt &&
+                                                        !reasoningContext.begin.empty() && !reasoningContext.end.empty() &&
+                                                        (reasoningContext.implicitStart || request.enableThinking.value_or(true));
+    if (shouldAllowReasoningWithResponseFormat) {
+        rapidjson::Document format;
+        format.Parse(request.responseFormat->c_str());
+        if (format.HasParseError() || !format.IsObject() || !format.HasMember("format")) {
+            throw ResponseFormatInvariantError("Expected response format converter to produce a structural tag with a format member");
+        }
+        rapidjson::StringBuffer buffer;
+        rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+        format["format"].Accept(writer);
+        answerFormat = std::string(buffer.GetString(), buffer.GetSize());
+        auto reasoningTag = std::make_shared<SOC::Tag>(
+            reasoningContext.implicitStart ? std::string{} : reasoningContext.begin,
+            SOC::AnyText{}, reasoningContext.end);
+        auto sequence = std::make_shared<SOC::Concat>(std::vector<SOC::StructuralTag>{reasoningTag, answerFormat});
+        if (reasoningContext.implicitStart) {
+            // Allow free-form until reasoning end marker, then enforce the structured answer format
+            answerFormat = sequence;
+        } else {
+            // Allow either free-form reasoning followed by the structured answer format, or just the structured answer format
+            answerFormat = std::make_shared<SOC::Union>(std::vector<SOC::StructuralTag>{answerFormat, sequence});
+        }
+    }
+    setStructuralTagsConfig(answerFormat);
 }
 
 void BaseGenerationConfigBuilder::parseConfigFromRequest(const OpenAIRequest& request) {
@@ -232,12 +348,5 @@ void BaseGenerationConfigBuilder::parseConfigFromRequest(const OpenAIRequest& re
         config.branching_factor = request.branchingFactor.value();
     if (request.treeDepth.has_value())
         config.tree_depth = request.treeDepth.value();
-
-    // Response format handling
-    if (request.responseFormat.has_value()) {
-        ov::genai::StructuredOutputConfig structuredOutputConfig;
-        structuredOutputConfig.structural_tags_config = request.responseFormat.value();
-        config.structured_output_config = structuredOutputConfig;
-    }
 }
 }  // namespace ovms

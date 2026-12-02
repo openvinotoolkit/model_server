@@ -1,0 +1,14 @@
+# Environment variables (local overrides)
+.env
+
+# Log files
+*.log
+
+#OpenHANDS session files
+*.openhands/
+
+openvino-env/
+
+# Legacy generated Docker Compose file
+docker-compose.yml
+

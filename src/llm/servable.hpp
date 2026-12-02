@@ -57,10 +57,10 @@ GenAiServable support.
 This header contains the interface for GenAiServable and its properties and execution context.
 All classes in this file should not be instantiated, but rather extended by derived classes.
 
-GenAiServable is an interface for derived classes that implement logic for specific types of pipelines. 
+GenAiServable is an interface for derived classes that implement logic for specific types of pipelines.
 It uses both GenAiServableProperties and GenAiServableExecutionContext (or rather their extensions) to facilitate implementation.
 
-GenAiServableProperties is a container for data initialized when the servable is loaded and it is reused 
+GenAiServableProperties is a container for data initialized when the servable is loaded and it is reused
 for every request, in contrary to GenAiServableExecutionContext that is created multiple times during servable lifespan.
 GenAiServableProperties are initialized by servable initializer (see servable_initializer.hpp).
 
@@ -195,16 +195,24 @@ enum class ChatTemplateSource {
     GENAI_TOKENIZER,
 };
 
+enum class ModelsFormat {
+    NONE,
+    IR,
+    GGUF
+};
+
 struct GenAiServableProperties {
     // General configuration
     std::string modelsPath;
     ov::genai::GenerationConfig baseGenerationConfig;
     std::string toolParserName;
     std::string reasoningParserName;
+    std::string contentParserName;
     std::string device;
     ov::AnyMap pluginConfig;
     ov::AnyMap tokenizerPluginConfig;
     bool enableToolGuidedGeneration = false;
+    ModelsFormat modelsFormat = ModelsFormat::NONE;
     ChatTemplateEngine chatTemplateEngine = ChatTemplateEngine::NONE;
     ChatTemplateStatus chatTemplateStatus = ChatTemplateStatus::NOT_CHECKED;
     ChatTemplateSource chatTemplateSource = ChatTemplateSource::NONE;
@@ -231,6 +239,10 @@ struct GenAiServableProperties {
 };
 
 class GenAiServable {
+protected:
+    /** Constructs the text streamer after output-parser initialization. */
+    virtual void initializeTextStreamer(std::shared_ptr<GenAiServableExecutionContext>& executionContext);
+
 public:
     GenAiServable() = default;
     GenAiServable(GenAiServable&&) = default;
@@ -260,8 +272,7 @@ public:
 
     // Override to reject endpoints not supported by this servable.
     // Called after endpoint is determined. Return non-OK to reject.
-    virtual absl::Status validateEndpoint(Endpoint endpoint) const {
-        (void)endpoint;
+    virtual absl::Status validateEndpoint(Endpoint) const {
         return absl::OkStatus();
     }
 
@@ -273,15 +284,15 @@ public:
 
     /*
     parseRequest method implementation MUST fill executionContext apiHandler field and parse request.
-    For streaming requests, it MUST initialize the textStreamer field of executionContext.
     Base implementation creates OpenAIChatCompletionsHandler and calls its parseRequest method.
-    Additionally it initializes textStreamer for streaming requests.
+    Output parsers and streamers are constructed after generation setup in prepareInputs.
     */
     virtual absl::Status parseRequest(std::shared_ptr<GenAiServableExecutionContext>& executionContext);
 
     /*
     prepareInputs method implementation MUST fill executionContext inputRequest.inputIds field.
     Base implementation applies chat template to the payload body and encodes it with tokenizer.
+    It then configures generation and initializes output parsing and streaming.
     */
     virtual absl::Status prepareInputs(std::shared_ptr<GenAiServableExecutionContext>& executionContext);
 

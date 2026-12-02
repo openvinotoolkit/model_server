@@ -47,7 +47,7 @@ using namespace ovms;
 class OnyxChatTemplateAndParserRoundtripTest : public ::testing::Test {
 protected:
     // TODO @atobiszei change tokenizer for onyx
-    const std::string& tokenizerPath = getGenericFullPathForSrcTest("/ovms/src/test/llm_testing/facebook/opt-125m", false);
+    const std::string& tokenizerPath = getGenericFullPathForSrcTest("/ovms/src/test/llm_testing/OpenVINO/Muse-Glimmer-30B-int4-ov", false);
     const std::string& chatTemplatesPath = getGenericFullPathForSrcTest("/ovms/src/test/llm/chat_templates", false);
 
     static std::string loadTemplateFile(const std::string& path) {
@@ -100,7 +100,7 @@ protected:
         std::vector<int64_t> generatedTokens(generatedTensor.data<int64_t>(), generatedTensor.data<int64_t>() + generatedTensor.get_size());
 
         ToolsSchemas_t toolsSchemas = makeToolsSchemas();
-        OutputParser outputParser(tokenizer, "onyx", "onyx", toolsSchemas);
+        OutputParser outputParser(tokenizer, "onyx", "onyx", toolsSchemas, ovms::ModelGenerationContext{});
         return ovms::test::parseWithStreamer(tokenizer, outputParser, generatedTokens, toolsAvailable);
     }
 };

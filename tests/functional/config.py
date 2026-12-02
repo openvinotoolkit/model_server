@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+# pylint: disable=invalid-name
 # pylint: disable=pointless-string-statement
 
 import os
@@ -24,8 +25,10 @@ from pathlib import Path
 from tests.functional.constants.os_type import OsType
 from tests.functional.constants.ovms_type import OvmsType
 from tests.functional.utils.core import TmpDir, get_token_value
+from tests.functional.utils.gpu_devices import resolve_default_gpu
 from tests.functional.utils.helpers import (
     generate_test_object_name,
+    get_base_device,
     get_bool,
     get_int,
     get_list,
@@ -99,7 +102,7 @@ language_models_enabled = get_bool("TT_LANGUAGE_MODELS_ENABLED", True)
 mediapipe_disable = bool(get_int("MEDIAPIPE_DISABLE", 0))
 
 # Kept for external test suites; Python support is always enabled.
-python_disable = False
+python_disable = False  # pylint: disable=invalid-name
 
 """ TT_WIN_PY_VERSION - Python version for virtualenv on Windows OS """
 windows_python_version = os.environ.get("TT_WIN_PY_VERSION", "3.12")
@@ -131,8 +134,12 @@ start_container_command = os.environ.get("START_CONTAINER_COMMAND", "")
 """OVMS_BINARY_PATH - path to ovms binary file; when specified, tests are executed against provided binary."""
 ovms_binary_path = os.environ.get("OVMS_BINARY_PATH", None)
 
-""" TT_TARGET_DEVICE - list of devices separated by a comma "CPU,GPU,NPU" """
-target_devices = get_target_devices()
+""" TT_TARGET_DEVICE - devices separated by a comma "CPU,GPU,NPU"; GPU without index is the first discrete GPU """
+requested_target_devices = get_target_devices()
+target_devices = resolve_default_gpu(requested_target_devices)
+target_device_ids = dict(zip(target_devices, requested_target_devices))
+""" Resolved device per base device, e.g. 'HETERO:GPU,CPU' -> 'HETERO:GPU.1,CPU' """
+resolved_target_devices = {get_base_device(_td): _td for _td in target_devices}
 
 # Reservation manager values, for details study tests.functional.utils.reservation_manager
 """ TT_GRPC_OVMS_STARTING_PORT - Grpc port where ovms should be exposed"""
@@ -295,8 +302,9 @@ performance_test_timeout_minutes = get_int("TT_PERFORMANCE_TEST_TIMEOUT_MINUTES"
         Possible options (case insensitive): 
         ubuntu22 - use default Ubuntu 22.04 image
         ubuntu24 - use default Ubuntu 24.04 image
+        ubuntu26 - use default Ubuntu 26.04 image
         redhat - use UBI 9.7 based
-        ubuntu22,ubuntu24,redhat - iterate all tests both for ubuntu and redhat   
+        ubuntu22,ubuntu24,ubuntu26,redhat - iterate all tests both for ubuntu and redhat   
         windows - can't iterate (supports only BINARY ovms type)
 """
 __base_os = os.environ.get("BASE_OS", OsType.Ubuntu24)

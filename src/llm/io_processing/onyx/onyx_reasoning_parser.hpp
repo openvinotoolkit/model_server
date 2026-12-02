@@ -41,7 +41,7 @@ class OnyxReasoningParser : public BaseOutputParser {
 public:
     OnyxReasoningParser() = delete;
 
-    static OutputParsingConfig defaultParsingConfig() {
+    static OutputParsingConfig getDefaultReasoningParsingConfig() {
         OutputParsingConfig cfg;
         cfg.startTags = {"to=self"};
         cfg.endTags = {"<|eom|>"};
@@ -51,9 +51,9 @@ public:
     }
 
     explicit OnyxReasoningParser(ov::genai::Tokenizer& tokenizer,
-        std::optional<OutputParsingConfig> configOverride = std::nullopt) :
+        std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
         BaseOutputParser(tokenizer,
-            configOverride.has_value() ? std::move(*configOverride) : defaultParsingConfig()) {}
+            configOverride.has_value() ? std::move(*configOverride) : getDefaultReasoningParsingConfig(), context) {}
 
     void resetState() override {
         headerConsumed = false;

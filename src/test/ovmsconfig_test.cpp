@@ -944,6 +944,21 @@ TEST_F(OvmsConfigDeathTest, hfSourceModelWithoutTask) {
     EXPECT_EXIT(ovms::Config::instance().parse(arg_count, n_argv), ::testing::ExitedWithCode(OVMS_EX_USAGE), "Could not infer model task");
 }
 
+TEST_F(OvmsConfigDeathTest, hfSourceModelWithoutTaskUnreachableEndpoint) {
+    EnvGuard envGuard;
+    envGuard.set("https_proxy", "");
+    envGuard.set("HF_ENDPOINT", "https://127.0.0.1:1/");
+    const char* n_argv[] = {
+        "ovms",
+        "--source_model",
+        "some/model",
+        "--model_repository_path",
+        "/some/path",
+    };
+    int arg_count = 5;
+    EXPECT_EXIT(ovms::Config::instance().parse(arg_count, n_argv), ::testing::ExitedWithCode(OVMS_EX_USAGE), "could not reach the model endpoint");
+}
+
 TEST_F(OvmsConfigDeathTest, hfSourceModelWithoutTaskInvalidArchitectureLocal) {
     auto currentPath = std::filesystem::current_path();
     auto repoPath = std::filesystem::weakly_canonical(currentPath / ".." / ".." / "src/test/models_config_json").string();
@@ -1500,6 +1515,33 @@ TEST(OvmsGraphConfigTest, positiveDefault) {
     ASSERT_EQ(graphSettings.draftModelDirName.has_value(), false);
     ASSERT_EQ(graphSettings.reasoningParser.has_value(), false);
     ASSERT_EQ(graphSettings.toolParser.has_value(), false);
+}
+
+TEST(OvmsGraphConfigTest, ggufFilenameWithoutTaskDefaultsToTextGeneration) {
+    std::string modelName = "Qwen/Qwen2.5-0.5B-Instruct-GGUF";
+    std::string ggufFilename = "qwen2.5-0.5b-instruct-q4_k_m.gguf";
+    std::string downloadPath = "test/repository";
+    const char* n_argv[] = {
+        (char*)"ovms",
+        (char*)"--pull",
+        (char*)"--source_model",
+        (char*)modelName.c_str(),
+        (char*)"--gguf_filename",
+        (char*)ggufFilename.c_str(),
+        (char*)"--model_repository_path",
+        (char*)downloadPath.c_str(),
+    };
+
+    int arg_count = 8;
+    ConstructorEnabledConfig config;
+    config.parse(arg_count, n_argv);
+    auto& hfSettings = config.getServerSettings().hfSettings;
+    ASSERT_EQ(hfSettings.sourceModel, modelName);
+    ASSERT_EQ(hfSettings.ggufFilename.value(), ggufFilename);
+    ASSERT_EQ(hfSettings.downloadType, ovms::GGUF_DOWNLOAD);
+    ASSERT_EQ(config.getServerSettings().serverMode, ovms::HF_PULL_MODE);
+    ASSERT_EQ(hfSettings.task, ovms::TEXT_GENERATION_GRAPH);
+    ASSERT_TRUE(std::holds_alternative<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings));
 }
 
 TEST(OvmsGraphConfigTest, positiveDefaultStart) {
@@ -3193,9 +3235,7 @@ TEST(OvmsGraphCliParserTest, invalidToolParserNameThrowsInvalidArgument) {
             EXPECT_NE(std::string(e.what()).find("Unsupported tool_parser"), std::string::npos);
             EXPECT_NE(std::string(e.what()).find("nonexistent_parser"), std::string::npos);
             throw;
-        }
-    },
-        std::invalid_argument);
+        } }, std::invalid_argument);
 }
 
 TEST(OvmsGraphCliParserTest, invalidReasoningParserNameThrowsInvalidArgument) {
@@ -3210,9 +3250,7 @@ TEST(OvmsGraphCliParserTest, invalidReasoningParserNameThrowsInvalidArgument) {
             EXPECT_NE(std::string(e.what()).find("Unsupported reasoning_parser"), std::string::npos);
             EXPECT_NE(std::string(e.what()).find("nonexistent_parser"), std::string::npos);
             throw;
-        }
-    },
-        std::invalid_argument);
+        } }, std::invalid_argument);
 }
 
 TEST(OvmsGraphCliParserTest, chatTemplateEngineOptions) {
@@ -3238,6 +3276,29 @@ TEST(OvmsGraphCliParserTest, invalidChatTemplateEngineIsRejected) {
     EXPECT_THROW(parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model"), std::invalid_argument);
 }
 
+TEST(OvmsGraphCliParserTest, inputVideoOptions) {
+    ovms::HFSettingsImpl hfSettings;
+    ovms::GraphCLIParser parser;
+    parser.parse({"--input_video_fps", "1.5", "--input_video_max_frames", "8"});
+    parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model");
+    const auto& graphSettings = std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings);
+    ASSERT_TRUE(graphSettings.inputVideoFps.has_value());
+    EXPECT_FLOAT_EQ(graphSettings.inputVideoFps.value(), 1.5F);
+    EXPECT_EQ(graphSettings.inputVideoMaxFrames, 8);
+}
+
+TEST(OvmsGraphCliParserTest, invalidInputVideoOptionsAreRejected) {
+    for (const auto& args : std::vector<std::vector<std::string>>{
+             {"--input_video_fps", "0"},
+             {"--input_video_fps", "-1"},
+             {"--input_video_max_frames", "0"}}) {
+        ovms::HFSettingsImpl hfSettings;
+        ovms::GraphCLIParser parser;
+        parser.parse(args);
+        EXPECT_THROW(parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model"), std::invalid_argument) << args[0] << " " << args[1];
+    }
+}
+
 TEST(OvmsGraphCliParserTest, embeddingsMaxLengthZeroThrowsInvalidArgument) {
     ovms::HFSettingsImpl hfSettings;
     ovms::EmbeddingsGraphCLIParser parser;
@@ -3249,9 +3310,7 @@ TEST(OvmsGraphCliParserTest, embeddingsMaxLengthZeroThrowsInvalidArgument) {
         } catch (const std::invalid_argument& e) {
             EXPECT_NE(std::string(e.what()).find("max_length must be greater than 0"), std::string::npos);
             throw;
-        }
-    },
-        std::invalid_argument);
+        } }, std::invalid_argument);
 }
 
 TEST(OvmsGraphCliParserTest, embeddingsMaxLengthNonZeroIsAccepted) {
@@ -3366,9 +3425,7 @@ TEST(OvmsGraphCliParserTest, draftModelPathAndDraftSourceModelAreMutuallyExclusi
         } catch (const std::invalid_argument& e) {
             EXPECT_NE(std::string(e.what()).find("mutually exclusive"), std::string::npos);
             throw;
-        }
-    },
-        std::invalid_argument);
+        } }, std::invalid_argument);
 }
 
 TEST_F(OvmsInferredTaskTest, positiveConfigureModeInfersTaskFromModel) {

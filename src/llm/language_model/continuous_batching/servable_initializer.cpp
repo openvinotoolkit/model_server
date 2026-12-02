@@ -16,8 +16,10 @@
 #include <algorithm>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 #include <openvino/genai/cache_eviction.hpp>
 #include <openvino/genai/sparse_attention.hpp>
@@ -133,7 +135,10 @@ ov::genai::SchedulerConfig ContinuousBatchingServableInitializer::prepareDraftPi
     return config;
 }
 
-Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiServable>& servable, const mediapipe::LLMCalculatorOptions& nodeOptions, std::string graphPath) {
+ContinuousBatchingServableInitializer::ContinuousBatchingServableInitializer(std::optional<LLMMetricReporterFactory> createMetricReporter) :
+    createMetricReporter(std::move(createMetricReporter)) {}
+
+Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiServable>& servable, const mediapipe::LLMCalculatorOptions& nodeOptions, std::string graphPath, const ModelsFormat& modelsFormat) {
     std::string parsedModelsPath;
     auto status = parseModelsPath(parsedModelsPath, nodeOptions.models_path(), graphPath);
     if (!status.ok()) {
@@ -254,6 +259,9 @@ Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiSe
         return status;
     }
 
+    if (modelsFormat == ModelsFormat::GGUF) {
+        applyDefaultGGUFReader(properties);
+    }
     applyGlobalCacheDir(properties);
 
     if (properties->device == "CPU") {
@@ -292,12 +300,8 @@ Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiSe
     if (!status.ok()) {
         return status;
     }
-    if (properties->chatTemplateStatus == ChatTemplateStatus::AVAILABLE) {
-        const auto analysisResult = analyzeChatTemplate(properties);
-        selectOutputParsers(properties, analysisResult);
-    } else {
-        selectOutputParsers(properties, std::nullopt);
-    }
+    const auto chatTemplateAnalysis = properties->chatTemplateStatus == ChatTemplateStatus::AVAILABLE ? std::optional<ChatTemplateAnalysisResult>{analyzeChatTemplate(properties)} : std::nullopt;
+    selectOutputParsers(properties, chatTemplateAnalysis);
 
     if (nodeOptions.has_chat_template_engine()) {
         status = validateChatTemplateAvailability(properties);
@@ -310,7 +314,12 @@ Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiSe
     }
     properties->maxModelLength = parseMaxModelLength(parsedModelsPath);
 
-    properties->llmExecutorWrapper = std::make_shared<LLMExecutorWrapper>(properties->pipeline, properties->schedulerConfig.cache_size == 0);
+    // Created last, so a load that fails earlier registers no metric series.
+    if (createMetricReporter.has_value()) {
+        properties->metricReporter = createMetricReporter.value()();
+    }
+    properties->llmExecutorWrapper = std::make_shared<LLMExecutorWrapper>(
+        properties->pipeline, properties->schedulerConfig.cache_size == 0, properties->metricReporter);
 
     return StatusCode::OK;
 }

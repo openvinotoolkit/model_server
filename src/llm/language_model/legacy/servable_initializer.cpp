@@ -41,7 +41,7 @@
 #include "../../servable_initializer.hpp"
 
 namespace ovms {
-Status LegacyServableInitializer::initialize(std::shared_ptr<GenAiServable>& servable, const mediapipe::LLMCalculatorOptions& nodeOptions, std::string graphPath) {
+Status LegacyServableInitializer::initialize(std::shared_ptr<GenAiServable>& servable, const mediapipe::LLMCalculatorOptions& nodeOptions, std::string graphPath, const ModelsFormat& modelsFormat) {
     std::string parsedModelsPath;
     auto status = parseModelsPath(parsedModelsPath, nodeOptions.models_path(), graphPath);
     if (!status.ok()) {
@@ -138,6 +138,9 @@ Status LegacyServableInitializer::initialize(std::shared_ptr<GenAiServable>& ser
         return status;
     }
 
+    if (modelsFormat == ModelsFormat::GGUF) {
+        applyDefaultGGUFReader(properties);
+    }
     applyGlobalCacheDir(properties);
 
     // Max prompt len is NPU specific property
@@ -169,12 +172,8 @@ Status LegacyServableInitializer::initialize(std::shared_ptr<GenAiServable>& ser
     if (!status.ok()) {
         return status;
     }
-    if (properties->chatTemplateStatus == ChatTemplateStatus::AVAILABLE) {
-        const auto analysisResult = analyzeChatTemplate(properties);
-        selectOutputParsers(properties, analysisResult);
-    } else {
-        selectOutputParsers(properties, std::nullopt);
-    }
+    const auto chatTemplateAnalysis = properties->chatTemplateStatus == ChatTemplateStatus::AVAILABLE ? std::optional<ChatTemplateAnalysisResult>{analyzeChatTemplate(properties)} : std::nullopt;
+    selectOutputParsers(properties, chatTemplateAnalysis);
     if (nodeOptions.has_chat_template_engine()) {
         status = validateChatTemplateAvailability(properties);
         if (!status.ok()) {

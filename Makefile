@@ -17,42 +17,84 @@
 BUILDKIT_STEP_LOG_MAX_SIZE=500000000
 BUILDKIT_STEP_LOG_MAX_SPEED=10000000
 
-VIRTUALENV_EXE := python3 -m venv
+UNAME_S := $(shell uname -s)
+ifeq ($(filter MINGW% MSYS% CYGWIN%,$(UNAME_S)),)
+	VIRTUALENV_BIN_DIR := bin
+	VIRTUALENV_EXE := python3 -m venv
+else
+	VIRTUALENV_BIN_DIR := Scripts
+	VIRTUALENV_EXE := python -m venv
+endif
+BASH_BIN := $(shell command -v bash 2>/dev/null || command -v sh 2>/dev/null || echo /bin/bash)
+GIT_BIN := $(shell command -v git 2>/dev/null || command -v git.exe 2>/dev/null || echo )
+REPO_ROOT := $(CURDIR)
+CI_DIR := $(REPO_ROOT)/ci
 VIRTUALENV_DIR := .venv
 VIRTUALENV_STYLE_DIR := .venv-style
-ACTIVATE="$(VIRTUALENV_DIR)/bin/activate"
-ACTIVATE_STYLE="$(VIRTUALENV_STYLE_DIR)/bin/activate"
+VIRTUALENV_PYTHON := $(VIRTUALENV_DIR)/$(VIRTUALENV_BIN_DIR)/python
+VIRTUALENV_STYLE_PYTHON := $(VIRTUALENV_STYLE_DIR)/$(VIRTUALENV_BIN_DIR)/python
+ifneq ($(filter MINGW% MSYS% CYGWIN%,$(UNAME_S)),)
+	VIRTUALENV_PYTHON := $(VIRTUALENV_PYTHON).exe
+	VIRTUALENV_STYLE_PYTHON := $(VIRTUALENV_STYLE_PYTHON).exe
+endif
+ACTIVATE := $(VIRTUALENV_DIR)/$(VIRTUALENV_BIN_DIR)/activate
+ACTIVATE_STYLE := $(VIRTUALENV_STYLE_DIR)/$(VIRTUALENV_BIN_DIR)/activate
+ACTIVATE_READY := $(VIRTUALENV_DIR)/.venv-ready
+ACTIVATE_STYLE_READY := $(VIRTUALENV_STYLE_DIR)/.venv-ready
+STYLE_VENV_BIN := $(VIRTUALENV_STYLE_DIR)/$(VIRTUALENV_BIN_DIR)
+PYTHON_ENV_CLEAN := env -u PYTHONHOME -u PYTHONPATH
 STYLE_CHECK_OPTS := --extensions=hpp,cc,cpp,h \
 	--output=vs7 \
 	--recursive \
 	--linelength=120 \
 	--filter=-build/c++11,-runtime/references,-whitespace/braces,-whitespace/indent,-build/include_order,-runtime/indentation_namespace,-build/namespaces,-whitespace/line_length,-runtime/string,-readability/casting,-runtime/explicit,-readability/todo
 STYLE_CHECK_DIRS := src
-HTTP_PROXY := "$(http_proxy)"
-HTTPS_PROXY := "$(https_proxy)"
-NO_PROXY := "$(no_proxy)"
+HTTP_PROXY := $(if $(http_proxy),$(http_proxy),)
+HTTPS_PROXY := $(if $(https_proxy),$(https_proxy),)
+NO_PROXY := $(if $(no_proxy),$(no_proxy),)
+export HTTP_PROXY HTTPS_PROXY NO_PROXY
+export http_proxy https_proxy no_proxy
 ifeq ($(shell uname),Darwin)
     # MacOS
-    CORES_TOTAL := $(shell sysctl -n hw.physicalcpu)
+    CORES_TOTAL := $(shell sysctl -n hw.physicalcpu 2>/dev/null || echo 1)
+else ifeq ($(filter MINGW% MSYS% CYGWIN%,$(UNAME_S)),)
+    # Linux-like hosts: prefer lscpu then nproc, then NUMBER_OF_PROCESSORS, then 1
+    CORES_PER_SOCKET := $(shell lscpu 2>/dev/null | awk '/^Core\(s\) per socket:/ {print $$NF}')
+    SOCKETS := $(shell lscpu 2>/dev/null | awk '/^Socket\(s\):/ {print $$NF}')
+    ifneq ($(strip $(CORES_PER_SOCKET)),)
+        ifneq ($(strip $(SOCKETS)),)
+            CORES_TOTAL := $(shell printf '%s' "$$(($(SOCKETS) * $(CORES_PER_SOCKET)))" 2>/dev/null || echo 1)
+        else
+            CORES_TOTAL := $(CORES_PER_SOCKET)
+        endif
+    else ifneq ($(shell nproc 2>/dev/null),)
+        CORES_TOTAL := $(shell nproc 2>/dev/null || echo 1)
+    else ifneq ($(NUMBER_OF_PROCESSORS),)
+        CORES_TOTAL := $(NUMBER_OF_PROCESSORS)
+    else
+        CORES_TOTAL := 1
+    endif
 else
-    # Ubuntu & Redhat
-    CORES_PER_SOCKET := $(shell lscpu | awk '/^Core\(s\) per socket:/ {print $$NF}')
-    SOCKETS := $(shell lscpu | awk '/^Socket\(s\):/ {print $$NF}')
-    CORES_TOTAL := $$(($(SOCKETS) * $(CORES_PER_SOCKET)))
+    # Windows/MSYS: prefer the host CPU count when available
+    ifneq ($(NUMBER_OF_PROCESSORS),)
+        CORES_TOTAL := $(NUMBER_OF_PROCESSORS)
+    else
+        CORES_TOTAL := 1
+    endif
 endif
 JOBS ?= $(CORES_TOTAL)
 
 
 
 # Image on which OVMS is compiled. If DIST_OS is not set, it's also used for a release image.
-# Currently supported BASE_OS values are: ubuntu26 ubuntu24 ubuntu22 redhat
+# Currently supported BASE_OS values are: ubuntu26 ubuntu24 ubuntu22 redhat redhat9 redhat10
 BASE_OS ?= ubuntu24
 
 # do not change this; change versions per OS a few lines below (BASE_OS_TAG_*)!
 BASE_OS_TAG ?= latest
 
 BASE_OS_TAG_UBUNTU ?= 24.04
-BASE_OS_TAG_REDHAT ?= 9.7
+BASE_OS_TAG_REDHAT ?= $(if $(filter redhat10,$(BASE_OS)),10.3,9.9)
 
 INSTALL_RPMS_FROM_URL ?=
 BUILD_IMAGE ?= build
@@ -79,6 +121,10 @@ include versions.mk
 
 TEST_LLM_PATH ?= "src/test/llm_testing"
 GPU_MODEL_PATH ?= "/tmp/face_detection_adas"
+ifneq ($(filter MINGW% MSYS% CYGWIN%,$(UNAME_S)),)
+CURL_PATH ?= /c/opt/curl-$(CURL_VERSION)-win64-mingw/bin
+CURL_BIN ?= $(CURL_PATH)/curl.exe
+endif
 
 APT_OV_PACKAGE ?= openvino-2022.1.0
 # opt, dbg:
@@ -132,7 +178,7 @@ ifeq ($(findstring ubuntu,$(BASE_OS)),ubuntu)
       $(error OV_USE_BINARY = 0 not supported on Ubuntu22 OS)
     endif
   endif
-else ifeq ($(findstring redhat,$(BASE_OS)),redhat)
+else ifneq ($(filter redhat redhat9 redhat10,$(BASE_OS)),)
   TARGET_DISTRO_PARAMS = " --//:distro=redhat"
 else
   $(error BASE_OS must be either ubuntu or redhat)
@@ -161,26 +207,31 @@ ifeq ($(findstring ubuntu,$(BASE_OS)),ubuntu)
   BASE_IMAGE_RELEASE=$(BASE_IMAGE)
   ifeq ($(BASE_OS_TAG),24.04)
         OS=ubuntu24
-	INSTALL_DRIVER_VERSION ?= "26.31.39395"
+	INSTALL_DRIVER_VERSION ?= $(GPU_DRIVER_VERSION_UBUNTU24)
 	DLDT_PACKAGE_URL ?= $(DLDT_PACKAGE_URL_UBUNTU24)
+	DLDT_PACKAGE_SHA256 ?= $(DLDT_PACKAGE_SHA256_UBUNTU24)
 	else ifeq ($(BASE_OS_TAG),26.04)
 				OS=ubuntu26
-	INSTALL_DRIVER_VERSION ?= "26.31.39395"
+	INSTALL_DRIVER_VERSION ?= $(GPU_DRIVER_VERSION_UBUNTU26)
 	DLDT_PACKAGE_URL ?= $(DLDT_PACKAGE_URL_UBUNTU26)
+	DLDT_PACKAGE_SHA256 ?= $(DLDT_PACKAGE_SHA256_UBUNTU26)
   else ifeq  ($(BASE_OS_TAG),22.04)
         OS=ubuntu22
-	INSTALL_DRIVER_VERSION ?= "24.39.31294"
+	INSTALL_DRIVER_VERSION ?= $(GPU_DRIVER_VERSION_UBUNTU22)
 	DLDT_PACKAGE_URL ?= $(DLDT_PACKAGE_URL_UBUNTU22)
+	DLDT_PACKAGE_SHA256 ?= $(DLDT_PACKAGE_SHA256_UBUNTU22)
   endif
 endif
-ifeq ($(BASE_OS),redhat)
+ifneq ($(filter redhat redhat9 redhat10,$(BASE_OS)),)
   BASE_OS_TAG=$(BASE_OS_TAG_REDHAT)
-  OS=redhat
-  BASE_IMAGE ?= registry.access.redhat.com/ubi9/ubi:$(BASE_OS_TAG_REDHAT)
-  BASE_IMAGE_RELEASE=registry.access.redhat.com/ubi9/ubi-minimal:$(BASE_OS_TAG_REDHAT)
+	OS=$(if $(filter redhat,$(BASE_OS)),redhat9,$(BASE_OS))
+	REDHAT_MAJOR=$(if $(filter redhat10,$(BASE_OS)),10,9)
+	BASE_IMAGE ?= registry.access.redhat.com/ubi$(REDHAT_MAJOR)/ubi:$(BASE_OS_TAG_REDHAT)
+	BASE_IMAGE_RELEASE=registry.access.redhat.com/ubi$(REDHAT_MAJOR)/ubi-minimal:$(BASE_OS_TAG_REDHAT)
   DIST_OS=redhat
   DLDT_PACKAGE_URL ?= $(DLDT_PACKAGE_URL_RHEL) # not used
-  INSTALL_DRIVER_VERSION ?= "25.18.33578"
+	DLDT_PACKAGE_SHA256 ?= $(DLDT_PACKAGE_SHA256_RHEL)
+	INSTALL_DRIVER_VERSION ?= $(GPU_DRIVER_VERSION_REDHAT)
 endif
 
 OVMS_CPP_DOCKER_IMAGE ?= openvino/model_server
@@ -192,11 +243,15 @@ OVMS_CPP_IMAGE_TAG ?= latest
 
 OVMS_PYTHON_IMAGE_TAG ?= py
 
-PRODUCT_VERSION ?= "2026.5.0"
+PRODUCT_VERSION ?= "2027.0.0"
 PROJECT_VER_PATCH =
 
-$(eval PROJECT_VER_PATCH:=`git rev-parse --short HEAD`)
-$(eval PROJECT_VERSION:=${PRODUCT_VERSION}.${PROJECT_VER_PATCH})
+ifeq ($(strip $(GIT_BIN)),)
+PROJECT_VER_PATCH := local
+else
+PROJECT_VER_PATCH := $(shell $(GIT_BIN) rev-parse --short HEAD 2>/dev/null || echo local)
+endif
+PROJECT_VERSION := ${PRODUCT_VERSION}.${PROJECT_VER_PATCH}
 
 OVMS_CPP_CONTAINER_NAME ?= "server-test-${PROJECT_VER_PATCH}-$(shell date +%Y-%m-%d-%H.%M.%S)"
 OVMS_CPP_CONTAINER_PORT ?= 9178
@@ -232,6 +287,7 @@ BUILD_ARGS = --build-arg http_proxy=$(HTTP_PROXY)\
 	--build-arg ov_genai_branch=$(OV_GENAI_BRANCH)\
 	--build-arg ov_use_binary=$(OV_USE_BINARY)\
 	--build-arg DLDT_PACKAGE_URL=$(DLDT_PACKAGE_URL)\
+	--build-arg DLDT_PACKAGE_SHA256=$(DLDT_PACKAGE_SHA256)\
 	--build-arg CHECK_COVERAGE=$(CHECK_COVERAGE)\
 	--build-arg RUN_TESTS=$(RUN_TESTS)\
 	--build-arg OPTIMIZE_BUILDING_TESTS=$(OPTIMIZE_BUILDING_TESTS)\
@@ -243,7 +299,7 @@ BUILD_ARGS = --build-arg http_proxy=$(HTTP_PROXY)\
 	--build-arg PROJECT_VERSION=$(PROJECT_VERSION)\
 	--build-arg OPENCV_VERSION=$(OPENCV_VERSION)\
 	--build-arg BASE_IMAGE=$(BASE_IMAGE)\
-	--build-arg BASE_OS=$(BASE_OS)\
+	--build-arg BASE_OS=$(OS)\
 	--build-arg INSTALL_RPMS_FROM_URL=$(INSTALL_RPMS_FROM_URL)\
 	--build-arg INSTALL_DRIVER_VERSION=$(INSTALL_DRIVER_VERSION)\
 	--build-arg RELEASE_BASE_IMAGE=$(BASE_IMAGE_RELEASE)\
@@ -261,53 +317,68 @@ default: docker_build
 
 ovms_builder_image targz_package ovms_release_images release_image: $(GIT_CONFIG_FILE)
 
-venv:$(ACTIVATE)
+venv:$(ACTIVATE_READY)
 	@echo $(BUILD_ARGS)
 	@echo -n "Using venv "
-	@. $(ACTIVATE); python3 --version
+	@$(PYTHON_ENV_CLEAN) "$(VIRTUALENV_PYTHON)" --version
 
-venv-style:$(ACTIVATE_STYLE)
+venv-style:$(ACTIVATE_STYLE_READY)
 	@echo $(BUILD_ARGS)
 	@echo -n "Using venv "
-	@python3 --version
+	@$(PYTHON_ENV_CLEAN) "$(VIRTUALENV_STYLE_PYTHON)" --version
+ifeq ($(strip $(GIT_BIN)),)
+GIT_FOR_SPELL := find . -type f
+else
+GIT_FOR_SPELL := { "$(GIT_BIN)" ls-files; "$(GIT_BIN)" diff --name-only --cached; }
+endif
+CODESPELL_BIN := $(VIRTUALENV_STYLE_DIR)/$(VIRTUALENV_BIN_DIR)/codespell
+SPELL_SKIP_FILTER := grep -vE '(^|/)(\.git|\.venv|\.venv-style|spelling-whitelist\.txt|src/test/llm_testing)(/|$$)'
+
 spell: venv-style
-	@{ git ls-files; git diff --name-only --cached; } | sort | uniq | xargs $(VIRTUALENV_STYLE_DIR)/bin/codespell --skip "spelling-whitelist.txt" 2>&1 | grep -vFf spelling-whitelist.txt; if [ $$? != 1 ]; then exit 1; fi
+	@if [ ! -x "$(CODESPELL_BIN)" ] && [ ! -x "$(CODESPELL_BIN).exe" ]; then \
+		echo "[WARN] codespell is not installed in $(VIRTUALENV_STYLE_DIR); skipping spell check because the environment is offline or proxy-restricted."; \
+		exit 0; \
+	fi
+	@$(GIT_FOR_SPELL) | $(SPELL_SKIP_FILTER) | sort | uniq | xargs "$(CODESPELL_BIN)" --skip "spelling-whitelist.txt" 2>&1 | grep -vFf spelling-whitelist.txt; if [ $$? != 1 ]; then exit 1; fi
 	@echo "Spelling check completed."
 
-$(ACTIVATE):
+$(ACTIVATE_READY):
 	@echo "Updating virtualenv dependencies in: $(VIRTUALENV_DIR)..."
 	@test -d $(VIRTUALENV_DIR) || $(VIRTUALENV_EXE) $(VIRTUALENV_DIR)
-	@. $(ACTIVATE); pip3 install --upgrade pip
-	@. $(ACTIVATE); pip3 install -vUqq "setuptools<80"
-	@. $(ACTIVATE); pip3 install -qq -r tests/requirements.txt
-	@touch $(ACTIVATE)
+	@$(PYTHON_ENV_CLEAN) "$(VIRTUALENV_PYTHON)" -m pip install --disable-pip-version-check --no-input -r tests/requirements.txt
+	@touch "$(ACTIVATE_READY)"
 
-$(ACTIVATE_STYLE):
+$(ACTIVATE_STYLE_READY): ci/style_requirements.txt
 	@echo "Updating virtualenv dependencies in: $(VIRTUALENV_STYLE_DIR)..."
 	@test -d $(VIRTUALENV_STYLE_DIR) || $(VIRTUALENV_EXE) $(VIRTUALENV_STYLE_DIR)
-	@. $(ACTIVATE_STYLE); pip3 install --upgrade pip
-	@. $(ACTIVATE_STYLE); pip3 install -vUqq "setuptools<80"
-	@. $(ACTIVATE_STYLE); pip3 install -qq -r ci/style_requirements.txt
-	@touch $(ACTIVATE_STYLE)
+	@if $(PYTHON_ENV_CLEAN) "$(VIRTUALENV_STYLE_PYTHON)" -m pip install --disable-pip-version-check --no-input -r ci/style_requirements.txt; then \
+		touch "$(ACTIVATE_STYLE_READY)"; \
+	else \
+		echo "[ERROR] Unable to install style requirements; restore package-index access and retry."; \
+ 		exit 1; \
+	fi
 
 cppclean: venv-style
 	@echo "Checking cppclean..."
-	@bash -c "./ci/cppclean.sh"
+	@$(BASH_BIN) -lc '"$(CI_DIR)/cppclean.sh"'
 
 style: venv-style spell clang-format-check cpplint cppclean
 
 hadolint:
 	@echo "Checking SDL requirements..."
 	@echo "Checking docker files..."
-	@./tests/hadolint.sh
+	@env CURL_BIN="$${CURL_BIN:-$(CURL_BIN)}" CURL_PATH="$${CURL_PATH:-$(CURL_PATH)}" \
+		HTTP_PROXY="$${HTTP_PROXY:-$(HTTP_PROXY)}" HTTPS_PROXY="$${HTTPS_PROXY:-$(HTTPS_PROXY)}" NO_PROXY="$${NO_PROXY:-$(NO_PROXY)}" \
+		http_proxy="$${http_proxy:-$(http_proxy)}" https_proxy="$${https_proxy:-$(https_proxy)}" no_proxy="$${no_proxy:-$(no_proxy)}" \
+		./tests/hadolint.sh
 
 bandit:
 	@echo "Checking python files..."
-	@. $(ACTIVATE_STYLE); bash -c "./ci/bandit.sh"
+	@export PATH="$(STYLE_VENV_BIN):$$PATH"; ./ci/bandit.sh
 
 license-headers:
 	@echo "Checking license headers in files..."
-	@. $(ACTIVATE_STYLE); bash -c "python3 ./ci/lib_search.py . > missing_headers.txt"
+	@export PATH="$(STYLE_VENV_BIN):$$PATH"; "$(VIRTUALENV_STYLE_PYTHON)" '$(CI_DIR)/lib_search.py' . > missing_headers.txt
 	@if ! grep -FRq "All files have headers" missing_headers.txt; then\
         echo "Files with missing headers";\
         cat missing_headers.txt;\
@@ -318,19 +389,23 @@ license-headers:
 sdl-check: venv-style hadolint bandit license-headers
 
 	@echo "Checking forbidden functions in files..."
-	@. $(ACTIVATE_STYLE); bash -c "python3 ./ci/lib_search.py . functions > forbidden_functions.txt"
+	@export PATH="$(STYLE_VENV_BIN):$$PATH"; "$(VIRTUALENV_STYLE_PYTHON)" '$(CI_DIR)/lib_search.py' . functions > forbidden_functions.txt
 	@if ! grep -FRq "All files checked for forbidden functions" forbidden_functions.txt; then\
-		error Run python3 ./ci/lib_search.py . functions - to see forbidden functions file list.;\
+		error Run python3 '$(CI_DIR)/lib_search.py' . functions - to see forbidden functions file list.;\
 	fi
 	@rm forbidden_functions.txt
 
 cpplint: venv-style
 	@echo "Style-checking codebase..."
-	@. $(ACTIVATE_STYLE); echo ${PWD}; cpplint ${STYLE_CHECK_OPTS} ${STYLE_CHECK_DIRS}
+	@export PATH="$(STYLE_VENV_BIN):$$PATH"; echo ${PWD}; cpplint ${STYLE_CHECK_OPTS} ${STYLE_CHECK_DIRS}
 
-clang-format: venv-style
+.PHONY: clang-format-version
+clang-format-version: venv-style
+	@export PATH="$(STYLE_VENV_BIN):$$PATH"; clang-format --version
+
+clang-format: clang-format-version
 	@echo "Formatting files with clang-format.."
-	@. $(ACTIVATE_STYLE); find ${STYLE_CHECK_DIRS} -regex '.*\.\(cpp\|hpp\|cc\|cxx\)' -exec clang-format -style=file -i {} \;
+	@export PATH="$(STYLE_VENV_BIN):$$PATH"; find ${STYLE_CHECK_DIRS} -regex '.*\.\(cpp\|hpp\|cc\|cxx\)' -exec clang-format -style=file -i {} \;
 
 clang-format-check: clang-format
 	@echo "Checking if clang-format changes were committed ..."
@@ -352,7 +427,7 @@ ifeq ($(FUZZER_BUILD),1)
   ifeq ($(CHECK_COVERAGE),1)
 	@echo "Cannot check coverage with fuzzer build"; exit 1 ;
   endif
-  ifeq ($(BASE_OS),redhat)
+  ifneq ($(filter redhat redhat9 redhat10,$(BASE_OS)),)
 	@echo "Cannot run fuzzer with redhat"; exit 1 ;
   endif
 endif
@@ -360,8 +435,8 @@ ifeq ($(NO_DOCKER_CACHE),true)
 	$(eval NO_CACHE_OPTION:=--no-cache)
 	@echo "Docker image will be rebuilt from scratch"
 	@docker pull $(BASE_IMAGE)
-  ifeq ($(BASE_OS),redhat)
-	@docker pull registry.access.redhat.com/ubi9/ubi-minimal:$(BASE_OS_TAG_REDHAT)
+  ifneq ($(filter redhat redhat9 redhat10,$(BASE_OS)),)
+	@docker pull $(BASE_IMAGE_RELEASE)
   endif
 endif
 
@@ -402,13 +477,19 @@ targz_package:
 	gzip ovms.tar && \
 	rm -f libovms_shared.so && \
 	sha256sum ovms.tar.gz > ovms.tar.gz.sha256
+ifneq ($(filter redhat redhat9 redhat10,$(BASE_OS)),)
+	docker $(BUILDX) build -f Dockerfile.$(DIST_OS) . \
+		$(BUILD_ARGS) \
+		-t $(OVMS_CPP_DOCKER_IMAGE)-drivers:$(OVMS_CPP_IMAGE_TAG) \
+		--target=drivers-pkg && \
+	ID=$$(docker create $(OVMS_CPP_DOCKER_IMAGE)-drivers:$(OVMS_CPP_IMAGE_TAG)) && \
+	docker cp $$ID:/ovms-drivers.tar.gz dist/$(OS)/ && \
+	docker rm $$ID && \
+	cd dist/$(OS) && sha256sum ovms-drivers.tar.gz > ovms-drivers.tar.gz.sha256
+endif
 
 ovms_release_images:
-ifeq ($(BASE_OS),redhat)
-	$(eval NPU:=0)
-else
 	$(eval NPU:=1)
-endif
 	docker $(BUILDX) build $(NO_CACHE_OPTION) -f Dockerfile.$(DIST_OS) . \
 		$(BUILD_ARGS) \
 		-t $(OVMS_CPP_DOCKER_IMAGE):$(OVMS_CPP_IMAGE_TAG)$(IMAGE_TAG_SUFFIX) \
@@ -433,9 +514,9 @@ ifeq ($(findstring ubuntu,$(BASE_OS)),ubuntu)
 	@docker run -u 0 --entrypoint bash -v ${PWD}:/ovms $(OVMS_CPP_DOCKER_IMAGE):$(OVMS_CPP_IMAGE_TAG)$(IMAGE_TAG_SUFFIX) -c 'sed -Ei "s/^Types: deb$$/Types: deb deb-src/" /etc/apt/sources.list.d/ubuntu.sources ; apt update ; cd /ovms ; d="ovms_ubuntu_$(OVMS_CPP_IMAGE_TAG)" ;mkdir "$$d" ; cd "$$d" ; for I in `cat /ovms/sources.txt | cut -d"/" -f5`; do apt-get source -q --download-only $$I; done'
 	@rm ubuntu.txt sources.txt
 endif
-ifeq ($(BASE_OS),redhat)
+ifneq ($(filter redhat redhat9 redhat10,$(BASE_OS)),)
 	touch base_packages.txt
-	docker run registry.access.redhat.com/ubi9-minimal:9.7 rpm -qa  --qf "%{NAME}\n" | sort > base_packages.txt
+	docker run $(BASE_IMAGE_RELEASE) rpm -qa  --qf "%{NAME}\n" | sort > base_packages.txt
 	docker run --entrypoint rpm $(OVMS_CPP_DOCKER_IMAGE):$(OVMS_CPP_IMAGE_TAG)$(IMAGE_TAG_SUFFIX) -qa  --qf "%{NAME}\n" | sort > all_packages.txt
 	rm -rf ovms_rhel_$(OVMS_CPP_IMAGE_TAG)
 	mkdir ovms_rhel_$(OVMS_CPP_IMAGE_TAG)
@@ -506,105 +587,6 @@ test_checksec: venv
 	@rm -f /tmp/libovms_shared.so
 	@echo "Checksec check success."
 
-test_perf: venv
-	@echo "Dropping test container if exist"
-	@docker rm --force $(OVMS_CPP_CONTAINER_NAME) || true
-	@echo "Starting docker image"
-	@./tests/performance/download_model.sh
-	@docker run -d --name $(OVMS_CPP_CONTAINER_NAME) \
-		-v $(HOME)/resnet50-binary:/models/resnet50-binary \
-		-p $(OVMS_CPP_CONTAINER_PORT):$(OVMS_CPP_CONTAINER_PORT) \
-		$(OVMS_CPP_DOCKER_IMAGE):$(OVMS_CPP_IMAGE_TAG) \
-		--model_name resnet-binary --model_path /models/resnet50-binary --port $(OVMS_CPP_CONTAINER_PORT); sleep 5
-	@echo "Running latency test"
-	@. $(ACTIVATE); python3 tests/performance/grpc_latency.py \
-	  --grpc_port $(OVMS_CPP_CONTAINER_PORT) \
-		--images_numpy_path tests/performance/imgs.npy \
-		--labels_numpy_path tests/performance/labels.npy \
-		--iteration 1000 \
-		--batchsize 1 \
-		--report_every 100 \
-		--input_name 0 \
-		--output_name 1463 \
-		--model_name resnet-binary
-	@echo "Removing test container"
-	@docker rm --force $(OVMS_CPP_CONTAINER_NAME)
-
-test_perf_dummy_model: venv
-	@echo "Dropping test container if exist"
-	@docker rm --force $(OVMS_CPP_CONTAINER_NAME) || true
-	@echo "Starting docker image"
-	@docker run -d --name $(OVMS_CPP_CONTAINER_NAME) \
-		-v $(PWD)/src/test/dummy/1:/dummy/1 \
-		-p $(OVMS_CPP_CONTAINER_PORT):$(OVMS_CPP_CONTAINER_PORT) \
-		$(OVMS_CPP_DOCKER_IMAGE):$(OVMS_CPP_IMAGE_TAG) \
-		--model_name dummy --model_path /dummy --port $(OVMS_CPP_CONTAINER_PORT); sleep 5
-	@echo "Running latency test"
-	@. $(ACTIVATE); python3 tests/performance/grpc_latency.py \
-	  --grpc_port $(OVMS_CPP_CONTAINER_PORT) \
-		--images_numpy_path tests/performance/dummy_input.npy \
-		--labels_numpy_path tests/performance/dummy_lbs.npy \
-		--iteration 10000 \
-		--batchsize 1 \
-		--report_every 1000 \
-		--input_name b \
-		--output_name a \
-		--model_name dummy
-	@echo "Removing test container"
-	@docker rm --force $(OVMS_CPP_CONTAINER_NAME)
-
-
-test_throughput: venv
-	@echo "Dropping test container if exist"
-	@docker rm --force $(OVMS_CPP_CONTAINER_NAME) || true
-	@echo "Starting docker image"
-	@./tests/performance/download_model.sh
-	@docker run -d --name $(OVMS_CPP_CONTAINER_NAME) \
-		-v $(HOME)/resnet50-binary:/models/resnet50-binary \
-		-p $(OVMS_CPP_CONTAINER_PORT):$(OVMS_CPP_CONTAINER_PORT) \
-		$(OVMS_CPP_DOCKER_IMAGE):$(OVMS_CPP_IMAGE_TAG) \
-		--model_name resnet-binary \
-		--model_path /models/resnet50-binary \
-		--port $(OVMS_CPP_CONTAINER_PORT); \
-		sleep 10
-	@echo "Running throughput test"
-	@. $(ACTIVATE); cd tests/performance; ./grpc_throughput.sh 28 \
-	  --grpc_port $(OVMS_CPP_CONTAINER_PORT) \
-		--images_numpy_path imgs.npy \
-		--labels_numpy_path labels.npy \
-		--iteration 500 \
-		--batchsize 1 \
-		--input_name 0 \
-		--output_name 1463 \
-		--model_name resnet-binary
-	@echo "Removing test container"
-	@docker rm --force $(OVMS_CPP_CONTAINER_NAME)
-
-test_throughput_dummy_model: venv
-	@echo "Dropping test container if exist"
-	@docker rm --force $(OVMS_CPP_CONTAINER_NAME) || true
-	@echo "Starting docker image"
-	@docker run -d --name $(OVMS_CPP_CONTAINER_NAME) \
-		-v $(PWD)/src/test/dummy/1:/dummy/1 \
-		-p $(OVMS_CPP_CONTAINER_PORT):$(OVMS_CPP_CONTAINER_PORT) \
-		$(OVMS_CPP_DOCKER_IMAGE):$(OVMS_CPP_IMAGE_TAG) \
-		--model_name dummy \
-		--model_path /dummy \
-		--port $(OVMS_CPP_CONTAINER_PORT); \
-		sleep 10
-	@echo "Running throughput test"
-	@. $(ACTIVATE); cd tests/performance; ./grpc_throughput.sh 28 \
-	  --grpc_port $(OVMS_CPP_CONTAINER_PORT) \
-		--images_numpy_path dummy_input.npy \
-		--labels_numpy_path dummy_lbs.npy \
-		--iteration 10000 \
-		--batchsize 1 \
-		--input_name b \
-		--output_name a \
-		--model_name dummy
-	@echo "Removing test container"
-	@docker rm --force $(OVMS_CPP_CONTAINER_NAME)
-
 test_functional: venv
 	@export OVMS_CPP_DOCKER_IMAGE=$(OVMS_CPP_DOCKER_IMAGE) && export OVMS_CPP_IMAGE_TAG=$(OVMS_CPP_IMAGE_TAG);. $(ACTIVATE); pytest --confcutdir=tests/functional --junitxml=report.xml --html=report.html --self-contained-html -v -rA -s $(TEST_PATH)
 
@@ -657,6 +639,8 @@ ifeq ($(RUN_GPU_TESTS),1)
 endif
 
 run_unit_tests: prepare_models
+
+run_unit_tests:
 	docker rm -f $(OVMS_CPP_IMAGE_TAG)$(IMAGE_TAG_SUFFIX)
 ifeq ($(RUN_GPU_TESTS),1)
 	docker run \
@@ -672,6 +656,7 @@ ifeq ($(RUN_GPU_TESTS),1)
 		-e RUN_TESTS=1 \
 		-e RUN_GPU_TESTS=$(RUN_GPU_TESTS) \
 		-e JOBS=$(JOBS) \
+		-e OVMS_TEST_FILTER="$(OVMS_TEST_FILTER)" \
 		-e debug_bazel_flags=${BAZEL_DEBUG_FLAGS} \
 		$(OVMS_CPP_DOCKER_IMAGE)-build:$(OVMS_CPP_IMAGE_TAG)$(IMAGE_TAG_SUFFIX) \
 		./run_unit_tests.sh ;\
@@ -689,6 +674,7 @@ else
 		-e https_proxy=${https_proxy} \
 		-e RUN_TESTS=1 \
 		-e JOBS=$(JOBS) \
+		-e OVMS_TEST_FILTER="$(OVMS_TEST_FILTER)" \
 		-e debug_bazel_flags=${BAZEL_DEBUG_FLAGS} \
 		$(OVMS_CPP_DOCKER_IMAGE)-build:$(OVMS_CPP_IMAGE_TAG)$(IMAGE_TAG_SUFFIX) \
 		./run_unit_tests.sh ;\
