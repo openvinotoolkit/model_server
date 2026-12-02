@@ -39,9 +39,9 @@ docker run -d --rm ${GPU_ARGS} --user $(id -u):$(id -g) -p 8000:8000 -v ${HOME}/
 :::{tab-item} Bare metal (Windows)
 :sync: bare-metal
 ```bat
-mkdir C:/models
+mkdir C:\models
 ovms --rest_port 8000 ^
-  --model_repository_path C:/models/ ^
+  --model_repository_path C:\models ^
   --source_model prism-ml/Ternary-Bonsai-2-27B-gguf ^
   --gguf_filename Ternary-Bonsai-2-27B-PQ2_0.gguf ^
   --model_name prism-ml/Ternary-Bonsai-2-27B
