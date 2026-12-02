@@ -499,8 +499,9 @@ private:
 // are deep-copied into a JsonContainer.
 class ChatHistorySink {
 public:
-    explicit ChatHistorySink(ov::genai::ChatHistory& chatHistory) :
-        chatHistory(chatHistory) {
+    ChatHistorySink(ov::genai::ChatHistory& chatHistory, std::optional<uint32_t> videoMaxFrames) :
+        chatHistory(chatHistory),
+        videoMaxFrames(videoMaxFrames) {
         scratchDoc.SetObject();
         currentContentArray.SetArray();
     }
@@ -524,6 +525,7 @@ public:
         // Build a content array in chat/completions format for downstream processors:
         //   input_text/output_text → {"type":"text","text":"..."}
         //   input_image            → {"type":"image_url","image_url":{"url":"..."}}
+        //   input_video            → {"type":"video_url","video_url":{"url":"..." | ["..."]}}
         for (const auto& contentItem : contentIt->value.GetArray()) {
             if (!contentItem.IsObject())
                 return absl::InvalidArgumentError("input content items must be objects");
@@ -546,6 +548,10 @@ public:
                     return status;
             } else if (type == "input_audio") {
                 auto status = buildAudioEntry(contentObj);
+                if (!status.ok())
+                    return status;
+            } else if (type == "input_video") {
+                auto status = buildVideoEntry(contentObj);
                 if (!status.ok())
                     return status;
             } else {
@@ -710,7 +716,49 @@ private:
         return absl::OkStatus();
     }
 
+    // OVMS extension (no video type in OpenAI Responses). Appends a chat-style
+    // video_url entry so VideoFramesProcessor handles both endpoints identically.
+    absl::Status buildVideoEntry(const rapidjson::Value::ConstObject& contentObj) {
+        auto videoUrlIt = contentObj.FindMember("video_url");
+        if (videoUrlIt == contentObj.MemberEnd())
+            return absl::InvalidArgumentError("input_video requires video_url field");
+
+        const rapidjson::Value* url = &videoUrlIt->value;
+        if (url->IsObject()) {
+            auto urlIt = url->GetObject().FindMember("url");
+            if (urlIt == url->GetObject().MemberEnd())
+                return absl::InvalidArgumentError("input_video.video_url.url is missing");
+            url = &urlIt->value;
+        }
+        if (url->IsString()) {
+            if (url->GetStringLength() == 0)
+                return absl::InvalidArgumentError("input_video.video_url string cannot be empty");
+        } else if (url->IsArray()) {
+            const auto frames = url->GetArray();
+            if (frames.Size() == 0)
+                return absl::InvalidArgumentError("input_video.video_url array cannot be empty");
+            if (videoMaxFrames.has_value() && frames.Size() > videoMaxFrames.value())
+                return absl::InvalidArgumentError(absl::StrCat("input_video.video_url array exceeds the allowed maximum of ", videoMaxFrames.value(), " frames"));
+            for (const auto& frame : frames) {
+                if (!frame.IsString())
+                    return absl::InvalidArgumentError("input_video.video_url array must contain only strings");
+            }
+        } else {
+            return absl::InvalidArgumentError("input_video.video_url must be a string, an array of strings or an object with url field");
+        }
+
+        auto& alloc = scratchDoc.GetAllocator();
+        rapidjson::Value videoUrlObj(rapidjson::kObjectType);
+        videoUrlObj.AddMember("url", rapidjson::Value(*url, alloc), alloc);
+        rapidjson::Value entry(rapidjson::kObjectType);
+        entry.AddMember("type", rapidjson::Value("video_url", alloc), alloc);
+        entry.AddMember("video_url", videoUrlObj, alloc);
+        currentContentArray.PushBack(entry, alloc);
+        return absl::OkStatus();
+    }
+
     ov::genai::ChatHistory& chatHistory;
+    std::optional<uint32_t> videoMaxFrames;
     rapidjson::Document scratchDoc;
     rapidjson::Value currentContentArray{rapidjson::kArrayType};
     bool hasCurrentContentArray = false;
@@ -746,7 +794,7 @@ absl::Status OpenAIResponsesHandler::parseInput(std::optional<std::string> allow
         if (inputIt->value.GetArray().Size() == 0) {
             return absl::InvalidArgumentError("input array must not be empty");
         }
-        ChatHistorySink sink(request.chatHistory);
+        ChatHistorySink sink(request.chatHistory, this->videoMaxFrames);
         ResponsesInputBuilder<ChatHistorySink> builder(sink);
         auto status = builder.build(inputIt->value);
         if (!status.ok()) {
