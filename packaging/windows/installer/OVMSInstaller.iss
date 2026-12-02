@@ -49,7 +49,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 UninstallDisplayName={#AppName}
-CloseApplications=no
+CloseApplications=yes
 RestartApplications=no
 WizardStyle=modern
 WizardSizePercent=120
@@ -71,6 +71,7 @@ DiskSpaceMBLabel=
 DiskSpaceGBLabel=
 ComponentsDiskSpaceMBLabel=
 ComponentsDiskSpaceGBLabel=
+WelcomeLabel2=
 
 [Components]
 Name: "core"; Description: "Core OVMS installation"; Types: full compact custom; Flags: fixed

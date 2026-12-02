@@ -101,6 +101,7 @@ def check_dir(start_dir):
         '.npy',
         'nohup.out',
         '.pdf',
+        'EULA.rtf',
         '.png',
         '.proto',
         '.pytest_cache',
