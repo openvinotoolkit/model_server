@@ -430,6 +430,13 @@ void GenAiServableInitializer::applyGlobalCacheDir(std::shared_ptr<GenAiServable
     }
 }
 
+void GenAiServableInitializer::applyDefaultGGUFReader(std::shared_ptr<GenAiServableProperties> properties) {
+    constexpr char ggufReaderProperty[] = "GGUF_READER";
+    if (properties->pluginConfig.find(ggufReaderProperty) == properties->pluginConfig.end()) {
+        properties->pluginConfig[ggufReaderProperty] = "FRONTEND";
+    }
+}
+
 ChatTemplateEngine GenAiServableInitializer::determineChatTemplateEngine(
     const mediapipe::LLMCalculatorOptions& nodeOptions) {
     if (nodeOptions.has_chat_template_engine() &&
@@ -544,7 +551,22 @@ std::optional<uint32_t> parseMaxModelLength(std::string& modelsPath) {
     return maxModelLength;
 }
 
-Status determinePipelineType(PipelineType& pipelineType, const mediapipe::LLMCalculatorOptions& nodeOptions, const std::string& graphPath) {
+Status determinePipelineTypeFromGGUF(const std::filesystem::path& ggufPath, const mediapipe::LLMCalculatorOptions& nodeOptions, PipelineType& pipelineType) {
+    // Default to continuous batching unless the legacy pipeline is explicitly requested.
+    pipelineType = nodeOptions.pipeline_type() == mediapipe::LLMCalculatorOptions::LM ? PipelineType::LM : PipelineType::LM_CB;
+
+    if (nodeOptions.device() == "NPU") {
+        if (nodeOptions.pipeline_type() != mediapipe::LLMCalculatorOptions::AUTO && nodeOptions.pipeline_type() != mediapipe::LLMCalculatorOptions::LM) {
+            SPDLOG_LOGGER_ERROR(modelmanager_logger, "GGUF models on NPU device support only LM pipeline type.");
+            return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
+        }
+        pipelineType = PipelineType::LM;
+    }
+
+    return StatusCode::OK;
+}
+
+Status determinePipelineTypeFromIR(const std::filesystem::path& irPath, const mediapipe::LLMCalculatorOptions& nodeOptions, const std::string& graphPath, PipelineType& pipelineType) {
     // Assuming that models_path is always set
     std::string parsedModelsPath;
     auto status = parseModelsPath(parsedModelsPath, nodeOptions.models_path(), graphPath);
@@ -625,6 +647,23 @@ Status determinePipelineType(PipelineType& pipelineType, const mediapipe::LLMCal
     return StatusCode::OK;
 }
 
+Status determinePipelineType(PipelineType& pipelineType, const mediapipe::LLMCalculatorOptions& nodeOptions, const std::string& graphPath, ModelsFormat& detectedFormat) {
+    // Assuming that models_path is always set
+    std::string parsedModelsPath;
+    auto status = parseModelsPath(parsedModelsPath, nodeOptions.models_path(), graphPath);
+    if (status != StatusCode::OK) {
+        return status;
+    }
+
+    std::filesystem::path parsedModelsPathFs(parsedModelsPath);
+
+    const bool isGGUF = parsedModelsPathFs.extension() == ".gguf";
+    status = isGGUF ? determinePipelineTypeFromGGUF(parsedModelsPathFs, nodeOptions, pipelineType) : determinePipelineTypeFromIR(parsedModelsPathFs, nodeOptions, graphPath, pipelineType);
+    detectedFormat = isGGUF ? ModelsFormat::GGUF : ModelsFormat::IR;
+
+    return status;
+}
+
 Status configureVideoInputProcessing(VisionInputConfig& config, const mediapipe::LLMCalculatorOptions& nodeOptions) {
     const auto& visionOptions = nodeOptions.input_vision();
     if ((visionOptions.has_video_fps() && (!std::isfinite(visionOptions.video_fps()) || visionOptions.video_fps() <= 0.0F)) || visionOptions.video_max_frames() == 0) {
@@ -640,12 +679,14 @@ Status initializeGenAiServable(std::shared_ptr<GenAiServable>& servable, const :
     const std::string& graphPath, std::optional<LLMMetricReporterFactory> createMetricReporter) {
     mediapipe::LLMCalculatorOptions nodeOptions;
     graphNodeConfig.node_options(0).UnpackTo(&nodeOptions);
+    ModelsFormat modelsFormat{ModelsFormat::NONE};
     Status status = StatusCode::OK;
+
     if (nodeOptions.has_models_path()) {
         // Need to initialize pipelineType with some value to avoid compiler warning;
         // determinePipelineType will set it properly.
         PipelineType pipelineType{PipelineType::LM_CB};
-        status = determinePipelineType(pipelineType, nodeOptions, graphPath);
+        status = determinePipelineType(pipelineType, nodeOptions, graphPath, modelsFormat);
         if (status != StatusCode::OK) {
             return status;
         }
@@ -653,7 +694,7 @@ Status initializeGenAiServable(std::shared_ptr<GenAiServable>& servable, const :
             SPDLOG_LOGGER_INFO(modelmanager_logger, "Initializing Language Model Continuous Batching servable");
             ContinuousBatchingServableInitializer cbServableInitializer(std::move(createMetricReporter));
             servable = std::make_shared<ContinuousBatchingServable>();
-            status = cbServableInitializer.initialize(servable, nodeOptions, graphPath);
+            status = cbServableInitializer.initialize(servable, nodeOptions, graphPath, modelsFormat);
             if (status != StatusCode::OK) {
                 SPDLOG_LOGGER_ERROR(modelmanager_logger, "Error during LLM node resources initialization: {}", status.string());
                 return status;
@@ -680,7 +721,7 @@ Status initializeGenAiServable(std::shared_ptr<GenAiServable>& servable, const :
             SPDLOG_LOGGER_INFO(modelmanager_logger, "Initializing Visual Language Model Continuous Batching servable");
             ContinuousBatchingServableInitializer cbServableInitializer(std::move(createMetricReporter));
             servable = std::make_shared<VisualLanguageModelServable>();
-            status = cbServableInitializer.initialize(servable, nodeOptions, graphPath);
+            status = cbServableInitializer.initialize(servable, nodeOptions, graphPath, modelsFormat);
             if (status != StatusCode::OK) {
                 SPDLOG_LOGGER_ERROR(modelmanager_logger, "Error during LLM node resources initialization: {}", status.string());
                 return status;
@@ -688,7 +729,7 @@ Status initializeGenAiServable(std::shared_ptr<GenAiServable>& servable, const :
         } else if (pipelineType == PipelineType::LM) {
             SPDLOG_LOGGER_INFO(modelmanager_logger, "Initializing Language Model Legacy servable");
             LegacyServableInitializer legacyServableInitializer;
-            status = legacyServableInitializer.initialize(servable, nodeOptions, graphPath);
+            status = legacyServableInitializer.initialize(servable, nodeOptions, graphPath, modelsFormat);
             if (status != StatusCode::OK) {
                 SPDLOG_LOGGER_ERROR(modelmanager_logger, "Error during LLM node resources initialization: {}", status.string());
                 return status;
@@ -696,7 +737,7 @@ Status initializeGenAiServable(std::shared_ptr<GenAiServable>& servable, const :
         } else if (pipelineType == PipelineType::VLM) {
             SPDLOG_LOGGER_INFO(modelmanager_logger, "Initializing Visual Language Model Legacy servable");
             VisualLanguageModelLegacyServableInitializer legacyServableInitializer;
-            status = legacyServableInitializer.initialize(servable, nodeOptions, graphPath);
+            status = legacyServableInitializer.initialize(servable, nodeOptions, graphPath, modelsFormat);
             if (status != StatusCode::OK) {
                 SPDLOG_LOGGER_ERROR(modelmanager_logger, "Error during LLM node resources initialization: {}", status.string());
                 return status;
@@ -704,7 +745,7 @@ Status initializeGenAiServable(std::shared_ptr<GenAiServable>& servable, const :
         } else if (pipelineType == PipelineType::OMNI) {
             SPDLOG_LOGGER_INFO(modelmanager_logger, "Initializing Omni Model Legacy servable");
             OmniModelLegacyServableInitializer omniServableInitializer;
-            status = omniServableInitializer.initialize(servable, nodeOptions, graphPath);
+            status = omniServableInitializer.initialize(servable, nodeOptions, graphPath, modelsFormat);
             if (status != StatusCode::OK) {
                 SPDLOG_LOGGER_ERROR(modelmanager_logger, "Error during LLM node resources initialization: {}", status.string());
                 return status;
@@ -717,6 +758,7 @@ Status initializeGenAiServable(std::shared_ptr<GenAiServable>& servable, const :
         SPDLOG_LOGGER_ERROR(modelmanager_logger, "LLM node requires models_path to be set.");
         return StatusCode::INTERNAL_ERROR;
     }
+    servable->getProperties()->modelsFormat = modelsFormat;
     servable->determineDecodingMethod();
     auto properties = servable->getProperties();
     status = configureInputProcessingCapabilities(properties, nodeOptions);
