@@ -37,8 +37,8 @@ AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
 AppPublisher={#AppPublisher}
-LicenseFile={#SourceRoot}\LICENSE
-DefaultDirName={autopf}\OVMS
+LicenseFile={#SourceRoot}\packaging\windows\installer\assets\EULA.rtf
+DefaultDirName=C:\intel\ovms
 DefaultGroupName=OpenVINO Model Server
 DisableProgramGroupPage=yes
 OutputDir={#OutputDir}
@@ -47,9 +47,9 @@ Compression=lzma
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
 UninstallDisplayName={#AppName}
-CloseApplications=yes
+CloseApplications=no
 RestartApplications=no
 WizardStyle=modern
 WizardSizePercent=120
@@ -64,15 +64,20 @@ DisableReadyPage=no
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[Messages]
+; Suppress the built-in "At least X MB of free disk space is required." notice
+; on the Select Destination Location page.
+SpaceIsRequired=
+
 [Components]
 Name: "core"; Description: "Core OVMS installation"; Types: full compact custom; Flags: fixed
-Name: "python_system"; Description: "Use existing Python on this system and install Jinja, Setuptools and MarkupSafe"; Types: full custom; Flags: exclusive
-Name: "python_embedded"; Description: "Bundle embedded Python runtime"; Types: full custom; Flags: exclusive
-Name: "python_none"; Description: "Do not install bundled Python and do not use a system Python"; Types: full custom; Flags: exclusive
+Name: "python_system"; Description: "Use existing Python on this system and install Jinja, Setuptools and MarkupSafe"; Types: custom; Flags: exclusive
+Name: "python_embedded"; Description: "Bundle embedded Python runtime"; Types: full compact custom; Flags: exclusive
+Name: "python_none"; Description: "Do not install bundled Python and do not use a system Python"; Types: custom; Flags: exclusive
 Name: "espeak"; Description: "eSpeak / Kokoro support"; Types: full custom
 Name: "npu"; Description: "NPU OpenVINO backend"; Types: full custom
 Name: "gpu"; Description: "Intel GPU driver / memory guidance"; Types: full custom
-Name: "opencv_mp"; Description: "OpenCV for MediaPipe calculator"; Types: full custom
+Name: "opencv_mp"; Description: "OpenCV for MediaPipe calculators and improved image decoding"; Types: full custom
 Name: "onnx_frontend"; Description: "OpenVINO ONNX frontend"; Types: full custom
 Name: "paddle_frontend"; Description: "OpenVINO PaddlePaddle frontend"; Types: full custom
 Name: "tensorflow_frontend"; Description: "OpenVINO TensorFlow and TensorFlow Lite frontends"; Types: full custom
@@ -754,9 +759,6 @@ begin
   Result := Result + #13#10 +
     GetIntelDriverStatusLine('Intel GPU driver', IsIntelGpuDriverAvailable, GetIntelGpuDriverPath);
 
-  if IsIntelGpuDriverAvailable then
-    Result := Result + #13#10 + ' - It is recommended to increase RAM allocation for GPU';
-
   if NpuName <> '' then
   begin
     Result := Result + #13#10 + 'Intel NPU: ' + NpuName;
@@ -1254,14 +1256,12 @@ begin
   Lbl.Caption := 'Run "Start OVMS Server" from Start Windows Menu.';
   Lbl.Height := ScaleY(26);
 
+  // Hidden from the GUI: no Parent is assigned, so this control is never
+  // rendered or clickable.
+  // To restore the visible GUI checkbox in the future, re-add the Parent,
+  // Left, Top, Width, Caption and Enabled assignments and set Checked := False.
   AllowUserWritableServiceLocationCheck := TNewCheckBox.Create(AdditionalTasksPage);
-  AllowUserWritableServiceLocationCheck.Parent := AdditionalTasksPage.Surface;
-  AllowUserWritableServiceLocationCheck.Left := ScaleX(18);
-  AllowUserWritableServiceLocationCheck.Top := Lbl.Top + Lbl.Height + ScaleY(8);
-  AllowUserWritableServiceLocationCheck.Width := AdditionalTasksPage.SurfaceWidth - ScaleX(18);
-  AllowUserWritableServiceLocationCheck.Checked := False;
-  AllowUserWritableServiceLocationCheck.Caption := 'Allow OVMS service installation in a user-writable location';
-  AllowUserWritableServiceLocationCheck.Enabled := True;
+  AllowUserWritableServiceLocationCheck.Checked := True;
   AllowUserWritableServiceLocationCheck.OnClick := @AllowUserWritableServiceLocationCheckClick;
 end;
 

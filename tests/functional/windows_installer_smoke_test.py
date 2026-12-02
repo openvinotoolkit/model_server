@@ -1631,17 +1631,18 @@ def level2_component_check(component: str, install_dir: Path) -> str:
         return opencv_check(install_dir)
 
     if component == "onnx_frontend":
-        return static_model_check("onnx", FIXTURES / "onnx" / "config.json",
-                                  ROOT / composer.MODEL_DIRS["onnx"], install_dir, None)
+        model_dir = ROOT / "demos" / "using_onnx_model" / "python" / "workspace" / "resnet50-onnx"
+        return static_model_check("onnx", FIXTURES / "onnx" / "config.json", model_dir, install_dir, None)
 
     if component == "paddle_frontend":
-        return static_model_check("paddle", FIXTURES / "paddle" / "config.json",
-                                  ROOT / composer.MODEL_DIRS["paddle"], install_dir, None)
+        model_dir = ROOT / "demos" / "classification_using_paddlepaddle_model" / "python" / "model"
+        return static_model_check("paddle", FIXTURES / "paddle" / "config.json", model_dir, install_dir, None)
 
     if component == "tensorflow_frontend":
         body = (FIXTURES / "tensorflow" / "request.json").read_bytes()
+        model_dir = ROOT / "src" / "test" / "dummy_tflite"
         return static_model_check("tensorflow", FIXTURES / "tensorflow" / "config.json",
-                                  ROOT / composer.MODEL_DIRS["tensorflow"], install_dir, body)
+                                  model_dir, install_dir, body)
 
     return start_and_check(install_dir)
 
