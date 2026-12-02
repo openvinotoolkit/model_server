@@ -456,7 +456,7 @@ def build_ovms_binary_image():
         ovms_binary_dst_path = os.path.join(tmp_dir, "ovms_binary", base_os)
         get_binary_artifacts(ovms_c_artifacts[base_os], ovms_binary_dst_path)
 
-        dockerfile = f"Dockerfile.{UBUNTU if UBUNTU in base_os else (OsType.Redhat if OsType.Redhat in base_os else base_os)}"
+        dockerfile = f"Dockerfile.{UBUNTU if UBUNTU in base_os else OsType.Redhat}"
         shutil.copy(
             os.path.join(os.path.dirname(__file__), "ovms_binary_image", dockerfile),
             ovms_binary_dst_path,
@@ -481,7 +481,7 @@ def build_ovms_capi_image():
                 with open(os.path.join(ovms_capi_dst_path, gpu_install_script), "a", encoding="utf-8"):
                     pass
 
-        dockerfile = f"Dockerfile.{UBUNTU if UBUNTU in base_os else (OsType.Redhat if OsType.Redhat in base_os else base_os)}"
+        dockerfile = f"Dockerfile.{UBUNTU if UBUNTU in base_os else OsType.Redhat}"
         shutil.copy(
             os.path.join(os.path.dirname(__file__), "ovms_capi_image", dockerfile),
             ovms_capi_dst_path,
