@@ -259,7 +259,9 @@ Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiSe
         return status;
     }
 
-    applyDefaultGGUFReader(properties, modelsFormat);
+    if (modelsFormat == ModelsFormat::GGUF) {
+        applyDefaultGGUFReader(properties);
+    }
     applyGlobalCacheDir(properties);
 
     if (properties->device == "CPU") {

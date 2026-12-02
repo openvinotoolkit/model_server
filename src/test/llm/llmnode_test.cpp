@@ -5130,21 +5130,13 @@ TEST_F(GGUFPipelineSelectionTest, UnknownArchitectureDelegatesSupportToGenai) {
 TEST(GenAiServableInitializerTest, DefaultGgufReaderSelection) {
     auto properties = std::make_shared<GenAiServableProperties>();
 
-    GenAiServableInitializer::applyDefaultGGUFReader(properties, ModelsFormat::GGUF);
+    GenAiServableInitializer::applyDefaultGGUFReader(properties);
     ASSERT_EQ(properties->pluginConfig.count("GGUF_READER"), 1);
-#ifdef _WIN32
-    EXPECT_EQ(properties->pluginConfig["GGUF_READER"].as<std::string>(), "NATIVE");
-#else
     EXPECT_EQ(properties->pluginConfig["GGUF_READER"].as<std::string>(), "FRONTEND");
-#endif
 
     properties->pluginConfig["GGUF_READER"] = "LEGACY";
-    GenAiServableInitializer::applyDefaultGGUFReader(properties, ModelsFormat::GGUF);
+    GenAiServableInitializer::applyDefaultGGUFReader(properties);
     EXPECT_EQ(properties->pluginConfig["GGUF_READER"].as<std::string>(), "LEGACY");
-
-    properties->pluginConfig.clear();
-    GenAiServableInitializer::applyDefaultGGUFReader(properties, ModelsFormat::IR);
-    EXPECT_EQ(properties->pluginConfig.count("GGUF_READER"), 0);
 }
 
 // RAII guard that restores the global Config singleton (and optionally removes a temporary

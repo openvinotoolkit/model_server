@@ -138,7 +138,9 @@ Status LegacyServableInitializer::initialize(std::shared_ptr<GenAiServable>& ser
         return status;
     }
 
-    applyDefaultGGUFReader(properties, modelsFormat);
+    if (modelsFormat == ModelsFormat::GGUF) {
+        applyDefaultGGUFReader(properties);
+    }
     applyGlobalCacheDir(properties);
 
     // Max prompt len is NPU specific property

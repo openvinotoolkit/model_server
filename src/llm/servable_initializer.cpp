@@ -430,20 +430,10 @@ void GenAiServableInitializer::applyGlobalCacheDir(std::shared_ptr<GenAiServable
     }
 }
 
-void GenAiServableInitializer::applyDefaultGGUFReader(std::shared_ptr<GenAiServableProperties> properties, const ModelsFormat& modelsFormat) {
-    if (modelsFormat != ModelsFormat::GGUF) {
-        return;
-    }
-
+void GenAiServableInitializer::applyDefaultGGUFReader(std::shared_ptr<GenAiServableProperties> properties) {
     constexpr char ggufReaderProperty[] = "GGUF_READER";
     if (properties->pluginConfig.find(ggufReaderProperty) == properties->pluginConfig.end()) {
-#ifdef _WIN32
-        // Use the native GGUF loader by default on Windows to avoid the broken default frontend path
-        // handling seen with some GGUF assets on this platform.
-        properties->pluginConfig[ggufReaderProperty] = "LEGACY";
-#else
         properties->pluginConfig[ggufReaderProperty] = "FRONTEND";
-#endif
     }
 }
 
