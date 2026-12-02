@@ -624,12 +624,9 @@ http_archive(
 
 http_archive(
     name = "stb",
-    url = "https://github.com/nothings/stb/archive/5c205738c191bcb0abc65c4febfa9bd25ff35234.tar.gz",
-    sha256 = "cfeab9f800961882d6d22ddf36e965523b33002f4f937de08321304c9ba72af3",
-    strip_prefix = "stb-5c205738c191bcb0abc65c4febfa9bd25ff35234",
-    patches = ["@ovms//third_party/stb:stb_image_convert_format16_overflow.patch"],
-    patch_args = ["-p1"],
-    patch_tool = "patch",
+    url = "https://github.com/nothings/stb/archive/6b5799bae8a1fe3792691ef4b72ae26434c3e799.tar.gz",
+    sha256 = "87e9ecd2d2e0cb8fa35bf5a93ea6ca3999595ea4f0a4738ed1aac0a34cbd4da9",
+    strip_prefix = "stb-6b5799bae8a1fe3792691ef4b72ae26434c3e799",
     build_file_content = """
 cc_library(
     name = "image",
