@@ -251,6 +251,10 @@ if ($PSBoundParameters.ContainsKey("RunMode")) {
     $effectiveRunMode = "user-login"
 }
 
+if ($effectiveRunMode -ieq "service" -and -not $PSBoundParameters.ContainsKey("BindAddress")) {
+    $effectiveBindAddress = "127.0.0.1"
+}
+
 $configDir = Split-Path -Parent $configPath
 $logDir = Split-Path -Parent $logPath
 

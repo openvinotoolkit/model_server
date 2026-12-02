@@ -133,8 +133,14 @@ if (-not $Silent) {
     Write-Host "[INFO] Log file: $buildLogPath"
 }
 
-& $InnoSetupPath $compilerArgs 2>&1 | Tee-Object -FilePath $buildLogPath
-$compilerExitCode = $LASTEXITCODE
+$previousErrorActionPreference = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+try {
+    & $InnoSetupPath $compilerArgs 2>&1 | Tee-Object -FilePath $buildLogPath
+    $compilerExitCode = $LASTEXITCODE
+} finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+}
 
 if ($compilerExitCode -ne 0) {
     throw "Inno Setup failed with exit code $compilerExitCode. See $buildLogPath for details."

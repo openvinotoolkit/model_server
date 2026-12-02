@@ -65,9 +65,12 @@ DisableReadyPage=no
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
-; Suppress the built-in "At least X MB of free disk space is required." notice
-; on the Select Destination Location page.
-SpaceIsRequired=
+; Suppress the built-in "At least X MB/GB of free disk space is required." notice
+; on the Select Destination Location and Select Components pages.
+DiskSpaceMBLabel=
+DiskSpaceGBLabel=
+ComponentsDiskSpaceMBLabel=
+ComponentsDiskSpaceGBLabel=
 
 [Components]
 Name: "core"; Description: "Core OVMS installation"; Types: full compact custom; Flags: fixed
@@ -135,7 +138,7 @@ Source: "{#SourceRoot}\packaging\windows\scripts\run-ovms.ps1"; DestDir: "{app}\
 [Icons]
 Name: "{group}\Start OVMS Server"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\start-ovms.ps1"" -DataDir ""{localappdata}\OVMS"""
 Name: "{group}\Stop OVMS Server"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\stop-ovms.ps1"" -DataDir ""{localappdata}\OVMS"""
-Name: "{group}\Repair OVMS Server"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\repair-package.ps1"" -InstallDir ""{app}"" -DataDir ""{localappdata}\OVMS"""
+Name: "{group}\Repair OVMS Server"; Filename: "powershell.exe"; Parameters: "-NoExit -NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\repair-package.ps1"" -InstallDir ""{app}"" -DataDir ""{localappdata}\OVMS"""
 Name: "{group}\Uninstall OpenVINO Model Server"; Filename: "{uninstallexe}"
 
 [Registry]
@@ -505,12 +508,49 @@ begin
     DirExists(ExpandConstant('{commonpf32}\Intel'));
 end;
 
+function FindNpuDriverStorePath: String;
+var
+  FindRec: TFindRec;
+  FileRepositoryPath: String;
+  CandidateFolder: String;
+  KmdPath: String;
+begin
+  // Modern Intel NPU ("Intel(R) AI Boost") drivers are installed into the
+  // Windows Driver Store rather than Program Files. The INF package name is
+  // npu_inf_amd64_<hash>, and it contains npu_kmd.sys directly.
+  Result := '';
+  FileRepositoryPath := ExpandConstant('{sys}\DriverStore\FileRepository');
+  if not DirExists(FileRepositoryPath) then
+    Exit;
+
+  if FindFirst(AddBackslash(FileRepositoryPath) + 'npu_inf_amd64_*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+        begin
+          CandidateFolder := AddBackslash(FileRepositoryPath) + FindRec.Name;
+          KmdPath := AddBackslash(CandidateFolder) + 'npu_kmd.sys';
+          if FileExists(KmdPath) then
+          begin
+            Result := KmdPath;
+            Exit;
+          end;
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+
 function IsNpuDriverAvailable: Boolean;
 begin
   Result :=
     FileExists(ExpandConstant('{sys}\IntelVpuDriver.dll')) or
     DirExists(ExpandConstant('{commonpf64}\Intel\NPU')) or
-    DirExists(ExpandConstant('{commonpf32}\Intel\NPU'));
+    DirExists(ExpandConstant('{commonpf32}\Intel\NPU')) or
+    (FindNpuDriverStorePath <> '');
 end;
 
 function FindDriverFileInDirectory(Path: String; FileName: String): String;
@@ -607,6 +647,13 @@ begin
     Result := ExpandConstant('{sys}\IntelVpuDriver.dll')
   else
   begin
+    Candidate := FindNpuDriverStorePath;
+    if Candidate <> '' then
+    begin
+      Result := Candidate;
+      Exit;
+    end;
+
     if DirExists(ExpandConstant('{commonpf64}\Intel')) then
     begin
       SearchPath := ExpandConstant('{commonpf64}\Intel');
@@ -785,20 +832,50 @@ begin
   Result := ResultCode = 0;
 end;
 
+// Returns 'running', 'stopped', or 'not-installed'. Unlike IsOvmsServiceRunning
+// (which only needs to answer "is it safe to proceed / is Stop enabled"), this
+// distinguishes an installed-but-stopped service (e.g. its StartType is Demand,
+// so it will not be running after a reboot) from no service existing at all -
+// reporting both as "stopped or not installed" was misleading users into
+// thinking the service wasn't detected when it actually was, just not running.
+function GetOvmsServiceState: String;
+var
+  ResultCode: Integer;
+begin
+  Exec('powershell.exe',
+    '-NoProfile -ExecutionPolicy Bypass -Command "$svc = Get-Service ovms -ErrorAction SilentlyContinue; if (-not $svc) { exit 2 } elseif ($svc.Status -eq ''Running'') { exit 0 } else { exit 1 }"',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  case ResultCode of
+    0: Result := 'running';
+    1: Result := 'stopped';
+  else
+    Result := 'not-installed';
+  end;
+end;
+
 procedure UpdateOvmsServiceStatus;
+var
+  ServiceState: String;
 begin
   if not Assigned(OvmsServiceStatusLabel) then
     Exit;
 
-  if IsOvmsServiceRunning then
+  ServiceState := GetOvmsServiceState;
+  if ServiceState = 'running' then
   begin
     OvmsServiceStatusLabel.Caption := 'OVMS Windows service: running';
     if Assigned(StopOvmsServiceButton) then
       StopOvmsServiceButton.Enabled := True;
   end
+  else if ServiceState = 'stopped' then
+  begin
+    OvmsServiceStatusLabel.Caption := 'OVMS Windows service: installed, but not running';
+    if Assigned(StopOvmsServiceButton) then
+      StopOvmsServiceButton.Enabled := False;
+  end
   else
   begin
-    OvmsServiceStatusLabel.Caption := 'OVMS Windows service: stopped or not installed';
+    OvmsServiceStatusLabel.Caption := 'OVMS Windows service: not installed';
     if Assigned(StopOvmsServiceButton) then
       StopOvmsServiceButton.Enabled := False;
   end;

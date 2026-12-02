@@ -97,24 +97,18 @@ $escapedInstallDir = $settings.installDir.Replace("'", "''").TrimEnd('\')
 $escapedCommandText = $commandText.Replace("'", "''")
 
 $setupVarsPath = Join-Path $settings.installDir "setupvars.ps1"
-$runOvmsPath = Join-Path $settings.installDir "scripts\run-ovms.ps1"
-$escapedDataDir = ([string]$settings.dataDir).Replace("'", "''")
 $escapedSetupVarsPath = $setupVarsPath.Replace("'", "''")
-$escapedRunOvmsPath = $runOvmsPath.Replace("'", "''")
 
 $terminalCommand = @(
     "Set-Location -LiteralPath '$escapedInstallDir'",
     "try {",
     "  . '$escapedSetupVarsPath'",
+    "  Write-Host 'OVMS environment configured.'",
     "  Write-Host 'You can start ovms with:'",
     "  Write-Host '  $escapedCommandText'",
-    "  & '$escapedRunOvmsPath' -DataDir '$escapedDataDir'",
-    "  exit `$LASTEXITCODE",
     "} catch {",
     "  Write-Error $_",
-    "  Write-Host 'Failed to initialize or run OVMS.'",
-    "  Read-Host 'Press Enter to close this window'",
-    "  exit 1",
+    "  Write-Host 'Failed to initialize OVMS environment.'",
     "}"
 ) -join '; '
 
