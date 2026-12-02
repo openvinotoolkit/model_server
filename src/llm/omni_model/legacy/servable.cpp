@@ -204,8 +204,7 @@ absl::Status OmniModelLegacyServable::scheduleExecution(std::shared_ptr<GenAiSer
         omniExecutionContext->signalDisconnection();
         return absl::CancelledError();
     }
-    properties->legacyExecutor->addRequest(omniExecutionContext);
-    return absl::OkStatus();
+    return properties->legacyExecutor->addRequest(omniExecutionContext);
 }
 
 absl::Status OmniModelLegacyServable::readCompleteExecutionResults(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
@@ -215,7 +214,7 @@ absl::Status OmniModelLegacyServable::readCompleteExecutionResults(std::shared_p
     }
     omniExecutionContext->finished.wait();
     if (!omniExecutionContext->success) {
-        return absl::InvalidArgumentError("Request processing failed, check its correctness.");
+        return requestFailureStatus(*omniExecutionContext);
     }
     return absl::OkStatus();
 }
@@ -417,7 +416,7 @@ absl::Status OmniModelLegacyServable::preparePartialResponse(std::shared_ptr<Gen
     } else {
         omniExecutionContext->finished.wait();
         if (!omniExecutionContext->success) {
-            return absl::InvalidArgumentError("Request processing failed, check its correctness.");
+            return requestFailureStatus(*omniExecutionContext);
         }
         OVMS_PROFILE_SCOPE("Generation of last streaming response");
         for (auto& d : executionContext->deltaChannel.drain()) {

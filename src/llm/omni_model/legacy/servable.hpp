@@ -35,6 +35,7 @@ struct OmniModelLegacyServableExecutionContext : public GenAiServableExecutionCo
     ov::genai::OmniDecodedResults results;
     std::promise<void> readySignal;
     std::future<void> finished = readySignal.get_future();
+    bool executorFailed{false};
     ov::genai::GenerationConfig baseGenerationConfig;
     bool success{true};
     std::string accumulatedUnaryText;

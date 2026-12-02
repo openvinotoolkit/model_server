@@ -69,7 +69,10 @@ void SttServable::addRequest(std::shared_ptr<SttServableExecutionContext> execut
     if (!streamingExecutor) {
         throw std::runtime_error("Cannot schedule STT streaming job - executor not initialized");
     }
-    streamingExecutor->addRequest(std::move(executionContext));
+    auto status = streamingExecutor->addRequest(std::move(executionContext));
+    if (!status.ok()) {
+        throw std::runtime_error(std::string(status.message()));
+    }
 }
 
 absl::Status SttServable::parseTemperature(const HttpPayload& payload, ov::genai::ASRGenerationConfig& config) {

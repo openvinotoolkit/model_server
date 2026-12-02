@@ -173,8 +173,7 @@ absl::Status LegacyServable::scheduleExecution(std::shared_ptr<GenAiServableExec
         legacyExecutionContext->signalDisconnection();
         return absl::CancelledError();
     }
-    properties->legacyExecutor->addRequest(legacyExecutionContext);
-    return absl::OkStatus();
+    return properties->legacyExecutor->addRequest(legacyExecutionContext);
 }
 
 absl::Status LegacyServable::readCompleteExecutionResults(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
@@ -184,7 +183,7 @@ absl::Status LegacyServable::readCompleteExecutionResults(std::shared_ptr<GenAiS
     }
     legacyExecutionContext->finished.wait();
     if (!legacyExecutionContext->success) {
-        return absl::InvalidArgumentError("Request processing failed, check its correctness.");
+        return requestFailureStatus(*legacyExecutionContext);
     }
     return absl::OkStatus();
 }
