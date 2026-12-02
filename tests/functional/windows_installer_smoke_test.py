@@ -261,7 +261,7 @@ def backup_registry_key() -> dict[str, str] | None:
     not exist. Used to fully preserve a real managed install's registry state (InstallDir,
     DataDir, Version, and anything else that might be added later) across a test that needs the
     key to be temporarily absent/overwritten."""
-    import winreg  # pylint: disable=import-outside-toplevel  # Windows-only module
+    import winreg  # pylint: disable=import-outside-toplevel,import-error  # Windows-only module
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _OVMS_REGISTRY_SUBKEY) as key:
             values: dict[str, str] = {}
