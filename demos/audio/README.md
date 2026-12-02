@@ -422,7 +422,7 @@ curl --fail-with-body -sS http://localhost:8000/v1/audio/speech -H "Content-Type
 
 ### Deployment
 Whisper models can be deployed in a single command by using pre-configured models from [OpenVINO HuggingFace organization](https://huggingface.co/collections/OpenVINO/speech-to-text) and used both for translations and transcriptions endpoints.
-Here is an example of OpenVINO/whisper-large-v3-fp16-ov deployment:
+Here is an example of OpenVINO/whisper-large-v3-int8-ov deployment:
 
 :::{dropdown} **Deploying with Docker**
 ```bash
@@ -430,7 +430,7 @@ mkdir -p ${HOME}/models
 # in case GPU is available
 export GPU_ARGS=$(if ls /dev/dri/render* >/dev/null 2>&1; then echo "--device /dev/dri --group-add $(stat -c '%g' /dev/dri/render* | head -n1)"; fi)
 
-docker run -d ${GPU_ARGS} -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/models:rw openvino/model_server:2026.5.0 --rest_port 8000 --source_model OpenVINO/whisper-large-v3-fp16-ov --model_repository_path /models --model_name whisper-large-v3-fp16-ov
+docker run -d ${GPU_ARGS} -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/models:rw openvino/model_server:2026.5.0 --rest_port 8000 --source_model OpenVINO/whisper-large-v3-int8-ov --model_repository_path /models --model_name whisper-large-v3-int8-ov
 ```
 :::
 
@@ -440,7 +440,7 @@ The same command can be used for CPU and GPU deployments. OVMS will auto-detect 
 
 ```bat
 mkdir c:\models
-ovms --rest_port 8000 --source_model OpenVINO/whisper-large-v3-fp16-ov --model_repository_path c:\models --model_name whisper-large-v3-fp16-ov
+ovms --rest_port 8000 --source_model OpenVINO/whisper-large-v3-int8-ov --model_repository_path c:\models --model_name whisper-large-v3-int8-ov
 ```
 :::
 
@@ -451,7 +451,7 @@ Translate the speech_spanish.wav file generated above.
 
 
 ```bash
-curl http://localhost:8000/v1/audio/translations -H "Content-Type: multipart/form-data" -F file="@speech_spanish.wav" -F model="whisper-large-v3-fp16-ov"
+curl http://localhost:8000/v1/audio/translations -H "Content-Type: multipart/form-data" -F file="@speech_spanish.wav" -F model="whisper-large-v3-int8-ov"
 ```
 ```json
 {"text": " Madrid is the capital of Spain."}
@@ -473,7 +473,7 @@ client = OpenAI(base_url=url, api_key="not_used")
 
 audio_file = open(filename, "rb")
 translation = client.audio.translations.create(
-  model="whisper-large-v3-fp16-ov",
+  model="whisper-large-v3-int8-ov",
   file=audio_file
 )
 

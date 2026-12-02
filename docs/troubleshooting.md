@@ -26,7 +26,7 @@ Start the server in debug mode with `--log_level DEBUG`. This exposes additional
 
 - Newly enabled LLM/VLM models may not always support the continuous batching pipeline, especially in preview or early-access scenarios.
     In that case, switch to the non-continuous-batching pipeline with `--pipeline_type LM`, `--pipeline_type VLM`, or `--pipeline_type OMNI` as appropriate.
-    Continuous batching variants are the defaults: `LM_CB`, `VLM_CB`.
+    Continuous batching uses `LM_CB` or `VLM_CB`; there is no `OMNI_CB` pipeline.
     If the model loads only after changing the pipeline type, the issue is usually a pipeline-model compatibility mismatch rather than a corrupted model.
     NPU device can't use continuous batching pipeline.
     
@@ -50,7 +50,6 @@ Start the server in debug mode with `--log_level DEBUG`. This exposes additional
 - Choose a model suited to the task, language, and domain. A model fine-tuned for the intended use case may produce better results than a general-purpose model; validate it with representative inputs.
 
 - For reasoning-capable models whose chat template supports the setting, increase `reasoning_effort` for Chat Completions or `reasoning.effort` for the Responses API to request more reasoning. Higher effort can increase generated tokens and latency, and does not guarantee a more accurate answer. See the [Chat Completions](./model_server_rest_api_chat.md) and [Responses](./model_server_rest_api_responses.md) API parameter references.
-    
 
 ## Pulling Models from Hugging Face Hub
 
