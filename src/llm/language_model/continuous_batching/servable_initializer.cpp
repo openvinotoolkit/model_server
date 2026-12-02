@@ -260,6 +260,10 @@ Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiSe
     }
 
     applyGlobalCacheDir(properties);
+    status = applyMoeOffloading(*properties, nodeOptions);
+    if (!status.ok()) {
+        return status;
+    }
 
     if (properties->device == "CPU") {
         status = applyDefaultCpuProperties(properties->pluginConfig);

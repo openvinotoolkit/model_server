@@ -3266,13 +3266,13 @@ TEST(OvmsGraphCliParserTest, offloadMoeRatioOptions) {
         ovms::GraphCLIParser parser;
         EXPECT_TRUE(parser.parse({"--offload_moe_ratio", value}).empty());
         parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model");
-        EXPECT_EQ(hfSettings.exportSettings.pluginConfig.offloadMoeRatio, std::stoul(value));
+        EXPECT_EQ(std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings).offloadMoeRatio, value);
     }
     ovms::HFSettingsImpl hfSettings;
     ovms::GraphCLIParser parser;
     parser.parse({"--offload_moe_ratio", "101"});
     EXPECT_THROW(parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model"), std::invalid_argument);
-    for (const std::string value : {"-1", "1.5", "invalid"}) {
+    for (const std::string value : {"-1", "1.5", "invalid", "AUTO"}) {
         ovms::GraphCLIParser invalidParser;
         ovms::HFSettingsImpl invalidSettings;
         EXPECT_ANY_THROW({

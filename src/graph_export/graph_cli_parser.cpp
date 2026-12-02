@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <iostream>
 #include <optional>
@@ -115,7 +116,7 @@ void GraphCLIParser::createOptions() {
     options->add_options("plugin config")
         ("offload_moe_ratio",
             "Percentage of MoE expert weights to offload to disk, from 0 to 100.",
-            cxxopts::value<uint32_t>(),
+            cxxopts::value<std::string>(),
             "OFFLOAD_MOE_RATIO")
         ("max_prompt_len",
             "Sets NPU specific property for maximum number of tokens in the prompt.",
@@ -239,11 +240,13 @@ void GraphCLIParser::prepare(OvmsServerMode serverMode, HFSettingsImpl& hfSettin
 
         // Plugin configuration
         if (result->count("offload_moe_ratio")) {
-            const uint32_t ratio = result->operator[]("offload_moe_ratio").as<uint32_t>();
-            if (ratio > 100) {
+            const std::string ratio = result->operator[]("offload_moe_ratio").as<std::string>();
+            uint32_t numericRatio = 0;
+            const auto parsed = std::from_chars(ratio.data(), ratio.data() + ratio.size(), numericRatio);
+            if (parsed.ec != std::errc{} || parsed.ptr != ratio.data() + ratio.size() || numericRatio > 100) {
                 throw std::invalid_argument("offload_moe_ratio must be between 0 and 100");
             }
-            hfSettings.exportSettings.pluginConfig.offloadMoeRatio = ratio;
+            graphSettings.offloadMoeRatio = ratio;
         }
         if (result->count("max_prompt_len")) {
             hfSettings.exportSettings.pluginConfig.maxPromptLength = result->operator[]("max_prompt_len").as<uint32_t>();

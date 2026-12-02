@@ -1184,37 +1184,22 @@ TEST_F(GraphCreationTest, pluginConfigAsString) {
 }
 
 TEST_F(GraphCreationTest, offloadMoePluginConfig) {
-    ovms::ExportSettings exportSettings;
-    exportSettings.pluginConfig.offloadMoeRatio = 40;
-    const std::string weightsPath = (std::filesystem::absolute(this->directoryPath) / "openvino_language_model.bin").lexically_normal().generic_string();
-    const auto checkConfig = [&](const std::string& manualConfig, const std::string& expected) {
-        exportSettings.pluginConfig.manualString = manualConfig;
-        auto result = ovms::GraphExport::createPluginString(exportSettings, this->directoryPath);
-        ASSERT_TRUE(std::holds_alternative<std::optional<std::string>>(result));
-        ASSERT_TRUE(std::get<std::optional<std::string>>(result).has_value());
-        EXPECT_EQ(std::get<std::optional<std::string>>(result).value(), expected);
-    };
-    checkConfig("", "{\"OFFLOAD_RATIO\":\"40\",\"WEIGHTS_PATH\":\"" + weightsPath + "\"}");
-    checkConfig("{\"OFFLOAD_RATIO\":\"75\"}", "{\"OFFLOAD_RATIO\":\"75\",\"WEIGHTS_PATH\":\"" + weightsPath + "\"}");
-    checkConfig("{\"WEIGHTS_PATH\":\"/custom.bin\"}", "{\"WEIGHTS_PATH\":\"/custom.bin\",\"OFFLOAD_RATIO\":\"40\"}");
-    checkConfig("{\"OFFLOAD_RATIO\":\"75\",\"WEIGHTS_PATH\":\"/custom.bin\"}", "{\"OFFLOAD_RATIO\":\"75\",\"WEIGHTS_PATH\":\"/custom.bin\"}");
-}
-
-TEST_F(GraphCreationTest, offloadMoeGraphUsesModelDirectory) {
     ovms::HFSettingsImpl hfSettings;
     hfSettings.task = ovms::TEXT_GENERATION_GRAPH;
-    hfSettings.exportSettings.pluginConfig.offloadMoeRatio = 40;
-    const std::string weightsPath = (std::filesystem::absolute(this->directoryPath) / "openvino_language_model.bin").lexically_normal().generic_string();
-    std::string graph = createGraphAndReadContents(hfSettings);
-    EXPECT_NE(graph.find("\"OFFLOAD_RATIO\":\"40\""), std::string::npos);
-    EXPECT_NE(graph.find("\"WEIGHTS_PATH\":\"" + weightsPath + "\""), std::string::npos);
-
-    hfSettings.exportSettings.modelPath = std::filesystem::absolute(this->directoryPath).string();
-    ASSERT_EQ(ovms::FileSystem::createFileOverwrite((std::filesystem::path(this->directoryPath) / "openvino_model.xml").string(), ""), ovms::StatusCode::OK);
-    graph = createGraphAndReadContents(hfSettings);
-    const std::string standardWeightsPath = (std::filesystem::absolute(this->directoryPath) / "openvino_model.bin").lexically_normal().generic_string();
-    EXPECT_NE(graph.find("\"WEIGHTS_PATH\":\"" + standardWeightsPath + "\""), std::string::npos);
+    auto& graphSettings = std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings);
+    for (const std::string ratio : {"0", "40", "100"}) {
+        graphSettings.offloadMoeRatio = ratio;
+        const std::string graph = createGraphAndReadContents(hfSettings);
+        EXPECT_NE(graph.find("offload_moe_ratio: \"" + ratio + "\""), std::string::npos);
+        EXPECT_EQ(graph.find("WEIGHTS_PATH"), std::string::npos);
+        EXPECT_EQ(graph.find("OFFLOAD_RATIO"), std::string::npos);
+        EXPECT_EQ(graph.find(this->directoryPath), std::string::npos);
+    }
+    const std::string manualConfig = "{\"OFFLOAD_RATIO\":\"75\",\"WEIGHTS_PATH\":\"/custom.bin\"}";
+    hfSettings.exportSettings.pluginConfig.manualString = manualConfig;
+    EXPECT_NE(createGraphAndReadContents(hfSettings).find(manualConfig), std::string::npos);
 }
+
 TEST_F(GraphCreationTest, pluginConfigNegative) {
     using ovms::Status;
     ovms::PluginConfigSettingsImpl pluginConfig;

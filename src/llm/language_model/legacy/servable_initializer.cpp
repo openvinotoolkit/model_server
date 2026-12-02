@@ -139,6 +139,10 @@ Status LegacyServableInitializer::initialize(std::shared_ptr<GenAiServable>& ser
     }
 
     applyGlobalCacheDir(properties);
+    status = applyMoeOffloading(*properties, nodeOptions);
+    if (!status.ok()) {
+        return status;
+    }
 
     // Max prompt len is NPU specific property
     if (properties->device == "NPU") {

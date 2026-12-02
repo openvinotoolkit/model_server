@@ -33,7 +33,6 @@ public:
     // Returns the pbtxt content via outPbtxt without touching disk. Used by the
     // IN_MEMORY_GRAPH_MODE startup path (--task + --model_path, no HF download).
     Status createServableConfigInMemory(const std::string& directoryPath, const HFSettingsImpl& graphSettings, std::string& outPbtxt);
-    static std::variant<std::optional<std::string>, Status> createPluginString(const ExportSettings& exportSettings, const std::string& graphDirectory);
     static std::variant<std::optional<std::string>, Status> createPluginString(const ExportSettings& exportSettings);
     static std::string getDraftModelDirectoryName(std::string draftModel);
     static std::string getDraftModelDirectoryPath(const std::string& directoryPath, const std::string& draftModel);

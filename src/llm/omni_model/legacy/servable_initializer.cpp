@@ -91,6 +91,10 @@ Status OmniModelLegacyServableInitializer::initialize(std::shared_ptr<GenAiServa
         return status;
     }
 
+    status = applyMoeOffloading(*properties, nodeOptions);
+    if (!status.ok()) {
+        return status;
+    }
     try {
         properties->pipeline = std::make_shared<ov::genai::OmniPipeline>(
             parsedModelsPath, properties->device, properties->pluginConfig);

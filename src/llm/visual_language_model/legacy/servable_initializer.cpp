@@ -98,6 +98,10 @@ Status VisualLanguageModelLegacyServableInitializer::initialize(std::shared_ptr<
     }
 
     applyGlobalCacheDir(properties);
+    status = applyMoeOffloading(*properties, nodeOptions);
+    if (!status.ok()) {
+        return status;
+    }
 
     try {
         properties->pipeline = std::make_shared<ov::genai::VLMPipeline>(parsedModelsPath, properties->device, properties->pluginConfig);
