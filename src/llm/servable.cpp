@@ -278,7 +278,7 @@ absl::Status GenAiServable::validateInputCompatibility(std::shared_ptr<GenAiServ
                         return absl::Status(absl::StatusCode::kInvalidArgument, "This servable supports only text input, but image_url has been provided");
                     }
                     if (!inputProcessingConfig.visionInputConfig.has_value() && type == "video_url") {
-                        return absl::Status(absl::StatusCode::kInvalidArgument, "This servable supports only text input, but video_url has been provided");
+                        return absl::Status(absl::StatusCode::kInvalidArgument, "This servable supports only text input, but video input has been provided");
                     }
                 }
             }
