@@ -311,8 +311,8 @@ performance_test_timeout_minutes = get_int("TT_PERFORMANCE_TEST_TIMEOUT_MINUTES"
 __base_os = os.environ.get("BASE_OS", OsType.Ubuntu24)
 base_os = get_list("TT_BASE_OS", fallback=[__base_os])
 # "redhat" is a transparent input alias for "redhat9" (default RHEL 9.x image); normalize it here
-# so that no other code needs to special-case the "redhat" spelling. There is no "redhat_*"
-# image anymore - only "redhat9_*" and "redhat10_*" exist.
+# so that no other code needs to special-case the "redhat" spelling.
+# There is no "redhat_<tag>" image - only "redhat9_<tag>" and "redhat10_<tag>" exist.
 base_os = [normalize_redhat_os(_os) for _os in base_os]
 
 """ BASE_IMAGE - Docker image used during OVMS image creation """
