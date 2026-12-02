@@ -39,7 +39,7 @@ if not any(f.startswith(OV_SUBDIR + "/") for f in repo_files):
 model_dir = os.path.join(args.output_dir, args.model_id)
 download_dir = os.path.join(model_dir, "_download")
 print(f"Downloading '{OV_SUBDIR}' directory of {args.model_id}")
-snapshot_download(repo_id=args.model_id, allow_patterns=[f"{OV_SUBDIR}/*", "tokenizer.json", "tokenizer_config.json"], local_dir=download_dir)
+snapshot_download(repo_id=args.model_id, allow_patterns=[f"{OV_SUBDIR}/*", "1_Pooling/*", "tokenizer.json", "tokenizer_config.json"], local_dir=download_dir)
 
 # Flatten <model_dir>/_download/openvino/* into <model_dir>
 src_dir = os.path.join(download_dir, OV_SUBDIR)
@@ -48,6 +48,9 @@ for name in os.listdir(src_dir):
 for name in ("tokenizer.json", "tokenizer_config.json"):
     if os.path.exists(path := os.path.join(download_dir, name)):
         os.replace(path, os.path.join(model_dir, name))
+pooling_dir = os.path.join(download_dir, "1_Pooling")
+if os.path.isdir(pooling_dir):
+    shutil.copytree(pooling_dir, os.path.join(model_dir, "1_Pooling"), dirs_exist_ok=True)
 shutil.rmtree(download_dir)
 
 if shutil.which("convert_tokenizer") is None:
