@@ -93,7 +93,8 @@ protected:
         options.set_models_path(directoryPath);
         options.set_pipeline_type(requested);
         options.set_device(device);
-        return determinePipelineType(selected, options, "");
+        ModelsFormat modelsFormat{ModelsFormat::NONE};
+        return determinePipelineType(selected, options, "", modelsFormat);
     }
 };
 
