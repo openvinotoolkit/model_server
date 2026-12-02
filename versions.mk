@@ -19,9 +19,9 @@
 # Any variable can be overridden by the environment or command-line.
 
 # Source repository git commits / branches (used for source builds)
-OV_BRANCH ?= b96fa5829c9a345da4b809a91a3428a4a9f69bb5
+OV_BRANCH ?= 7a1705b91a0718b80e84baa3c7f4b876c716b7cd
 OV_TOKENIZERS_BRANCH ?= f7999c4078db739a920eba72c6049892e7aabfbd
-OV_GENAI_BRANCH ?= 3b877d75fd1c6e3436b547b8c5e4a0b1696cc0ab
+OV_GENAI_BRANCH ?= de3f60c7d2be38eba3abfc8c2427a905529d4679
 
 # Source repositories (GitHub owner/repository)
 OV_REPO ?= openvinotoolkit/openvino
@@ -29,16 +29,16 @@ OV_GENAI_REPO ?= openvinotoolkit/openvino.genai
 OV_TOKENIZERS_REPO ?= openvinotoolkit/openvino_tokenizers
 
 # Binary package URLs for each supported platform.
-DLDT_PACKAGE_URL_UBUNTU26 ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/nightly/2027.0.0.0.dev20261127/openvino_genai_ubuntu26_2027.0.0.0.dev20261127_x86_64.tar.gz
-DLDT_PACKAGE_SHA256_UBUNTU26 ?= 8b9c49133386be3f76a1f5e2a8e9761afc3634b022f14946fca221819ba040b0
-DLDT_PACKAGE_URL_UBUNTU24 ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/nightly/2027.0.0.0.dev20261127/openvino_genai_ubuntu24_2027.0.0.0.dev20261127_x86_64.tar.gz
-DLDT_PACKAGE_SHA256_UBUNTU24 ?= ec157cd09a0b22603ff0f1f903adcd457749027ccfd194584b76956138dd681a
-DLDT_PACKAGE_URL_UBUNTU22 ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/nightly/2027.0.0.0.dev20261127/openvino_genai_ubuntu22_2027.0.0.0.dev20261127_x86_64.tar.gz
-DLDT_PACKAGE_SHA256_UBUNTU22 ?= a41b4192e49cf1c331a5db5484ef57f6ac50a81f6ee293d2eb07620afe470930
-DLDT_PACKAGE_URL_RHEL ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/nightly/2027.0.0.0.dev20261127/openvino_genai_rhel9_2027.0.0.0.dev20261127_x86_64.tar.gz
-DLDT_PACKAGE_SHA256_RHEL ?= 205601a5fdf4cc960954c24658fed6ebcf7dc4b32d30ade8228b9c122205d4cc
-GENAI_PACKAGE_URL_WINDOWS ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/nightly/2027.0.0.0.dev20261127/openvino_genai_windows_2027.0.0.0.dev20261127_x86_64.zip
-GENAI_PACKAGE_SHA256_WINDOWS ?= 3259008f8f66af5ac6db5c9e6b834e91c47f02c61ff642ca132438ed08ab09a7
+DLDT_PACKAGE_URL_UBUNTU26 ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/nightly/2027.0.0.0.dev20261130/openvino_genai_ubuntu26_2027.0.0.0.dev20261130_x86_64.tar.gz
+DLDT_PACKAGE_SHA256_UBUNTU26 ?= 537d8e9588416f04ebe9e62c40c43c9fc6c84c474a4d936a56413f5657313ab5
+DLDT_PACKAGE_URL_UBUNTU24 ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/nightly/2027.0.0.0.dev20261130/openvino_genai_ubuntu24_2027.0.0.0.dev20261130_x86_64.tar.gz
+DLDT_PACKAGE_SHA256_UBUNTU24 ?= 8c575018d60bb9b5a303720c709f15add8ab024c4030981c85f0522b87300889
+DLDT_PACKAGE_URL_UBUNTU22 ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/nightly/2027.0.0.0.dev20261130/openvino_genai_ubuntu22_2027.0.0.0.dev20261130_x86_64.tar.gz
+DLDT_PACKAGE_SHA256_UBUNTU22 ?= bfd1f63ce0f7e8f15397ecb4ff7218c91e77ac8ce57dd04c4f6ea18e149da99a
+DLDT_PACKAGE_URL_RHEL ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/nightly/2027.0.0.0.dev20261130/openvino_genai_rhel9_2027.0.0.0.dev20261130_x86_64.tar.gz
+DLDT_PACKAGE_SHA256_RHEL ?= 3204b834b7c6bc2b614ffcf79b0443afe367b2aed4a28bc4b26d2f9c5ce55f22
+GENAI_PACKAGE_URL_WINDOWS ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/nightly/2027.0.0.0.dev20261130/openvino_genai_windows_2027.0.0.0.dev20261130_x86_64.zip
+GENAI_PACKAGE_SHA256_WINDOWS ?= cc2a884922a92cd647fa07eddd68a021c0c8da2225c10dbd444da00210ff83d9
 # Third-party dependency versions (used for binary builds)
 OPENCV_VERSION ?= 4.14.0
 CURL_VERSION ?= 8.22.0_2
@@ -47,6 +47,7 @@ CURL_VERSION ?= 8.22.0_2
 GPU_DRIVER_VERSION_UBUNTU22 ?= 24.52.32224
 GPU_DRIVER_VERSION_UBUNTU24 ?= 26.31.39395
 GPU_DRIVER_VERSION_UBUNTU26 ?= 26.31.39395
+GPU_DRIVER_VERSION_REDHAT ?= 26.40.40196.8
 NPU_DRIVER_URL_UBUNTU22 ?= https://github.com/intel/linux-npu-driver/releases/download/v1.26.0/linux-npu-driver-v1.26.0.20251125-19665715237-ubuntu2204.tar.gz
 NPU_DRIVER_SHA256_UBUNTU22 ?= cfdbcc9adc1ea20d498ebd9cbdb5c212f6fc940e1034ef7a72e239a8636f653a
 NPU_DRIVER_URL_UBUNTU24 ?= https://github.com/intel/linux-npu-driver/releases/download/v1.39.1/linux-npu-driver-v1.39.1.20261119-44517102376-ubuntu2404.tar.gz

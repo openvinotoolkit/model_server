@@ -7,7 +7,7 @@ OpenVINO Model Server includes now the `chat/completions` endpoint using OpenAI 
 Please see the [OpenAI API Reference](https://platform.openai.com/docs/api-reference/chat) for more information on the API.
 The endpoint is exposed via a path:
 
-<b>http://server_name:port/v3/chat/completions</b>
+<b>http://server_name:port/v1/chat/completions</b>
 
 ### Example request
 
@@ -16,7 +16,7 @@ The endpoint is exposed via a path:
 :sync: unary
 
 ```
-curl http://localhost/v3/chat/completions \
+curl http://localhost:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
     "model": "llama3",
@@ -39,7 +39,7 @@ curl http://localhost/v3/chat/completions \
 :sync: stream
 
 ```
-curl http://localhost/v3/chat/completions \
+curl http://localhost:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
     "model": "llama3",
@@ -114,7 +114,7 @@ data: [DONE]
 In case of VLM models, the request can include the images in three different formats:
 1) Base64 encoding:
 ```
-curl http://localhost/v3/chat/completions \
+curl http://localhost:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
     "model": "llava",
@@ -142,7 +142,7 @@ curl http://localhost/v3/chat/completions \
 
 2) Image url:
 ```
-curl http://localhost/v3/chat/completions \
+curl http://localhost:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
     "model": "llava",
@@ -171,7 +171,7 @@ curl http://localhost/v3/chat/completions \
 
 3) Image from local filesystem:
 ```
-curl http://localhost/v3/chat/completions \
+curl http://localhost:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
     "model": "llava",
@@ -197,6 +197,20 @@ curl http://localhost/v3/chat/completions \
 }'
 ```
 **Note**: check `--allowed_local_media_path` parameter described [here](parameters.md)
+
+Models with audio input capabilities, for example Qwen3-Omni or Gemma 4, can accept base64-encoded `wav` or `mp3` files as `input_audio` content parts. Other models reject this content type.
+
+```json
+{
+  "type": "input_audio",
+  "input_audio": {
+    "data": "<base64-encoded-audio>",
+    "format": "wav"
+  }
+}
+```
+
+Audio parts can be combined with text and image parts in the same message. Stereo audio is converted to mono, and audio for continuous-batching VLM models is resampled as required by the pipeline.
 
 In case of VLM models that support video understanding (e.g. Qwen3-VL), a video can be sent as a `video_url` content part. The `url` field accepts either an **array of already-decoded image frames** or a single encoded H.264/AVC MP4 source. Each frame in an array uses the same formats as `image_url` (base64 data URI, HTTP(S) URL, or local filesystem path) and is sent in temporal order. An encoded MP4 source is an HTTP(S) URL or a local filesystem path; OVMS decodes it server-side with minimp4 and OpenH264.
 
@@ -285,8 +299,8 @@ Some parameters, especially related to sampling (like `temperature`, `top_p` etc
 | include_stop_str_in_output | ✅ | ❌ | ✅ | bool (default: `false` if `stream=false`, `true` if `stream=true`) | Whether to include matched stop string in output. Setting it to false when `stream=true` is invalid configuration and will result in error. |
 | logprobs | ⚠️ | ✅ | ✅ | bool (default: `false`) | Include the log probabilities on the logprob of the returned output token. **_ in stream mode logprobs are not returned. Only info about selected tokens is returned _** |
 | tools | ✅ | ✅ | ✅ | array | A list of tools the model may call. Currently, only functions are supported as a tool. Use this to provide a list of functions the model may generate JSON inputs for. See [OpenAI API reference](https://platform.openai.com/docs/api-reference/chat/create#chat-create-tools) for more details. |
-| tool_choice | ✅ | ✅ | ✅ | string or object | Controls which (if any) tool is called by the model. `none` means the model will not call any tool and instead generates a message. `auto` means the model can pick between generating a message or calling one or more tools. `required` means that model should call at least one tool. Specifying a particular tool via `{"type": "function", "function": {"name": "my_function"}}` forces the model to call that tool. See [OpenAI API reference](https://platform.openai.com/docs/api-reference/chat/create#chat-create-tool_choice) for more details. |
-| response_format | ✅ | ✅ | ✅ | object | An object specifying the format that the model must output. Setting to `{ "type": "json_schema", "json_schema": {...} }` enables Structured Outputs which ensures the model will match your supplied JSON schema according to [OpenAI reference](https://platform.openai.com/docs/api-reference/chat/create#chat-create-response_format). Learn more in the [Structured Outputs demo](../demos/continuous_batching/structured_output/README.md). Additionally, `response_format` can accept [XGrammar structural tags format](https://github.com/mlc-ai/xgrammar/blob/v0.1.26/docs/tutorials/structural_tag.md#format-types) (not part of OpenAI API). For example: `{ "type": "const_string", "value": "Hello World!" }`. **Note** that if model server fails to process the format, the request will still be processed, but the format will not be imposed. |
+| tool_choice | ✅ | ✅ | ✅ | string or object | Controls which (if any) tool is called by the model. `none` means the model will not call any tool and instead generates a message. `auto` means the model can pick between generating a message or calling one or more tools. `required` means that model should call at least one tool. Specifying a particular tool via `{"type": "function", "function": {"name": "my_function"}}` forces the model to call that tool. `required` and a specific tool are enforced with [tool-guided generation](./llm/reference.md#tool-guided-generation): the request is rejected if the configured tool parser does not support it, if the tool grammar cannot be built, or if `response_format` is also set. See [OpenAI API reference](https://platform.openai.com/docs/api-reference/chat/create#chat-create-tool_choice) for more details. |
+| response_format | ✅ | ✅ | ✅ | object | An object specifying the format that the model must output. Setting to `{ "type": "json_schema", "json_schema": {...} }` enables Structured Outputs which ensures the model will match your supplied JSON schema according to [OpenAI reference](https://platform.openai.com/docs/api-reference/chat/create#chat-create-response_format). Learn more in the [Structured Outputs demo](../demos/continuous_batching/structured_output/README.md). Additionally, `response_format` can accept [XGrammar structural tags format](https://github.com/mlc-ai/xgrammar/blob/v0.1.26/docs/tutorials/structural_tag.md#format-types) (not part of OpenAI API). For example: `{ "type": "const_string", "value": "Hello World!" }`. **Note** that if model server fails to process the format, the request will still be processed, but the format will not be imposed. `response_format` cannot be combined with [tool-guided generation](./llm/reference.md#tool-guided-generation); such requests are rejected. |
 | chat_template_kwargs | ✅ | ❌ | ✅ |  object | Enables passing additional parameters to chat template engine. Example `{"enable_thinking": false}`. Note that values like `messages`, `eos_token`, `bos_token` etc. are provided natively to the template engine, so including them in `chat_template_kwargs` will cause error. Also accepts `add_generation_prompt` (bool, default: `true`) — whether to append the chat template's generation prompt (the marker that signals the model to start a new assistant turn). Set to `false` to render the conversation without a trailing generation prompt, e.g. `{"add_generation_prompt": false}` — useful for assistant prefill where the final `assistant` message should be continued rather than treated as a completed turn. Applies to both the Python-Jinja and MINJA chat template paths. |
 | reasoning_effort | ✅ | ✅ | ✅ | string (optional) | Constrains effort on reasoning for reasoning models. One of `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. Injects `reasoning_effort` (the literal value) and `enable_thinking` (`false` only for `none`, `true` otherwise) into `chat_template_kwargs`. Also injects `reasoning_strength`, mapped onto `low`/`medium`/`high`/`xhigh` for templates (e.g. Muse/Onyx) that only understand that reduced set (`none`/`minimal` → `low`, `max` → `xhigh`). None of these are injected if the request already sets the corresponding key explicitly in `chat_template_kwargs` — explicit `chat_template_kwargs` keys always take precedence. See [OpenAI API reference](https://platform.openai.com/docs/api-reference/chat/create#chat-create-reasoning_effort) for more details. |
 | skip_special_tokens | ✅ | ❌ | ✅ | bool (default: `true`) | Whether to remove special tokens (e.g. `<\|endoftext\|>`, `<\|im_end\|>`) from the generated output. Set to `false` to include them, which is useful when the model uses special tokens to encode structured information (e.g. bounding boxes, reasoning markers). When `false`, any tool or reasoning parser configured on the endpoint is silently disabled for the request, so the raw token stream is returned. This option works with most detokenizers exported with OpenVINO Tokenizers 2024.5 or later, unless they are based on custom ops. |
