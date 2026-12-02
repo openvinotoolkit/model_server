@@ -17,7 +17,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <charconv>
 #include <cmath>
 #include <iostream>
 #include <optional>
@@ -29,6 +28,7 @@
 #include "../capi_frontend/server_settings.hpp"
 #include "../llm/io_processing/parser_config_validation.hpp"
 #include "../ovms_exit_codes.hpp"
+#include "../stringutils.hpp"
 #include "src/status.hpp"
 
 namespace ovms {
@@ -241,9 +241,7 @@ void GraphCLIParser::prepare(OvmsServerMode serverMode, HFSettingsImpl& hfSettin
         // Plugin configuration
         if (result->count("offload_moe_ratio")) {
             const std::string ratio = result->operator[]("offload_moe_ratio").as<std::string>();
-            uint32_t numericRatio = 0;
-            const auto parsed = std::from_chars(ratio.data(), ratio.data() + ratio.size(), numericRatio);
-            if (parsed.ec != std::errc{} || parsed.ptr != ratio.data() + ratio.size() || numericRatio > 100) {
+            if (!isValidOffloadMoeRatio(ratio)) {
                 throw std::invalid_argument("offload_moe_ratio must be between 0 and 100");
             }
             graphSettings.offloadMoeRatio = ratio;

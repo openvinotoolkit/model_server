@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -28,6 +29,15 @@
 #include <utility>
 
 namespace ovms {
+
+bool isValidOffloadMoeRatio(std::string_view ratio) {
+    if (ratio.empty()) {
+        return false;
+    }
+    uint32_t numericRatio = 0;
+    const auto parsed = std::from_chars(ratio.data(), ratio.data() + ratio.size(), numericRatio);
+    return parsed.ec == std::errc{} && parsed.ptr == ratio.data() + ratio.size() && numericRatio <= 100;
+}
 
 std::string joins(const std::vector<std::string>& listOfStrings, const std::string& delimiter) {
     std::stringstream ss;

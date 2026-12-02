@@ -14,7 +14,6 @@
 // limitations under the License.
 //*****************************************************************************
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -462,9 +461,7 @@ Status GenAiServableInitializer::applyMoeOffloading(GenAiServableProperties& pro
         return StatusCode::OK;
     }
     const std::string& ratio = nodeOptions.offload_moe_ratio();
-    uint32_t numericRatio = 0;
-    const auto parsed = std::from_chars(ratio.data(), ratio.data() + ratio.size(), numericRatio);
-    if (parsed.ec != std::errc{} || parsed.ptr != ratio.data() + ratio.size() || numericRatio > 100) {
+    if (!isValidOffloadMoeRatio(ratio)) {
         SPDLOG_ERROR("offload_moe_ratio must be between 0 and 100");
         return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
     }
@@ -481,6 +478,7 @@ Status GenAiServableInitializer::applyMoeOffloading(GenAiServableProperties& pro
         const bool hasStandardModel = std::filesystem::exists(modelDirectory / "openvino_model.xml");
         const std::filesystem::path weightsPath = modelDirectory / (hasLanguageModel || !hasStandardModel ? "openvino_language_model.bin" : "openvino_model.bin");
         properties.pluginConfig["WEIGHTS_PATH"] = weightsPath.string();
+        SPDLOG_DEBUG("Applying WEIGHTS_PATH for MoE offloading: {}", weightsPath.string());
     }
     return StatusCode::OK;
 }
