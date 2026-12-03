@@ -14,6 +14,14 @@
 # limitations under the License.
 #
 
+# Top-level uninstall cleanup script, run automatically by OVMSInstaller.iss's generated
+# uninstaller (see the [UninstallRun] section) right before it removes the program files
+# themselves. Stops/removes the OVMS Windows service, removes the install directory from PATH,
+# and -- depending on -DataMode (chosen interactively via InitializeUninstall's prompts, or
+# defaulted for silent uninstalls) -- optionally deletes the per-user data directory
+# (settings/logs/downloads/diagnostics caches, and/or the model repository). Each cleanup step
+# runs independently so one failure does not block the others.
+
 param(
     [Parameter(Mandatory = $true)][string]$InstallDir,
     [Parameter(Mandatory = $true)][string]$DataDir,

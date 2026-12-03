@@ -128,18 +128,14 @@ Source: "{#OvmsSourceDir}\openvino_tensorflow_lite_frontend.dll"; DestDir: "{app
 Source: "{#SourceRoot}\packaging\windows\scripts\configure-ovms.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "{#SourceRoot}\packaging\windows\scripts\install-service.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "{#SourceRoot}\packaging\windows\scripts\ovms-env.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
-Source: "{#SourceRoot}\packaging\windows\scripts\repair-package.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "{#SourceRoot}\packaging\windows\scripts\set-path.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "{#SourceRoot}\packaging\windows\scripts\start-ovms.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
-Source: "{#SourceRoot}\packaging\windows\scripts\stop-ovms.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "{#SourceRoot}\packaging\windows\scripts\uninstall-ovms.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "{#SourceRoot}\packaging\windows\scripts\uninstall-service.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "{#SourceRoot}\packaging\windows\scripts\run-ovms.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\Start OVMS Server"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\start-ovms.ps1"" -DataDir ""{localappdata}\OVMS"""
-Name: "{group}\Stop OVMS Server"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\stop-ovms.ps1"" -DataDir ""{localappdata}\OVMS"""
-Name: "{group}\Repair OVMS Server"; Filename: "powershell.exe"; Parameters: "-NoExit -NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\repair-package.ps1"" -InstallDir ""{app}"" -DataDir ""{localappdata}\OVMS"""
 Name: "{group}\Uninstall OpenVINO Model Server"; Filename: "{uninstallexe}"
 
 [Registry]
@@ -1210,7 +1206,6 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   ServiceScriptPath: String;
   ConfigureScriptPath: String;
-  RepairScriptPath: String;
   PythonVariant: String;
   ResultCode: Integer;
   RecoveryResultCode: Integer;
@@ -1241,23 +1236,6 @@ begin
   begin
     SaveStringToFile(GetSetupLogPath, '[SETUP] Starting post-install stage markers.' + #13#10, True);
     WriteOptionalInstallSelection;
-
-    if ExistingInstallDetected and Assigned(RbRepair) and RbRepair.Checked then
-    begin
-      SaveStringToFile(GetSetupLogPath, '[SETUP] Stage: repair existing installation' + #13#10, True);
-      RepairScriptPath := ExpandConstant('{app}\scripts\repair-package.ps1');
-      if FileExists(RepairScriptPath) then
-      begin
-        Exec('cmd.exe',
-          '/C powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + RepairScriptPath + '" -InstallDir "' + ExpandConstant('{app}') + '" -DataDir "' + ExpandConstant('{localappdata}\OVMS') + '" -PackageSource "' + ExpandConstant('{app}') + '" >> "' + GetSetupLogPath + '" 2>&1',
-          '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-        if ResultCode <> 0 then
-        begin
-          SaveStringToFile(GetSetupLogPath, '[SETUP] Repair cleanup failed with exit code ' + IntToStr(ResultCode) + #13#10, True);
-          OvmsMsgBox('Repair cleanup failed for the existing installation. Some deselected components may still be present.' + #13#10 + 'See the setup log for details: ' + GetSetupLogPath, mbError, MB_OK);
-        end;
-      end;
-    end;
 
     PersistModelRepositoryPath;
 

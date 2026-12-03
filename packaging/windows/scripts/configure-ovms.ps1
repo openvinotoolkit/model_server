@@ -14,6 +14,14 @@
 # limitations under the License.
 #
 
+# Writes the per-user/per-service OVMS configuration (settings.json and the initial model
+# repository/config.json) and, for system-Python mode, installs the Jinja/Setuptools/MarkupSafe
+# packages needed by mediapipe Python-node graphs. Invoked automatically by OVMSInstaller.iss
+# during ssPostInstall whenever a Python component (python_system, python_embedded, or
+# python_none) is selected, and again as a run-mode recovery fallback if service installation
+# fails. Can also be re-run manually (e.g. after a failed service install, as suggested by the
+# installer's error dialog) to regenerate settings.json with a different -RunMode.
+
 param(
     [Parameter(Mandatory = $true)][string]$InstallDir,
     [Parameter(Mandatory = $true)][string]$DataDir,

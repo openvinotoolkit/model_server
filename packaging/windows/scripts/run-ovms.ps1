@@ -14,6 +14,13 @@
 # limitations under the License.
 #
 
+# Standalone foreground launcher: reads DataDir\settings.json, starts ovms.exe with the saved
+# arguments, records its process id in DataDir\runtime.json, and blocks until ovms.exe exits
+# (propagating its exit code). Not invoked automatically by the installer or any other script;
+# intended for manual use (or wrapping by external process managers/scheduled tasks) by users who
+# want OVMS to run in the foreground of their own session while still tracking its runtime state
+# the same way the Start Menu shortcut's session does.
+
 param(
     [Parameter(Mandatory = $true)][string]$DataDir
 )

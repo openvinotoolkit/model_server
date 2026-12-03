@@ -14,6 +14,13 @@
 # limitations under the License.
 #
 
+# Target of the "Start OVMS Server" Start Menu shortcut. Reads DataDir\settings.json and, in
+# service run mode, simply starts/confirms the Windows service; otherwise it checks that the
+# configured ports and any previously tracked runtime.json pid are free, then opens a new
+# PowerShell terminal (sourcing setupvars.ps1) with the exact ovms.exe start command printed for
+# the user to run manually. It does not itself launch ovms.exe in non-service mode -- it only
+# prepares the terminal and shows the command (see run-ovms.ps1 for an unattended launcher).
+
 param(
     [string]$DataDir = "$env:LOCALAPPDATA\OVMS"
 )

@@ -14,6 +14,12 @@
 # limitations under the License.
 #
 
+# Internal environment-setup helper, not a user-facing entry point. Dot-sourced (not Exec'd) by
+# start-ovms.ps1, run-ovms.ps1, and install-service.ps1 right before launching ovms.exe, so the
+# PATH/PYTHONHOME/ESPEAK_DATA_PATH variables it sets apply to the calling script's own process
+# and any child process it starts. Also sourced directly by users via setupvars.ps1 when they
+# want to run ovms.exe manually from an arbitrary terminal.
+
 param(
     [Parameter(Mandatory = $true)][string]$InstallDir
 )

@@ -14,6 +14,13 @@
 # limitations under the License.
 #
 
+# Registers and starts the OVMS Windows service (via sc.exe create + ovms.exe install),
+# pointed at the settings stored in DataDir\settings.json. Invoked automatically by
+# OVMSInstaller.iss during ssPostInstall when the user selects "Automatic - start ovms service"
+# on the Additional Tasks page; requires an elevated (Administrator) session. If a service with
+# the same name already exists it is stopped and removed first via uninstall-service.ps1. On
+# failure the installer falls back to re-running configure-ovms.ps1 with -RunMode user-login.
+
 param(
     [Parameter(Mandatory = $true)][string]$InstallDir,
     [Parameter(Mandatory = $true)][string]$DataDir,

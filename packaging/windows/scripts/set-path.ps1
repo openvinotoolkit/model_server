@@ -14,6 +14,12 @@
 # limitations under the License.
 #
 
+# Adds or removes the OVMS install directory (and, in embedded-Python mode, the bundled
+# python\ and python\Scripts\ directories) from the current user's persistent PATH environment
+# variable. Invoked automatically by OVMSInstaller.iss: with -Action Add during ssPostInstall
+# when the "Add OVMS to PATH" task is checked, and with -Action Remove by uninstall-ovms.ps1
+# during uninstall cleanup.
+
 param(
     [Parameter(Mandatory = $true)][string]$InstallDir,
     [ValidateSet("Add", "Remove")][string]$Action,
