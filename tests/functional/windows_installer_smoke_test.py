@@ -146,6 +146,7 @@ def discover_python314() -> Path | None:
         Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Python314" / "python.exe",
         Path(os.environ.get("ProgramW6432", r"C:\Program Files")) / "Python314" / "python.exe",
         Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Python" / "Python314" / "python.exe",
+        Path(os.environ.get("SystemDrive", r"C:")) / "opt" / "Python314" / "python.exe",
     ]
     return next((candidate for candidate in candidates if candidate.is_file()), None)
 
