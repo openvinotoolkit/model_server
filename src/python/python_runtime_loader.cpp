@@ -94,7 +94,7 @@ std::vector<std::wstring> systemPythonSearchDirectories() {
         addIfContainsPythonDll(std::filesystem::path(localAppData) / "Programs" / "Python" / "Python314");
     }
     if (!systemDrive.empty()) {
-        addIfContainsPythonDll(std::filesystem::path(systemDrive) / "opt" / "Python314");
+        addIfContainsPythonDll(std::filesystem::path(systemDrive + "\\") / "opt" / "Python314");
     }
 
     return directories;

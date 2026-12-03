@@ -141,14 +141,30 @@ def find_installer(path: Path) -> Path:
     return installer
 
 
-def discover_python314() -> Path | None:
-    candidates = [
+def python314_candidates() -> list[Path]:
+    # Keep this candidate list in sync with DetectSystemPythonPath in
+    # OVMSInstaller.iss and the $pythonCandidates list in configure-ovms.ps1,
+    # so this pre-check reflects exactly what the installer itself will find.
+    # Note: SystemDrive is "C:" with no trailing separator, and Path("C:") / "opt"
+    # resolves to the drive-relative path "C:opt" rather than "C:\opt", so a
+    # backslash must be appended before joining further path segments.
+    system_drive = os.environ.get("SystemDrive", r"C:") + "\\"
+    return [
         Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Python314" / "python.exe",
         Path(os.environ.get("ProgramW6432", r"C:\Program Files")) / "Python314" / "python.exe",
         Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Python" / "Python314" / "python.exe",
-        Path(os.environ.get("SystemDrive", r"C:")) / "opt" / "Python314" / "python.exe",
+        Path(system_drive) / "opt" / "Python314" / "python.exe",
     ]
+
+
+def discover_python314() -> Path | None:
+    candidates = python314_candidates()
     return next((candidate for candidate in candidates if candidate.is_file()), None)
+
+
+def python314_not_found_summary() -> str:
+    checked = ', '.join(str(candidate) for candidate in python314_candidates())
+    return f"Python 3.14 not found (checked: {checked})"
 
 
 def wait_ready(url: str, process: subprocess.Popen, timeout: int = 45) -> None:
@@ -1080,8 +1096,9 @@ def check_case(case: str, installer: Path) -> list[tuple[str, bool, str]]:
 
             if case == "system-python":
                 if discover_python314() is None:
-                    return [(" Level 1", True, "SKIP-ready: Python 3.14 not found"),
-                            (" Level 2", True, "SKIP-ready: Python 3.14 not found")]
+                    skip_summary = f"SKIP-ready: {python314_not_found_summary()}"
+                    return [(" Level 1", True, skip_summary),
+                            (" Level 2", True, skip_summary)]
                 artifacts = ("ovms.exe", "python\\pyovms.pyd", "openvino_intel_gpu_plugin.dll")
                 try:
                     install_dir = install_component(
@@ -1213,8 +1230,9 @@ def check_case(case: str, installer: Path) -> list[tuple[str, bool, str]]:
             if case in COMPONENTS:
                 if case == "python_system":
                     if discover_python314() is None:
-                        return [(" Level 1", True, "SKIP-ready: Python 3.14 not found"),
-                                (" Level 1", True, "SKIP-ready: Python 3.14 not found")]
+                        skip_summary = f"SKIP-ready: {python314_not_found_summary()}"
+                        return [(" Level 1", True, skip_summary),
+                                (" Level 2", True, skip_summary)]
                     python_mode, component_selection = "system", "core,python_system"
                 elif case == "python_embedded":
                     python_mode, component_selection = "embedded", "core,python_embedded"
@@ -1290,8 +1308,15 @@ def run_ovms(install_dir: Path, config_path: Path, work: Path):
         process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, cwd=str(install_dir))
     try:
         base_url = f"http://127.0.0.1:{rest_port}"
-        wait_ready(f"{base_url}/v2", process)
-        wait_model_ready(base_url, "smoke", process)
+        try:
+            wait_ready(f"{base_url}/v2", process)
+            wait_model_ready(base_url, "smoke", process)
+        except RuntimeError as error:
+            log_tail = ""
+            if log_path.is_file():
+                log_tail = "\n".join(
+                    log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-40:])
+            raise RuntimeError(f"{error}\nOVMS log tail:\n{log_tail}") from error
         yield base_url, rest_port, grpc_port, log_path
     finally:
         if process.poll() is None:
