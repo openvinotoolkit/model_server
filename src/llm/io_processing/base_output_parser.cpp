@@ -24,6 +24,28 @@
 
 namespace ovms {
 
+bool isSingleSpecialToken(ov::genai::Tokenizer& tokenizer, const std::string& tag) {
+    if (tag.empty()) {
+        return false;
+    }
+    const auto ids = tokenizer.encode(tag, ov::genai::add_special_tokens(false)).input_ids;
+    if (ids.get_size() != 1) {
+        return false;
+    }
+    return tokenizer.decode(std::vector<int64_t>{ids.data<int64_t>()[0]}, ov::genai::skip_special_tokens(true)).empty();
+}
+
+bool hasSingleSpecialTokenTags(ov::genai::Tokenizer& tokenizer, const OutputParsingConfig& config) {
+    for (const auto* tags : {&config.startTags, &config.endTags}) {
+        for (const auto& tag : *tags) {
+            if (isSingleSpecialToken(tokenizer, tag)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 ParametersTypeMap_t parseToolSchema(const rapidjson::Value& schema) {
     // Map each declared parameter name to its ParameterType from the tool's JSON schema.
     ParametersTypeMap_t result;

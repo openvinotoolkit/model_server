@@ -16,6 +16,7 @@
 #pragma once
 
 #include <openvino/genai/tokenizer.hpp>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -49,10 +50,12 @@ public:
         return cfg;
     }
 
+    static OutputParsingConfig getReasoningParsingConfig(ov::genai::Tokenizer& tokenizer, const ModelGenerationContext& context);
+
     explicit Qwen3ReasoningParser(ov::genai::Tokenizer& tokenizer,
         std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
         BaseOutputParser(tokenizer,
-            configOverride.has_value() ? std::move(*configOverride) : getDefaultReasoningParsingConfig(), context) {}
+            configOverride.has_value() ? std::move(*configOverride) : getReasoningParsingConfig(tokenizer, context), context) {}
 
     void resetState() override { phaseEntryTagConsumed_ = false; }
 
