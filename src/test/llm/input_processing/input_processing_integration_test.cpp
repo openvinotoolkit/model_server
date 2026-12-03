@@ -824,25 +824,25 @@ TEST_P(InputProcessingIntegrationTest, AudioTagInUserTextRejected) {
 }
 
 // ---------------------------------------------------------------------------
-// Video (client-extracted frames) integration test — CHAT_COMPLETIONS only.
-// The Responses endpoint does not define a video content type, so this test is
-// skipped for it. video_url.url carries an array of already-decoded frame
-// references; VideoFramesProcessor stacks them into
+// Video (client-extracted frames) integration tests. Chat uses video_url; the
+// Responses endpoint uses the OVMS-specific input_video part, which is
+// converted to the same video_url entry. VideoFramesProcessor stacks frames into
 // a single video tensor and emits a single <ov_genai_video_0> tag.
 // ---------------------------------------------------------------------------
 
 TEST_P(InputProcessingIntegrationTest, VideoFrames_DecodedAndTagInPrompt) {
-    if (GetParam() != Endpoint::CHAT_COMPLETIONS) {
-        GTEST_SKIP() << "video_url is only supported on the chat/completions endpoint";
-    }
-
     // One message: text part + one video made of three frames.
-    const std::string json =
-        R"({"model":"m","messages":[{"role":"user","content":[)"
-        R"({"type":"text","text":"Describe this video."},)"
-        R"({"type":"video_url","video_url":{"url":[")" +
-        std::string(TINY_PNG) + R"(",")" + std::string(TINY_PNG) + R"(",")" +
-        std::string(TINY_PNG) + R"("]}}]}]})";
+    const std::string frames = R"([")" + std::string(TINY_PNG) + R"(",")" + std::string(TINY_PNG) + R"(",")" +
+                               std::string(TINY_PNG) + R"("])";
+    const std::string json = (GetParam() == Endpoint::CHAT_COMPLETIONS)
+                                 ? R"({"model":"m","messages":[{"role":"user","content":[)"
+                                   R"({"type":"text","text":"Describe this video."},)"
+                                   R"({"type":"video_url","video_url":{"url":)" +
+                                       frames + R"(}}]}]})"
+                                 : R"({"model":"m","input":[{"type":"message","role":"user","content":[)"
+                                   R"({"type":"input_text","text":"Describe this video."},)"
+                                   R"({"type":"input_video","video_url":)" +
+                                       frames + R"(}]}]})";
 
     auto result = runPipeline(json, /*isVLM=*/true);
 
@@ -867,17 +867,20 @@ TEST_P(InputProcessingIntegrationTest, VideoFrames_DecodedAndTagInPrompt) {
 // video_url content combined with image_url in the same message: both the video
 // tag and the image tag must appear, each modality filling its own tensor list.
 TEST_P(InputProcessingIntegrationTest, VideoAndImageTogether_BothTagsInPrompt) {
-    if (GetParam() != Endpoint::CHAT_COMPLETIONS) {
-        GTEST_SKIP() << "video_url is only supported on the chat/completions endpoint";
-    }
-
-    const std::string json =
-        R"({"model":"m","messages":[{"role":"user","content":[)"
-        R"({"type":"text","text":"Compare."},)"
-        R"({"type":"image_url","image_url":{"url":")" +
-        std::string(TINY_PNG) + R"("}},)"
-                                R"({"type":"video_url","video_url":{"url":[")" +
-        std::string(TINY_PNG) + R"(",")" + std::string(TINY_PNG) + R"("]}}]}]})";
+    const std::string frames = R"([")" + std::string(TINY_PNG) + R"(",")" + std::string(TINY_PNG) + R"("])";
+    const std::string json = (GetParam() == Endpoint::CHAT_COMPLETIONS)
+                                 ? R"({"model":"m","messages":[{"role":"user","content":[)"
+                                   R"({"type":"text","text":"Compare."},)"
+                                   R"({"type":"image_url","image_url":{"url":")" +
+                                       std::string(TINY_PNG) + R"("}},)"
+                                                               R"({"type":"video_url","video_url":{"url":)" +
+                                       frames + R"(}}]}]})"
+                                 : R"({"model":"m","input":[{"type":"message","role":"user","content":[)"
+                                   R"({"type":"input_text","text":"Compare."},)"
+                                   R"({"type":"input_image","image_url":")" +
+                                       std::string(TINY_PNG) + R"("},)"
+                                                               R"({"type":"input_video","video_url":{"url":)" +
+                                       frames + R"(}}]}]})";
 
     auto result = runPipeline(json, /*isVLM=*/true);
 
@@ -893,10 +896,6 @@ TEST_P(InputProcessingIntegrationTest, VideoAndImageTogether_BothTagsInPrompt) {
 
 // Injection guard: a pre-baked <ov_genai_video_N> tag in user text must be rejected.
 TEST_P(InputProcessingIntegrationTest, VideoTagInjectionInContent_ProcessingFails) {
-    if (GetParam() != Endpoint::CHAT_COMPLETIONS) {
-        GTEST_SKIP() << "video_url is only supported on the chat/completions endpoint";
-    }
-
     auto result = runPipeline(textJson("look at <ov_genai_video_0> this"), /*isVLM=*/true);
 
     ASSERT_TRUE(result.parseStatus.ok()) << result.parseStatus.message();
@@ -909,13 +908,11 @@ TEST_P(InputProcessingIntegrationTest, VideoTagInjectionInContent_ProcessingFail
 
 // A malformed base64 frame inside video_url must fail during VideoFramesProcessor.
 TEST_P(InputProcessingIntegrationTest, InvalidBase64VideoFrame_VideoDecodingFails) {
-    if (GetParam() != Endpoint::CHAT_COMPLETIONS) {
-        GTEST_SKIP() << "video_url is only supported on the chat/completions endpoint";
-    }
-
-    const std::string json =
-        R"({"model":"m","messages":[{"role":"user","content":[)"
-        R"({"type":"video_url","video_url":{"url":["data:image/jpeg;base64,NOT_VALID_BASE64!!!"]}}]}]})";
+    const std::string json = (GetParam() == Endpoint::CHAT_COMPLETIONS)
+                                 ? R"({"model":"m","messages":[{"role":"user","content":[)"
+                                   R"({"type":"video_url","video_url":{"url":["data:image/jpeg;base64,NOT_VALID_BASE64!!!"]}}]}]})"
+                                 : R"({"model":"m","input":[{"type":"message","role":"user","content":[)"
+                                   R"({"type":"input_video","video_url":["data:image/jpeg;base64,NOT_VALID_BASE64!!!"]}]}]})";
 
     auto result = runPipeline(json, /*isVLM=*/true);
 

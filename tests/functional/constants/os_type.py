@@ -43,8 +43,7 @@ WINDOWS_MSYS_NT = "msys_nt"
 
 def determine_redhat_os(base_os):
     """Transparently map the 'redhat' input alias to the canonical 'redhat9' value.
-    'redhat10' is left untouched.
-    """
+    'redhat10' is left untouched."""
     return OsType.Redhat9 if base_os == OsType.Redhat else base_os
 
 
