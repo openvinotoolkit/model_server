@@ -23,16 +23,6 @@
 
 namespace ovms {
 
-OutputParsingConfig Qwen3ReasoningParser::getReasoningParsingConfig(ov::genai::Tokenizer& tokenizer, const ModelGenerationContext& context) {
-    OutputParsingConfig cfg = getDefaultReasoningParsingConfig();
-    const bool tagsAreSpecialTokens = context.reasoning.tagsAreSpecialTokens.has_value() ? *context.reasoning.tagsAreSpecialTokens : hasSingleSpecialTokenTags(tokenizer, cfg);
-    if (tagsAreSpecialTokens) {
-        cfg.tokenIdStartTags = cfg.startTags;
-        cfg.needsSpecialTokens = true;
-    }
-    return cfg;
-}
-
 std::optional<Delta> Qwen3ReasoningParser::parseChunk(const std::string& chunk, const std::vector<int64_t>& /*tokens*/, ov::genai::GenerationFinishReason finishReason) {
     if (chunk.empty()) {
         SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Received empty chunk for Qwen3ReasoningParser");

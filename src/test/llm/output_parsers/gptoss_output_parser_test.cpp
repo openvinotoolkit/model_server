@@ -155,6 +155,14 @@ protected:
     TokenBuilder builder;
 };
 
+TEST_F(GptOssOutputUnaryParserTest, ReasoningParserDetectedConfigUnchanged) {
+    GptOssReasoningParser parser(*gptOssTokenizer, std::nullopt, ovms::ModelGenerationContext{});
+    EXPECT_TRUE(parser.getParsingConfig().tokenIdStartTags.empty());  // start tag is multi-token
+    EXPECT_TRUE(parser.getParsingConfig().needsSpecialTokens);
+    EXPECT_TRUE(parser.getParsingConfig().defaultDecodingWithSpecialTokens);
+    EXPECT_TRUE(parser.getResolvedStartTokenToTag().empty());
+}
+
 TEST_F(GptOssOutputUnaryParserTest, PromptChannelContinuationDoesNotExposeToolResponseBody) {
     const std::string prompt = "<|start|>assistant<|channel|>commentary";
     const auto context = determineModelGenerationContext(getDefaultReasoningParsingConfig("gptoss"), prompt);

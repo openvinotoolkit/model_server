@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "src/llm/io_processing/base_output_parser.hpp"
+#include "src/llm/io_processing/devstral/devstral_reasoning_parser.hpp"
 #include "src/llm/io_processing/devstral/tool_parser.hpp"
 #include "src/llm/io_processing/output_parser.hpp"
 #include "output_parser_test_utils.hpp"
@@ -82,6 +83,14 @@ protected:
             *devstralTokenizer, "devstral", "devstral", toolsSchemas, ovms::ModelGenerationContext{});
     }
 };
+
+TEST_F(DevstralOutputParserTest, ReasoningParserDetectedConfig) {
+    DevstralReasoningParser parser(*devstralTokenizer, std::nullopt, ovms::ModelGenerationContext{});
+    const bool thinkIsSpecial = isSingleSpecialToken(*devstralTokenizer, "[THINK]");
+    EXPECT_EQ(parser.getParsingConfig().tokenIdStartTags.empty(), !thinkIsSpecial);
+    EXPECT_EQ(parser.getParsingConfig().needsSpecialTokens, thinkIsSpecial || isSingleSpecialToken(*devstralTokenizer, "[/THINK]"));
+    EXPECT_TRUE(parser.getParsingConfig().defaultDecodingWithSpecialTokens);
+}
 
 TEST_F(DevstralOutputParserTest, ParseToolCallOutputWithSingleToolCall) {
     std::string input = "[TOOL_CALLS]example_tool[ARGS]{\"arg1\":\"value1 with new line \\n and \"quote\" and slash \\ \",\"arg2\":42}</s>";

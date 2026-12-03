@@ -319,6 +319,8 @@ TEST_F(Minicpm5OutputParserTest, RequiresSpecialTokens) {
     EXPECT_TRUE(toolParser.getParsingConfig().needsSpecialTokens);
     Minicpm5ReasoningParser reasoningParser(*minicpm5Tokenizer, std::nullopt, ModelGenerationContext{});
     EXPECT_TRUE(reasoningParser.getParsingConfig().needsSpecialTokens);
+    EXPECT_EQ(reasoningParser.getParsingConfig().tokenIdStartTags, std::vector<std::string>{"<think>"});
+    EXPECT_EQ(reasoningParser.getResolvedStartTokenToTag().size(), 1u);
     EXPECT_NO_THROW({
         OutputParser parser(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas, ovms::ModelGenerationContext{});
         (void)parser;

@@ -23,6 +23,7 @@
 #include <cctype>
 
 #include "../../../llm/io_processing/base_output_parser.hpp"
+#include "../../../llm/io_processing/gemma4/gemma4_reasoning_parser.hpp"
 #include "../../../llm/io_processing/output_parser.hpp"
 #include "output_parser_test_utils.hpp"
 #include "../../platform_utils.hpp"
@@ -121,6 +122,14 @@ protected:
         }
     }
 };
+
+TEST_F(Gemma4OutputParserTest, ReasoningParserDetectedConfigUnchanged) {
+    Gemma4ReasoningParser parser(*gemma4Tokenizer, std::nullopt, ovms::ModelGenerationContext{});
+    EXPECT_EQ(parser.getParsingConfig().tokenIdStartTags, std::vector<std::string>{"<|channel>"});
+    EXPECT_TRUE(parser.getParsingConfig().needsSpecialTokens);
+    EXPECT_FALSE(parser.getParsingConfig().defaultDecodingWithSpecialTokens);
+    EXPECT_EQ(parser.getResolvedStartTokenToTag().size(), 1u);
+}
 
 TEST_F(Gemma4OutputParserTest, ParseToolCallOutputWithSingleToolCall) {
     std::string inputWithProperClosure = "<|tool_call>call:example_tool{arg1:<|\"|>value1<|\"|>,arg2:42}<tool_call|>";

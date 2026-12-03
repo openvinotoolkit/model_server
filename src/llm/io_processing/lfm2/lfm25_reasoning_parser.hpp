@@ -21,9 +21,8 @@
 #include <vector>
 
 namespace ovms {
-// LFM2.5 reasoning uses the same <think>/<\think> grammar as Qwen3 but both delimiters
-// are registered special tokens (not regular vocabulary), so tokenIdStartTags is set and
-// needsSpecialTokens/defaultDecodingWithSpecialTokens are both true.
+// LFM2.5 reasoning uses the same <think>/<\think> grammar as Qwen3. The tags are added tokens
+// but not special in LFM2.5 tokenizers, so special-token handling is kept explicit here.
 class Lfm25ReasoningParser : public Qwen3ReasoningParser {
 public:
     Lfm25ReasoningParser() = delete;
@@ -41,6 +40,6 @@ public:
     explicit Lfm25ReasoningParser(ov::genai::Tokenizer& tokenizer,
         std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
         Qwen3ReasoningParser(tokenizer,
-            configOverride.has_value() ? std::move(*configOverride) : getDefaultReasoningParsingConfig(), context) {}
+            configOverride.has_value() ? std::move(*configOverride) : withDetectedSpecialTokens(getDefaultReasoningParsingConfig(), tokenizer), context) {}
 };
 }  // namespace ovms

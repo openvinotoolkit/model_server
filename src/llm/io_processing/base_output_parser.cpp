@@ -15,6 +15,7 @@
 //*****************************************************************************
 
 #include <openvino/genai/tokenizer.hpp>
+#include <algorithm>
 #include <string>
 #include <optional>
 #include <vector>
@@ -35,15 +36,21 @@ bool isSingleSpecialToken(ov::genai::Tokenizer& tokenizer, const std::string& ta
     return tokenizer.decode(std::vector<int64_t>{ids.data<int64_t>()[0]}, ov::genai::skip_special_tokens(true)).empty();
 }
 
-bool hasSingleSpecialTokenTags(ov::genai::Tokenizer& tokenizer, const OutputParsingConfig& config) {
-    for (const auto* tags : {&config.startTags, &config.endTags}) {
-        for (const auto& tag : *tags) {
-            if (isSingleSpecialToken(tokenizer, tag)) {
-                return true;
-            }
+OutputParsingConfig withDetectedSpecialTokens(OutputParsingConfig config, ov::genai::Tokenizer& tokenizer) {
+    for (const auto& tag : config.startTags) {
+        if (!isSingleSpecialToken(tokenizer, tag)) {
+            continue;
+        }
+        config.needsSpecialTokens = true;
+        if (std::find(config.tokenIdStartTags.begin(), config.tokenIdStartTags.end(), tag) == config.tokenIdStartTags.end()) {
+            config.tokenIdStartTags.push_back(tag);
         }
     }
-    return false;
+    if (!config.needsSpecialTokens) {
+        config.needsSpecialTokens = std::any_of(config.endTags.begin(), config.endTags.end(),
+            [&](const std::string& tag) { return isSingleSpecialToken(tokenizer, tag); });
+    }
+    return config;
 }
 
 ParametersTypeMap_t parseToolSchema(const rapidjson::Value& schema) {

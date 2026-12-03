@@ -48,7 +48,6 @@
 #include "io_processing/chat_template/analyzer.hpp"
 #include "io_processing/chat_template/adjuster.hpp"
 #include "io_processing/chat_template/probe.hpp"
-#include "io_processing/base_output_parser.hpp"
 #include "io_processing/parser_config_validation.hpp"
 #include "runtime_chat_template_runtime_loader.hpp"
 #include "src/filesystem/filesystem.hpp"
@@ -391,12 +390,6 @@ void GenAiServableInitializer::selectOutputParsers(
     } else {
         SPDLOG_LOGGER_INFO(llm_calculator_logger, "Reasoning parser explicitly disabled");
         properties->reasoningParserName.clear();
-    }
-
-    if (properties->reasoningParserName == "qwen3") {
-        properties->reasoningTagsAreSpecialTokens = hasSingleSpecialTokenTags(properties->tokenizer, getDefaultReasoningParsingConfig("qwen3"));
-        SPDLOG_LOGGER_INFO(llm_calculator_logger, "qwen3 reasoning tags are {}special tokens",
-            *properties->reasoningTagsAreSpecialTokens ? "" : "not ");
     }
 
     detectDefaultContentParser(properties);

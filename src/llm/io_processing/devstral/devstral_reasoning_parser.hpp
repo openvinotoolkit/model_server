@@ -29,7 +29,6 @@ public:
         OutputParsingConfig cfg;
         cfg.startTags = {"[THINK]"};
         cfg.endTags = {"[/THINK]"};
-        cfg.needsSpecialTokens = true;
         cfg.defaultDecodingWithSpecialTokens = true;
         return cfg;
     }
@@ -37,6 +36,6 @@ public:
     explicit DevstralReasoningParser(ov::genai::Tokenizer& tokenizer,
         std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
         Qwen3ReasoningParser(tokenizer,
-            configOverride.has_value() ? std::move(*configOverride) : getDefaultReasoningParsingConfig(), context) {}
+            configOverride.has_value() ? std::move(*configOverride) : withDetectedSpecialTokens(getDefaultReasoningParsingConfig(), tokenizer), context) {}
 };
 }  // namespace ovms

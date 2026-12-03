@@ -19,7 +19,6 @@
 #include <future>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -209,7 +208,6 @@ struct GenAiServableProperties {
     std::string toolParserName;
     std::string reasoningParserName;
     std::string contentParserName;
-    std::optional<bool> reasoningTagsAreSpecialTokens;
     std::string device;
     ov::AnyMap pluginConfig;
     ov::AnyMap tokenizerPluginConfig;
