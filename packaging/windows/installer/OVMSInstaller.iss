@@ -75,7 +75,7 @@ WelcomeLabel2=
 
 [Components]
 Name: "core"; Description: "Core OVMS installation"; Types: full compact custom; Flags: fixed
-Name: "python_embedded"; Description: "Bundle embedded Python runtime"; Types: full compact custom
+Name: "python_embedded"; Description: "Bundle embedded Python runtime"; Types: full custom
 Name: "espeak"; Description: "eSpeak / Kokoro support"; Types: full custom
 Name: "npu"; Description: "NPU OpenVINO backend"; Types: full custom
 Name: "gpu"; Description: "OpenCV GPU plugin"; Types: full custom
