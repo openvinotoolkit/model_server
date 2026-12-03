@@ -223,6 +223,10 @@ static Status createTextGenerationGraphTemplate(const std::string& directoryPath
         oss << R"(
             share_in_flight_prefix: true,)";
     }
+    if (graphSettings.linearAttentionCheckpointMode.has_value()) {
+        oss << R"(
+            linear_attention_checkpoint_mode: )" << graphSettings.linearAttentionCheckpointMode.value() << R"(,)";
+    }
     if (graphSettings.inputVideoFps.has_value() || graphSettings.inputVideoMaxFrames.has_value()) {
         oss << R"(
             input_vision: {)";

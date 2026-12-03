@@ -134,6 +134,7 @@ struct TextGenGraphSettingsImpl {
     std::optional<int64_t> prioritySchedulingPreemptionThreshold;
     std::optional<uint64_t> prioritySchedulingMaxLowerPriorityTokensPerStep;
     std::optional<std::string> shareInFlightPrefix;
+    std::optional<std::string> linearAttentionCheckpointMode;
     std::optional<float> inputVideoFps;
     std::optional<uint32_t> inputVideoMaxFrames;
 };

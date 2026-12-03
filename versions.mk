@@ -21,7 +21,7 @@
 # Source repository git commits / branches (used for source builds)
 OV_BRANCH ?= master
 OV_TOKENIZERS_BRANCH ?= master
-OV_GENAI_BRANCH ?= as/request_priority_poc
+OV_GENAI_BRANCH ?= aafefecd70602644b04861a421885fba4232951f
 
 # Source repositories (GitHub owner/repository)
 OV_REPO ?= openvinotoolkit/openvino

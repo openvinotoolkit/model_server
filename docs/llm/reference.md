@@ -108,6 +108,7 @@ The calculator supports the following `node_options` for tuning the pipeline con
 -    `optional uint32 max_tokens_limit` - max value of max_tokens parameter accepted by endpoint;
 -    `optional bool enable_prefix_caching` - enable caching of KV-blocks [default = false];
 -    `optional PrioritySchedulingConfig priority_scheduling_config` - enable request-aware continuous-batching priority scheduling. Contains `preemption_mode` (`KEEP` or `KEEP_IF_POSSIBLE`, default `KEEP`), `preemption_threshold` (minimum priority difference for preemption, default `1`), and optional `max_lower_priority_tokens_per_step`.
+-    `optional LinearAttentionCheckpointMode linear_attention_checkpoint_mode` - hybrid linear-attention prefix-cache checkpoint placement. `INTERVAL` (default) saves state every `cache_interval_multiplier` interval; `MESSAGE_BOUNDARY` saves it where multi-turn prompts are likely to resume and requires `enable_prefix_caching`.
 -    `optional CacheEvictionConfig cache_eviction_config` - KV cache eviction configuration. Disabled if not specified.
 -    `optional string reasoning_parser` - name of the parser to use for reasoning content extraction from model output before creating a response;
 -    `optional string tool_parser` - name of the parser to use for tool calls extraction from model output before creating a response;

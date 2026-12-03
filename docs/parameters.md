@@ -177,6 +177,7 @@ Task specific parameters for different tasks (text generation/image generation/e
 | `--priority_scheduling_preemption_threshold` | `integer` | Minimum priority difference that permits KV cache preemption. Must be at least 1. Default: 1. |
 | `--priority_scheduling_max_lower_priority_tokens_per_step` | `integer` | Maximum lower-priority tokens that may be scheduled together with the highest active priority. Default: unlimited. |
 | `--share_in_flight_prefix` | `bool` | Shares a prompt prefix computed concurrently by multiple requests. Requires `--enable_prefix_caching=true`. Default: false. |
+| `--linear_attention_checkpoint_mode` | `string` | Where hybrid models save linear-attention state for prefix-cache restores. Choices: `INTERVAL` (default) or `MESSAGE_BOUNDARY`. `MESSAGE_BOUNDARY` stores state at message boundaries and requires `--enable_prefix_caching=true`. |
 | `--input_video_fps`                   | `float`      | Sampling rate for encoded video inputs. Must be greater than zero. Default: unset (frames are retained up to `--input_video_max_frames`). Encoded-video output is also subject to the request-wide [`--max_video_decode_pixels`](#input-media-decode-protection) budget. |
 | `--input_video_max_frames`            | `integer`    | Maximum number of frames retained from one encoded video or supplied in a frame array. Must be greater than zero. Default: 32. Encoded-video output is also subject to the request-wide [`--max_video_decode_pixels`](#input-media-decode-protection) budget. |
 

@@ -3440,6 +3440,26 @@ TEST(OvmsGraphCliParserTest, PrioritySchedulingOptionsAreValidated) {
     EXPECT_THROW(sharingParser.prepare(ovms::HF_PULL_MODE, sharingSettings, "test_model"), std::invalid_argument);
 }
 
+TEST(OvmsGraphCliParserTest, LinearAttentionCheckpointModeIsParsedAndValidated) {
+    ovms::HFSettingsImpl hfSettings;
+    ovms::GraphCLIParser parser;
+    parser.parse({"--linear_attention_checkpoint_mode", "message_boundary"});
+    EXPECT_NO_THROW(parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model"));
+    const auto& graphSettings = std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings);
+    ASSERT_TRUE(graphSettings.linearAttentionCheckpointMode.has_value());
+    EXPECT_EQ(graphSettings.linearAttentionCheckpointMode.value(), "MESSAGE_BOUNDARY");
+
+    ovms::HFSettingsImpl invalidModeSettings;
+    ovms::GraphCLIParser invalidModeParser;
+    invalidModeParser.parse({"--linear_attention_checkpoint_mode", "invalid"});
+    EXPECT_THROW(invalidModeParser.prepare(ovms::HF_PULL_MODE, invalidModeSettings, "test_model"), std::invalid_argument);
+
+    ovms::HFSettingsImpl noPrefixCachingSettings;
+    ovms::GraphCLIParser noPrefixCachingParser;
+    noPrefixCachingParser.parse({"--enable_prefix_caching", "false", "--linear_attention_checkpoint_mode", "MESSAGE_BOUNDARY"});
+    EXPECT_THROW(noPrefixCachingParser.prepare(ovms::HF_PULL_MODE, noPrefixCachingSettings, "test_model"), std::invalid_argument);
+}
+
 TEST(OvmsGraphCliParserTest, draftSourceModelIsParsed) {
     ovms::HFSettingsImpl hfSettings;
     ovms::GraphCLIParser parser;

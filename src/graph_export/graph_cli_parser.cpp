@@ -119,6 +119,10 @@ void GraphCLIParser::createOptions() {
             "Share a prompt prefix computed concurrently by multiple requests. Default false.",
             cxxopts::value<std::string>()->default_value("false"),
             "SHARE_IN_FLIGHT_PREFIX")
+        ("linear_attention_checkpoint_mode",
+            "Linear-attention checkpoint placement: INTERVAL or MESSAGE_BOUNDARY. MESSAGE_BOUNDARY requires prefix caching.",
+            cxxopts::value<std::string>(),
+            "LINEAR_ATTENTION_CHECKPOINT_MODE")
         ("input_video_fps",
             "Sampling rate for encoded video inputs. Must be greater than zero. Default: unset (frames are retained up to input_video_max_frames).",
             cxxopts::value<float>(),
@@ -258,6 +262,17 @@ void GraphCLIParser::prepare(OvmsServerMode serverMode, HFSettingsImpl& hfSettin
         }
         if (graphSettings.shareInFlightPrefix == "true" && graphSettings.enablePrefixCaching != "true") {
             throw std::invalid_argument("share_in_flight_prefix requires enable_prefix_caching=true");
+        }
+        if (result->count("linear_attention_checkpoint_mode")) {
+            std::string mode = result->operator[]("linear_attention_checkpoint_mode").as<std::string>();
+            std::transform(mode.begin(), mode.end(), mode.begin(), [](unsigned char ch) { return std::toupper(ch); });
+            if (mode != "INTERVAL" && mode != "MESSAGE_BOUNDARY") {
+                throw std::invalid_argument("Unsupported linear attention checkpoint mode: \"" + mode + "\". Supported modes are INTERVAL, MESSAGE_BOUNDARY");
+            }
+            if (mode == "MESSAGE_BOUNDARY" && graphSettings.enablePrefixCaching != "true") {
+                throw std::invalid_argument("MESSAGE_BOUNDARY linear attention checkpoints require enable_prefix_caching=true");
+            }
+            graphSettings.linearAttentionCheckpointMode = std::move(mode);
         }
         if (result->count("input_video_fps")) {
             const float fps = result->operator[]("input_video_fps").as<float>();

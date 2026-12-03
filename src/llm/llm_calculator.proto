@@ -171,4 +171,10 @@ message LLMCalculatorOptions {
     optional PrioritySchedulingConfig priority_scheduling_config = 28;
 
     optional bool share_in_flight_prefix = 29 [default = false];
+
+    enum LinearAttentionCheckpointMode {
+      INTERVAL = 0;
+      MESSAGE_BOUNDARY = 1;
+    }
+    optional LinearAttentionCheckpointMode linear_attention_checkpoint_mode = 30 [default = INTERVAL];
 }
