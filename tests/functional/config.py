@@ -22,7 +22,7 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from tests.functional.constants.os_type import OsType, normalize_redhat_os
+from tests.functional.constants.os_type import OsType, determine_redhat_os
 from tests.functional.constants.ovms_type import OvmsType
 from tests.functional.utils.core import TmpDir, get_token_value
 from tests.functional.utils.gpu_devices import resolve_default_gpu
@@ -313,7 +313,7 @@ base_os = get_list("TT_BASE_OS", fallback=[__base_os])
 # "redhat" is a transparent input alias for "redhat9" (default RHEL 9.x image); normalize it here
 # so that no other code needs to special-case the "redhat" spelling.
 # There is no "redhat_<tag>" image - only "redhat9_<tag>" and "redhat10_<tag>" exist.
-base_os = [normalize_redhat_os(_os) for _os in base_os]
+base_os = [determine_redhat_os(_os) for _os in base_os]
 
 """ BASE_IMAGE - Docker image used during OVMS image creation """
 base_image = os.environ.get("BASE_IMAGE", None)
