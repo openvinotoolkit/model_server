@@ -390,19 +390,27 @@ def uninstall_datamode_check(installer: Path, work_root: Path) -> str:
     non-default data modes against real file-system state (not just "the directory eventually
     disappears", which is all the generic uninstall() helper verifies): RemoveSettingsKeepModels
     must remove settings/install/runtime state and the logs/packages/downloads/diagnostics
-    caches while preserving the models directory (including models/config.json), and RemoveAll
-    must remove the entire data directory."""
+    caches while preserving the configured model repository (including its config.json), and
+    RemoveAll must remove the entire data directory."""
     install_dir = install_component(installer, work_root, "none", "core", ("ovms.exe",))
     data_dir = Path(os.environ.get("LOCALAPPDATA", "")) / "OVMS"
-    marker_path = data_dir / "models" / "retained-model-marker.txt"
+    marker_path = None
     try:
         if not (data_dir / "settings.json").is_file():
             raise RuntimeError(f"missing settings.json after install: {data_dir / 'settings.json'}")
         if not (data_dir / "install.json").is_file():
             raise RuntimeError(f"missing install.json after install: {data_dir / 'install.json'}")
-        config_path = data_dir / "models" / "config.json"
+
+        # The model repository is a path independent of DataDir: OVMSInstaller.iss always passes
+        # an explicit -ModelRepositoryPath to configure-ovms.ps1 (defaulting to C:\models for
+        # silent installs), so configure-ovms.ps1's DataDir\models fallback never applies here.
+        # Read the real location back from settings.json instead of assuming DataDir\models.
+        settings = json.loads((data_dir / "settings.json").read_text(encoding="utf-8"))
+        config_path = Path(settings["configPath"])
+        models_dir = Path(settings["modelRepositoryPath"])
+        marker_path = models_dir / "retained-model-marker.txt"
         if not config_path.is_file():
-            raise RuntimeError(f"missing models/config.json after install: {config_path}")
+            raise RuntimeError(f"missing model repository config.json after install: {config_path}")
 
         # --- Phase 1: simulate accumulated runtime/cache state, then RemoveSettingsKeepModels ---
         (data_dir / "runtime.json").write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
@@ -433,7 +441,7 @@ def uninstall_datamode_check(installer: Path, work_root: Path) -> str:
         if not marker_path.is_file():
             raise RuntimeError("RemoveSettingsKeepModels unexpectedly removed retained model content")
         if not config_path.is_file():
-            raise RuntimeError("RemoveSettingsKeepModels unexpectedly removed models/config.json")
+            raise RuntimeError("RemoveSettingsKeepModels unexpectedly removed the model repository config.json")
 
         # --- Phase 2: regenerate config, then RemoveAll ---
         # -SetupLogPath must be passed explicitly: configure-ovms.ps1's default value for it is
@@ -467,8 +475,8 @@ def uninstall_datamode_check(installer: Path, work_root: Path) -> str:
             raise RuntimeError(f"RemoveAll did not remove the data directory: {data_dir}")
 
         return ("RemoveSettingsKeepModels removed settings/install/runtime state and the logs/packages/"
-                "downloads/diagnostics caches while preserving models/config.json, and RemoveAll removed "
-                "the entire data directory")
+                "downloads/diagnostics caches while preserving the model repository config.json, and "
+                "RemoveAll removed the entire data directory")
     finally:
         uninstall(install_dir)
         # Best-effort cleanup in case an assertion failed before a later phase could tidy up,
@@ -477,7 +485,8 @@ def uninstall_datamode_check(installer: Path, work_root: Path) -> str:
             shutil.rmtree(data_dir / subdir, ignore_errors=True)
         for name in ("settings.json", "install.json", "runtime.json"):
             (data_dir / name).unlink(missing_ok=True)
-        marker_path.unlink(missing_ok=True)
+        if marker_path is not None:
+            marker_path.unlink(missing_ok=True)
 
 
 def path_management_check(installer: Path, work_root: Path) -> str:
