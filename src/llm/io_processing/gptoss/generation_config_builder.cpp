@@ -47,11 +47,11 @@ std::string getConsumedHeader(const GptOssGenerationContext& state) {
 
 using SOC = ov::genai::StructuredOutputConfig;
 
-std::vector<SOC::Tag> buildToolMessages(const TextGenerationOptions& request) {
+std::vector<SOC::Tag> buildToolMessages(const TextGenerationOptions& requestOptions) {
     std::vector<SOC::Tag> toolMessages;
     const SOC::Regex recipientFirstSuffix(R"(([ \t]+<\|channel\|>(commentary|analysis)([ \t]+json)?[ \t]*|[ \t]*)(<\|constrain\|>json)?<\|message\|>)");
     const SOC::Regex channelFirstSuffix(R"([ \t]*(<\|constrain\|>json)?<\|message\|>)");
-    for (const auto& [name, schema] : request.toolSchemas) {
+    for (const auto& [name, schema] : requestOptions.toolSchemas) {
         const SOC::StructuralTag arguments = SOC::JSONSchema(schema);
         toolMessages.emplace_back("<|start|>assistant to=functions." + name,
             std::make_shared<SOC::Concat>(std::vector<SOC::StructuralTag>{recipientFirstSuffix, arguments}), "<|call|>");
@@ -190,12 +190,12 @@ std::shared_ptr<SOC::Union> buildInitialMessages(const std::string& consumedHead
 
 }  // namespace
 
-void GptOssGenerationConfigBuilder::applyToolGuidance(const TextGenerationOptions& request, const ModelGenerationContext& generationContext) {
+void GptOssGenerationConfigBuilder::applyToolGuidance(const TextGenerationOptions& requestOptions, const ModelGenerationContext& generationContext) {
     const auto gptOssContext = GptOssGenerationContextAdapter::adapt(generationContext);
     const std::string consumedHeader = getConsumedHeader(gptOssContext);
-    const bool namedChoice = requiresNamedToolCall(request);
-    const bool requiresCall = namedChoice || request.toolChoice == ToolChoiceMode::Required;
-    const auto toolMessages = buildToolMessages(request);
+    const bool namedChoice = requiresNamedToolCall(requestOptions);
+    const bool requiresCall = namedChoice || requestOptions.toolChoice == ToolChoiceMode::Required;
+    const auto toolMessages = buildToolMessages(requestOptions);
     auto initialMessages = buildInitialMessages(consumedHeader, toolMessages, namedChoice, requiresCall);
     if (initialMessages->elements.empty()) {
         throw std::invalid_argument("Unsupported prefilled GPT-OSS assistant header");

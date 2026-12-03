@@ -18,8 +18,8 @@
 
 namespace ovms {
 
-void Hermes3GenerationConfigBuilder::applyToolGuidance(const TextGenerationOptions& request, const ModelGenerationContext& generationContext) {
-    setTaggedToolGrammar(request, {"<tool_call>", "<tool_call>\n{\"name\": ", ", \"arguments\": ", "}\n</tool_call>", true}, generationContext);
+void Hermes3GenerationConfigBuilder::applyToolGuidance(const TextGenerationOptions& requestOptions, const ModelGenerationContext& generationContext) {
+    setTaggedToolGrammar(requestOptions, {"<tool_call>", "<tool_call>\n{\"name\": ", ", \"arguments\": ", "}\n</tool_call>", true}, generationContext);
 }
 
 }  // namespace ovms

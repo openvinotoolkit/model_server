@@ -82,27 +82,27 @@ public:
         builder_impl->unsetStructuredOutputConfig();
     }
 
-    void parseConfigFromRequest(const TextGenerationOptions& request) {
-        builder_impl->parseConfigFromRequest(request);
+    void parseConfigFromRequest(const TextGenerationOptions& requestOptions) {
+        builder_impl->parseConfigFromRequest(requestOptions);
     }
     // Interim overloads retain compatibility with callers using OpenAIRequest.
     void parseConfigFromRequest(const OpenAIRequest& request) {
         parseConfigFromRequest(request.toTextGenerationOptions());
     }
 
-    void configureStructuredGeneration(const TextGenerationOptions& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
-        builder_impl->configureStructuredGeneration(request, generationContext, reasoningParserName);
+    void configureStructuredGeneration(const TextGenerationOptions& requestOptions, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
+        builder_impl->configureStructuredGeneration(requestOptions, generationContext, reasoningParserName);
     }
     void configureStructuredGeneration(const OpenAIRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
         configureStructuredGeneration(request.toTextGenerationOptions(), generationContext, reasoningParserName);
     }
 
     /** Builds sampling and structured-output parameters; automatic guidance retains fallback, explicit tool choices do not. */
-    void build(const TextGenerationOptions& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer) {
-        parseConfigFromRequest(request);
+    void build(const TextGenerationOptions& requestOptions, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer) {
+        parseConfigFromRequest(requestOptions);
         adjustConfigForDecodingMethod();
         try {
-            configureStructuredGeneration(request, generationContext, reasoningParserName);
+            configureStructuredGeneration(requestOptions, generationContext, reasoningParserName);
             validateStructuredOutputConfig(tokenizer);
         } catch (const ResponseFormatInvariantError& e) {
             SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Response format invariant failed during structured generation setup: {}", e.what());
@@ -110,7 +110,7 @@ public:
         } catch (const ToolGuidanceRequestError&) {
             throw;
         } catch (const std::exception& e) {
-            if (request.toolChoice == ToolChoiceMode::Required || request.toolChoice == ToolChoiceMode::NamedFunction) {
+            if (requestOptions.toolChoice == ToolChoiceMode::Required || requestOptions.toolChoice == ToolChoiceMode::NamedFunction) {
                 throw std::invalid_argument("Unable to enforce the explicitly requested tool_choice: " + std::string(e.what()));
             }
             SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Structured output will not be applied due to grammar validation failure: {}", e.what());

@@ -82,16 +82,16 @@ protected:
     const bool enableToolGuidedGeneration;
     DecodingMethod decodingMethod;
     void setStructuralTagsConfig(const ov::genai::StructuredOutputConfig::StructuralTag& structuralTag);
-    static bool requiresNamedToolCall(const TextGenerationOptions& request);
+    static bool requiresNamedToolCall(const TextGenerationOptions& requestOptions);
     virtual bool supportsToolGuidance() const { return false; }
-    bool shouldApplyToolGuidance(const TextGenerationOptions& request) const;
-    static bool shouldApplyResponseFormatGuidance(const TextGenerationOptions& request);
-    void setToolGrammar(const TextGenerationOptions& request, const std::shared_ptr<ov::genai::StructuredOutputConfig::TriggeredTags>& tags,
+    bool shouldApplyToolGuidance(const TextGenerationOptions& requestOptions) const;
+    static bool shouldApplyResponseFormatGuidance(const TextGenerationOptions& requestOptions);
+    void setToolGrammar(const TextGenerationOptions& requestOptions, const std::shared_ptr<ov::genai::StructuredOutputConfig::TriggeredTags>& tags,
         const ModelGenerationContext& generationContext);
     static ov::genai::StructuredOutputConfig::StructuralTag buildToolArgumentGrammar(const std::string& schema);
-    void setTaggedToolGrammar(const TextGenerationOptions& request, const ToolCallFormat& format, const ModelGenerationContext& generationContext);
-    virtual void applyToolGuidance(const TextGenerationOptions& request, const ModelGenerationContext& generationContext);
-    void applyResponseFormatGuidance(const TextGenerationOptions& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName);
+    void setTaggedToolGrammar(const TextGenerationOptions& requestOptions, const ToolCallFormat& format, const ModelGenerationContext& generationContext);
+    virtual void applyToolGuidance(const TextGenerationOptions& requestOptions, const ModelGenerationContext& generationContext);
+    void applyResponseFormatGuidance(const TextGenerationOptions& requestOptions, const ModelGenerationContext& generationContext, const std::string& reasoningParserName);
 
 public:
     BaseGenerationConfigBuilder() = delete;
@@ -129,7 +129,7 @@ public:
     void unsetStructuredOutputConfig();
 
     /** Selects tool guidance or response formatting and composes any supported reasoning envelope. */
-    void configureStructuredGeneration(const TextGenerationOptions& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName);
+    void configureStructuredGeneration(const TextGenerationOptions& requestOptions, const ModelGenerationContext& generationContext, const std::string& reasoningParserName);
     // Interim overload for callers that have not yet adopted task options.
     void configureStructuredGeneration(const OpenAIRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
         configureStructuredGeneration(request.toTextGenerationOptions(), generationContext, reasoningParserName);
@@ -139,7 +139,7 @@ public:
     * Fills sampling parameters from task options. Structured output is
      * configured separately after the reasoning context is available.
      */
-    void parseConfigFromRequest(const TextGenerationOptions& request);
+    void parseConfigFromRequest(const TextGenerationOptions& requestOptions);
     void parseConfigFromRequest(const OpenAIRequest& request) {
         parseConfigFromRequest(request.toTextGenerationOptions());
     }

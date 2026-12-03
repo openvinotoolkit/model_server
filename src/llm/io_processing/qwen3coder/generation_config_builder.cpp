@@ -22,13 +22,13 @@
 
 namespace ovms {
 
-void Qwen3CoderGenerationConfigBuilder::applyToolGuidance(const TextGenerationOptions& request, const ModelGenerationContext& generationContext) {
+void Qwen3CoderGenerationConfigBuilder::applyToolGuidance(const TextGenerationOptions& requestOptions, const ModelGenerationContext& generationContext) {
     using SOC = ov::genai::StructuredOutputConfig;
     auto tags = std::make_shared<SOC::TriggeredTags>();
     tags->triggers.push_back("<tool_call>");
     rapidjson::Document parameterlessSchema;
     parameterlessSchema.Parse(R"({"type":"object","properties":{},"additionalProperties":false})");
-    for (const auto& [name, schema] : request.toolSchemas) {
+    for (const auto& [name, schema] : requestOptions.toolSchemas) {
         rapidjson::Document parsedSchema;
         parsedSchema.Parse(schema.c_str());
         // The XML converter emits invalid EBNF for the closed empty-object schema.
@@ -39,7 +39,7 @@ void Qwen3CoderGenerationConfigBuilder::applyToolGuidance(const TextGenerationOp
         tags->tags.emplace_back("<tool_call>\n<function=" + name + ">\n",
             arguments, "\n</function>\n</tool_call>");
     }
-    setToolGrammar(request, tags, generationContext);
+    setToolGrammar(requestOptions, tags, generationContext);
 }
 
 }  // namespace ovms
