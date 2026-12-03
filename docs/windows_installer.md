@@ -80,8 +80,6 @@ accelerator/frontend components is a safe default.
 After installation, the Start Menu includes:
 
 - **Start OVMS Server** — opens a terminal with example start command printed and allowsuser to start OVMS.
-- **Stop OVMS Server** — stops a server that was started manually.
-- **Repair OVMS Server** — re-validates and repairs the current installation (see below).
 - **Uninstall OpenVINO Model Server** — launches the standard Windows uninstaller.
 
 ## Where things are installed
@@ -105,9 +103,6 @@ installation and offers to:
   while preserving your model repository and settings.
 - **Uninstall the existing installation, then exit** — removes the current installation without
   installing anything new.
-
-You can also run **Repair OVMS Server** from the Start Menu at any time to validate and restore
-the current installation without starting the full wizard.
 
 ## Uninstalling
 
