@@ -27,10 +27,9 @@ dist/windows/OVMS-Setup.exe
 
 ## Python modes
 
-The installer supports three Python modes:
+The installer supports an embedded-Python checkbox component:
 
-- System Python 3.14
 - Embedded/bundled Python
-- No Python
+- No Python (checkbox unselected)
 
 Python configuration is performed by `scripts/configure-ovms.ps1`.

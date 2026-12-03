@@ -35,14 +35,12 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "docker_compose_fixtures"
-BASE_CASES = ("invalid-mode", "python-none", "system-python", "embedded-python", "components-flag", "service",
+BASE_CASES = ("invalid-mode", "python-none", "embedded-python", "components-flag", "service",
              "uninstall-datamode", "existing-install", "path-management",
-             "invalid-components", "python-component-conflict", "invalid-multiinstance", "invalid-dir")
+             "invalid-components", "invalid-multiinstance", "invalid-dir")
 COMPONENTS = (
     "core",
-    "python_system",
     "python_embedded",
-    "python_none",
     "espeak",
     "npu",
     "gpu",
@@ -85,9 +83,7 @@ COMPONENT_ARTIFACTS = {
         "openvino_ir_frontend.dll",
         "libovmspython.dll",
     ),
-    "python_system": ("python\\pyovms.pyd",),
     "python_embedded": ("python\\python.exe", "python\\pyovms.pyd"),
-    "python_none": (),
     "espeak": ("espeak-ng.dll", "espeak-ng-data"),
     "npu": (
         "openvino_intel_npu_compiler.dll",
@@ -139,32 +135,6 @@ def find_installer(path: Path) -> Path:
     if not installer.is_file():
         raise RuntimeError(f"installer not found: {installer}")
     return installer
-
-
-def python314_candidates() -> list[Path]:
-    # Keep this candidate list in sync with DetectSystemPythonPath in
-    # OVMSInstaller.iss and the $pythonCandidates list in configure-ovms.ps1,
-    # so this pre-check reflects exactly what the installer itself will find.
-    # Note: SystemDrive is "C:" with no trailing separator, and Path("C:") / "opt"
-    # resolves to the drive-relative path "C:opt" rather than "C:\opt", so a
-    # backslash must be appended before joining further path segments.
-    system_drive = os.environ.get("SystemDrive", r"C:") + "\\"
-    return [
-        Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Python314" / "python.exe",
-        Path(os.environ.get("ProgramW6432", r"C:\Program Files")) / "Python314" / "python.exe",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Python" / "Python314" / "python.exe",
-        Path(system_drive) / "opt" / "Python314" / "python.exe",
-    ]
-
-
-def discover_python314() -> Path | None:
-    candidates = python314_candidates()
-    return next((candidate for candidate in candidates if candidate.is_file()), None)
-
-
-def python314_not_found_summary() -> str:
-    checked = ', '.join(str(candidate) for candidate in python314_candidates())
-    return f"Python 3.14 not found (checked: {checked})"
 
 
 def wait_ready(url: str, process: subprocess.Popen, timeout: int = 45) -> None:
@@ -353,7 +323,7 @@ def service_lifecycle_check(installer: Path, work_root: Path) -> str:
     install_work_root = program_data / f"OVMS-smoke-{suffix}-bin"
     install_work_root.mkdir(parents=True, exist_ok=True)
 
-    install_dir = install_component(installer, install_work_root, "none", "core,python_none", ("ovms.exe",))
+    install_dir = install_component(installer, install_work_root, "none", "core", ("ovms.exe",))
     try:
         rest_port = free_port()
         grpc_port = free_port()
@@ -422,7 +392,7 @@ def uninstall_datamode_check(installer: Path, work_root: Path) -> str:
     must remove settings/install/runtime state and the logs/packages/downloads/diagnostics
     caches while preserving the models directory (including models/config.json), and RemoveAll
     must remove the entire data directory."""
-    install_dir = install_component(installer, work_root, "none", "core,python_none", ("ovms.exe",))
+    install_dir = install_component(installer, work_root, "none", "core", ("ovms.exe",))
     data_dir = Path(os.environ.get("LOCALAPPDATA", "")) / "OVMS"
     marker_path = data_dir / "models" / "retained-model-marker.txt"
     try:
@@ -590,7 +560,7 @@ def existing_install_legacy_migration_check(installer: Path, work_root: Path) ->
     def install_non_multiinstance(install_dir: Path, log_path: Path) -> None:
         command = [str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
                   f"/DIR={install_dir}", f"/LOG={log_path}",
-                  "/COMPONENTS=core,python_none", "/PYTHONMODE=none"]
+                  "/COMPONENTS=core", "/PYTHONMODE=none"]
         result = run(command)
         if result.returncode:
             raise RuntimeError(f"installer exit={result.returncode}; {result.stdout[-2000:]}")
@@ -685,9 +655,9 @@ def invalid_components_check(installer: Path, work_root: Path) -> str:
     value still installs the 'core' component (Flags: fixed, so it can never be deselected), and
     a trailing comma does not break parsing. None of these should cause an installer error."""
     checks = [
-        ("unknown component name", "core,bogus_component_xyz,python_none"),
+        ("unknown component name", "core,bogus_component_xyz"),
         ("empty value", ""),
-        ("trailing comma", "core,python_none,"),
+        ("trailing comma", "core,"),
     ]
     summaries = []
     for label, components in checks:
@@ -711,40 +681,6 @@ def invalid_components_check(installer: Path, work_root: Path) -> str:
     return "; ".join(summaries)
 
 
-def python_component_conflict_check(installer: Path, work_root: Path) -> str:
-    """python_system, python_embedded, and python_none all carry Flags: exclusive in the
-    [Components] section, so listing more than one of them in /COMPONENTS must still resolve to
-    exactly one Python mode (the last one listed), not silently combine both (which would leave
-    an internally inconsistent Python install) and not cause an installer error. No /PYTHONMODE
-    is passed here: ApplyPythonModeCommandLineSelection unconditionally re-selects components by
-    Python mode for every silent install, which would otherwise mask whatever /COMPONENTS itself
-    resolved for this exclusive group."""
-    install_dir = work_root / "install"
-    log_path = work_root / "setup.log"
-    command = [str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
-              f"/DIR={install_dir}", f"/LOG={log_path}", "/MULTIINSTANCE=1",
-              "/COMPONENTS=core,python_system,python_embedded"]
-    options: dict = {}
-    with _SHARED_STATE_LOCK:
-        result = run(command)
-        if result.returncode == 0:
-            options = read_install_options()
-    try:
-        if result.returncode:
-            raise RuntimeError(f"installer exit={result.returncode}; {result.stdout[-2000:]}")
-        if options.get("pythonMode") != "embedded":
-            raise RuntimeError(
-                "exclusive Python component conflict was not resolved as expected: pythonMode was "
-                f"{options.get('pythonMode')!r}, expected 'embedded' (the last of the two "
-                "conflicting components listed in /COMPONENTS)")
-        if not (install_dir / "python" / "python.exe").is_file():
-            raise RuntimeError("embedded python.exe missing even though pythonMode=embedded won")
-        return ("Listing both python_system and python_embedded in /COMPONENTS did not error; the "
-                "exclusive-component group correctly resolved to the last-listed one (python_embedded)")
-    finally:
-        uninstall(install_dir)
-
-
 def invalid_multiinstance_check(installer: Path, work_root: Path) -> str:
     """installer.md documents /MULTIINSTANCE's only valid value as '1'; any other explicit value
     must be rejected outright (OVMSInstaller.iss's ValidateMultiInstanceCommandLineSelection),
@@ -759,7 +695,7 @@ def invalid_multiinstance_check(installer: Path, work_root: Path) -> str:
     log_path = work_root / "setup.log"
     command = [str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
               "/MULTIINSTANCE=bogus", f"/DIR={install_dir}", f"/LOG={log_path}",
-              "/COMPONENTS=core,python_none", "/PYTHONMODE=none"]
+              "/COMPONENTS=core", "/PYTHONMODE=none"]
     result = run(command)
     try:
         after = get_registered_install_dir()
@@ -794,7 +730,7 @@ def invalid_dir_check(installer: Path, work_root: Path) -> str:
     log_path = work_root / "setup.log"
     command = [str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
               "/MULTIINSTANCE=1", f"/DIR={target}", f"/LOG={log_path}",
-              "/COMPONENTS=core,python_none", "/PYTHONMODE=none"]
+              "/COMPONENTS=core", "/PYTHONMODE=none"]
     with _SHARED_STATE_LOCK:
         result = run(command)
     if result.returncode == 0:
@@ -925,13 +861,7 @@ def install_component(installer: Path, work_root: Path, python_mode: str,
     if options.get("pythonMode") != python_mode:
         raise RuntimeError(f"pythonMode was {options.get('pythonMode')!r}, expected {python_mode!r}")
 
-    if python_mode == "system":
-        binding = install_dir / "python" / "pyovms.pyd"
-        if not binding.is_file():
-            raise RuntimeError(f"missing system-Python binding: {binding}")
-        if (install_dir / "python" / "python.exe").is_file():
-            raise RuntimeError("embedded python.exe unexpectedly installed in system-Python mode")
-    elif python_mode == "embedded":
+    if python_mode == "embedded":
         if not (install_dir / "python" / "python.exe").is_file():
             raise RuntimeError("missing embedded python.exe")
         if not (install_dir / "python" / "pyovms.pyd").is_file():
@@ -978,7 +908,7 @@ def check_case(case: str, installer: Path) -> list[tuple[str, bool, str]]:
                             "opencv_world4140.dll", "openvino_onnx_frontend.dll")
                 try:
                     install_dir = install_component(
-                        installer, work_root, "none", "python_none,gpu,opencv_mp,onnx_frontend", artifacts)
+                        installer, work_root, "none", "gpu,opencv_mp,onnx_frontend", artifacts)
                 except Exception as error:
                     return [(" Level 1", False, str(error))]
 
@@ -996,33 +926,6 @@ def check_case(case: str, installer: Path) -> list[tuple[str, bool, str]]:
                         # mediapipe Python-node graph must fail cleanly (server stays up,
                         # request fails) instead of crashing.
                         level2 = python_none_check(install_dir)
-                        return [(" Level 1", True, level1), (" Level 2", True, level2)]
-                    except Exception as error:
-                        return [(" Level 1", True, level1), (" Level 2", False, str(error))]
-                finally:
-                    uninstall(install_dir)
-
-            if case == "system-python":
-                if discover_python314() is None:
-                    skip_summary = f"SKIP-ready: {python314_not_found_summary()}"
-                    return [(" Level 1", True, skip_summary),
-                            (" Level 2", True, skip_summary)]
-                artifacts = ("ovms.exe", "python\\pyovms.pyd", "openvino_intel_gpu_plugin.dll")
-                try:
-                    install_dir = install_component(
-                        installer, work_root, "system", "python_system,gpu", artifacts)
-                except Exception as error:
-                    return [(" Level 1", False, str(error))]
-
-                try:
-                    try:
-                        level1_files = verify_component_artifacts(install_dir, artifacts)
-                        level1 = f"{level1_files}; {start_and_check(install_dir)}"
-                    except Exception as error:
-                        return [(" Level 1", False, str(error))]
-
-                    try:
-                        level2 = python_summator_check(install_dir)
                         return [(" Level 1", True, level1), (" Level 2", True, level2)]
                     except Exception as error:
                         return [(" Level 1", True, level1), (" Level 2", False, str(error))]
@@ -1058,7 +961,7 @@ def check_case(case: str, installer: Path) -> list[tuple[str, bool, str]]:
 
             if case == "components-flag":
                 level1 = run_level1_only_install(
-                    installer, work_root, "none", "python_none,paddle_frontend,tensorflow_frontend",
+                    installer, work_root, "none", "paddle_frontend,tensorflow_frontend",
                     ("ovms.exe", "openvino_paddle_frontend.dll",
                      "openvino_tensorflow_frontend.dll", "openvino_tensorflow_lite_frontend.dll"))
                 return [("", True, level1)]
@@ -1105,13 +1008,6 @@ def check_case(case: str, installer: Path) -> list[tuple[str, bool, str]]:
                 except Exception as error:
                     return [("", False, str(error))]
 
-            if case == "python-component-conflict":
-                try:
-                    summary = python_component_conflict_check(installer, work_root)
-                    return [("", True, summary)]
-                except Exception as error:
-                    return [("", False, str(error))]
-
             if case == "invalid-multiinstance":
                 try:
                     with _SHARED_STATE_LOCK:
@@ -1128,17 +1024,11 @@ def check_case(case: str, installer: Path) -> list[tuple[str, bool, str]]:
                     return [("", False, str(error))]
 
             if case in COMPONENTS:
-                if case == "python_system":
-                    if discover_python314() is None:
-                        skip_summary = f"SKIP-ready: {python314_not_found_summary()}"
-                        return [(" Level 1", True, skip_summary),
-                                (" Level 2", True, skip_summary)]
-                    python_mode, component_selection = "system", "core,python_system"
-                elif case == "python_embedded":
+                if case == "python_embedded":
                     python_mode, component_selection = "embedded", "core,python_embedded"
                 else:
-                    python_mode, component_selection = "none", "core,python_none"
-                    if case not in ("core", "python_none"):
+                    python_mode, component_selection = "none", "core"
+                    if case != "core":
                         component_selection += "," + case
 
                 try:
@@ -1534,10 +1424,7 @@ def level2_component_check(component: str, install_dir: Path) -> str:
                 except subprocess.TimeoutExpired:
                     process.kill()
 
-    if component == "python_none":
-        return python_none_check(install_dir)
-
-    if component in ("python_system", "python_embedded"):
+    if component == "python_embedded":
         return python_summator_check(install_dir)
 
     if component == "gpu":

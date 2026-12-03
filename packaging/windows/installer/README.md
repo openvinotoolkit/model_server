@@ -12,7 +12,7 @@ The installer provides:
 
 - OVMS files under `C:\Program Files\OVMS`.
 - Per-user data under `%LOCALAPPDATA%\OVMS`.
-- Three Python modes: system Python, embedded Python, or no Python.
+- Embedded Python checkbox: bundled Python runtime, or no Python support if unchecked.
 - Optional OVMS PATH configuration.
 - Optional Windows service installation and service control.
 - Repair and uninstall actions.

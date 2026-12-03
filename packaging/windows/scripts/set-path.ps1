@@ -58,15 +58,15 @@ function Write-SetupLog {
 try {
     $installDirFull = (Resolve-Path -LiteralPath $InstallDir).Path.TrimEnd("\")
     # <InstallDir>\python only contains a real python.exe (plus Scripts\ console scripts like
-    # pip.exe) in embedded-Python mode; in system-Python mode it holds just pyovms.pyd, and in
-    # no-Python mode it does not exist at all. PATH only needs to include it so `python`/`pip`
-    # can be invoked directly from a terminal when the embedded runtime is installed.
+    # pip.exe) in embedded-Python mode, and in no-Python mode it does not exist at all. PATH only
+    # needs to include it so `python`/`pip` can be invoked directly from a terminal when the
+    # embedded runtime is installed.
     $pythonHome = Join-Path $installDirFull "python"
     $pythonScripts = Join-Path $pythonHome "Scripts"
     $required = @($installDirFull)
     if ($Action -eq "Add") {
         # Only add pythonHome/Scripts when they actually exist (embedded-Python mode); adding a
-        # non-existent/irrelevant path for system/no-Python mode would pollute PATH for no benefit.
+        # non-existent/irrelevant path for no-Python mode would pollute PATH for no benefit.
         if (Test-Path -LiteralPath $pythonHome) {
             $required += $pythonHome
             $required += $pythonScripts
@@ -74,7 +74,7 @@ try {
     } else {
         # Always include them on removal, regardless of whether they currently exist on disk:
         # a prior install may have added them in embedded-Python mode and since switched to
-        # system/no-Python (removing the python\ folder) or is being uninstalled entirely, so
+        # no-Python (removing the python\ folder) or is being uninstalled entirely, so
         # removal must be unconditional to avoid leaving stale PATH entries behind. The
         # Where-Object filter below is a no-op if these entries were never added.
         $required += $pythonHome

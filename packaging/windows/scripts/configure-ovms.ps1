@@ -15,18 +15,17 @@
 #
 
 # Writes the per-user/per-service OVMS configuration (settings.json and the initial model
-# repository/config.json) and, for system-Python mode, installs the Jinja/Setuptools/MarkupSafe
-# packages needed by mediapipe Python-node graphs. Invoked automatically by OVMSInstaller.iss
-# during ssPostInstall whenever a Python component (python_system, python_embedded, or
-# python_none) is selected, and again as a run-mode recovery fallback if service installation
-# fails. Can also be re-run manually (e.g. after a failed service install, as suggested by the
-# installer's error dialog) to regenerate settings.json with a different -RunMode.
+# repository/config.json). Invoked automatically by OVMSInstaller.iss during ssPostInstall
+# whenever the embedded-Python checkbox state determines the Python mode (embedded or none),
+# and again as a run-mode recovery fallback if service installation fails. Can also be re-run
+# manually (e.g. after a failed service install, as suggested by the installer's error dialog)
+# to regenerate settings.json with a different -RunMode.
 
 param(
     [Parameter(Mandatory = $true)][string]$InstallDir,
     [Parameter(Mandatory = $true)][string]$DataDir,
     [string]$ModelRepositoryPath = "",
-    [ValidateSet("system", "embedded", "none")][string]$PythonVariant = "none",
+    [ValidateSet("embedded", "none")][string]$PythonVariant = "none",
     [string]$RunMode = "user-login",
     [string]$ServiceName = "ovms",
     [int]$RestPort = 8000,
@@ -71,120 +70,9 @@ trap {
     exit 1
 }
 
-function Ensure-SystemPythonRequirements {
-    param(
-        [Parameter(Mandatory = $true)][string]$Variant,
-        [Parameter(Mandatory = $true)][string]$InstallDir
-    )
-
-    if ($Variant -ne "system") {
-        return
-    }
-
-    $previousPythonHome = $env:PYTHONHOME
-    $previousPythonPath = $env:PYTHONPATH
-
-    try {
-        Remove-Item Env:PYTHONHOME -ErrorAction SilentlyContinue
-        Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
-
-        $pythonCandidates = @()
-        $programFiles = [Environment]::GetEnvironmentVariable("ProgramFiles")
-        $programW6432 = [Environment]::GetEnvironmentVariable("ProgramW6432")
-        $localAppData = [Environment]::GetEnvironmentVariable("LOCALAPPDATA")
-        $systemDrive = [Environment]::GetEnvironmentVariable("SystemDrive")
-
-        foreach ($candidate in @(
-            $(if ($programFiles) { Join-Path $programFiles "Python314\python.exe" }),
-            $(if ($programW6432) { Join-Path $programW6432 "Python314\python.exe" }),
-            $(if ($localAppData) { Join-Path $localAppData "Programs\Python\Python314\python.exe" }),
-            $(if ($systemDrive) { Join-Path $systemDrive "opt\Python314\python.exe" })
-        )) {
-            if (-not [string]::IsNullOrWhiteSpace($candidate) -and (Test-Path -LiteralPath $candidate)) {
-                $pythonCandidates += $candidate
-            }
-        }
-
-        if (-not $pythonCandidates) {
-            $pyLauncher = Get-Command py -ErrorAction SilentlyContinue
-            if ($pyLauncher) {
-                $resolvedPython = & $pyLauncher.Source -3.14 -c "import sys; print(sys.executable)" 2>$null
-                $resolvedPython = ($resolvedPython | Select-Object -First 1)
-                if (-not [string]::IsNullOrWhiteSpace([string]$resolvedPython) -and (Test-Path -LiteralPath ([string]$resolvedPython).Trim())) {
-                    $pythonCandidates += ([string]$resolvedPython).Trim()
-                }
-            }
-        }
-
-        if (-not $pythonCandidates) {
-            throw "System Python was selected, but Python 3.14 was not found. Install Python 3.14 and try again."
-        }
-
-        $pythonCommand = $pythonCandidates | Select-Object -First 1
-        $pythonHome = Split-Path -Parent $pythonCommand
-        $env:PYTHONHOME = $pythonHome
-        $env:PYTHONPATH = (($pythonHome, (Join-Path $pythonHome "Lib"), (Join-Path $pythonHome "DLLs")) -join ";")
-
-        $pythonBindingDir = Join-Path $InstallDir "python"
-        $pythonBindingModule = Join-Path $pythonBindingDir "pyovms.pyd"
-        if (-not (Test-Path -LiteralPath $pythonBindingModule)) {
-            throw "OVMS Python binding was not found at '$pythonBindingModule'. Reinstall OVMS with Python support enabled."
-        }
-
-        $versionOutput = & $pythonCommand -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')" 2>&1
-        $versionText = ($versionOutput | Select-Object -First 1).ToString().Trim()
-        if (-not $versionText) {
-            throw "Unable to detect the system Python version."
-        }
-
-        if ($versionText -ne "3.14") {
-            throw "System Python version $versionText is not supported. OVMS requires Python 3.14 when using the system-Python option."
-        }
-
-        $pipArgs = @(
-            "-m",
-            "pip",
-            "install",
-            "--disable-pip-version-check",
-            "setuptools==84.2.1",
-            "Jinja2==3.1.6",
-            "MarkupSafe==3.0.4"
-        )
-
-        & $pythonCommand @pipArgs
-        if ($LASTEXITCODE -ne 0) {
-            throw "Failed to install the required Python dependencies for the system-Python configuration."
-        }
-
-        $escapedInstallDir = $InstallDir.Replace('\\', '\\\\').Replace("'", "\\'")
-        $validateBindingCommand = "import os,sys; install_dir='${escapedInstallDir}'; binding_dir=os.path.join(install_dir,'python'); os.add_dll_directory(install_dir) if hasattr(os,'add_dll_directory') else None; sys.path.insert(0,binding_dir) if binding_dir not in sys.path else None; import pyovms"
-        & $pythonCommand -c $validateBindingCommand
-
-        if ($LASTEXITCODE -ne 0) {
-            throw "System Python cannot import OVMS bindings (pyovms). Ensure '$pythonBindingDir' is available and DLL loading from '$InstallDir' is allowed."
-        }
-    } catch {
-        throw "System Python validation failed: $($_.Exception.Message)"
-    } finally {
-        if ($null -eq $previousPythonHome) {
-            Remove-Item Env:PYTHONHOME -ErrorAction SilentlyContinue
-        } else {
-            $env:PYTHONHOME = $previousPythonHome
-        }
-
-        if ($null -eq $previousPythonPath) {
-            Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
-        } else {
-            $env:PYTHONPATH = $previousPythonPath
-        }
-    }
-}
-
 $settingsPath = Join-Path $DataDir "settings.json"
 $installMarkerPath = Join-Path $DataDir "install.json"
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-
-Ensure-SystemPythonRequirements -Variant $PythonVariant -InstallDir $InstallDir
 
 $existingSettings = $null
 if (Test-Path -LiteralPath $settingsPath) {

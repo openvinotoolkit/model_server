@@ -75,9 +75,7 @@ WelcomeLabel2=
 
 [Components]
 Name: "core"; Description: "Core OVMS installation"; Types: full compact custom; Flags: fixed
-Name: "python_system"; Description: "Use existing Python on this system and install Jinja, Setuptools and MarkupSafe"; Types: custom; Flags: exclusive
-Name: "python_embedded"; Description: "Bundle embedded Python runtime"; Types: full compact custom; Flags: exclusive
-Name: "python_none"; Description: "Do not install bundled Python and do not use a system Python"; Types: custom; Flags: exclusive
+Name: "python_embedded"; Description: "Bundle embedded Python runtime"; Types: full compact custom
 Name: "espeak"; Description: "eSpeak / Kokoro support"; Types: full custom
 Name: "npu"; Description: "NPU OpenVINO backend"; Types: full custom
 Name: "gpu"; Description: "OpenCV GPU plugin"; Types: full custom
@@ -112,7 +110,7 @@ Source: "{#OvmsSourceDir}\libpython_calculators.dll"; DestDir: "{app}"; Componen
 Source: "{#OvmsSourceDir}\git2.dll"; DestDir: "{app}"; Components: core; Flags: ignoreversion
 Source: "{#OvmsSourceDir}\tbb12.dll"; DestDir: "{app}"; Components: core; Flags: ignoreversion
 Source: "{#OvmsSourceDir}\thirdparty-licenses\*"; DestDir: "{app}\thirdparty-licenses"; Components: core; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#OvmsSourceDir}\python\pyovms.pyd"; DestDir: "{app}\python"; Components: python_system python_embedded; Flags: ignoreversion
+Source: "{#OvmsSourceDir}\python\pyovms.pyd"; DestDir: "{app}\python"; Components: python_embedded; Flags: ignoreversion
 Source: "{#OvmsSourceDir}\python\*"; DestDir: "{app}\python"; Components: python_embedded; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#OvmsSourceDir}\espeak-ng.dll"; DestDir: "{app}"; Components: espeak; Flags: ignoreversion
 Source: "{#OvmsSourceDir}\espeak-ng-data\*"; DestDir: "{app}\espeak-ng-data"; Components: espeak; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -237,36 +235,16 @@ end;
 
 function GetPythonModeValue(Param: String): String;
 begin
-  if WizardIsComponentSelected('python_system') then
-    Result := 'system'
-  else if WizardIsComponentSelected('python_embedded') then
+  if WizardIsComponentSelected('python_embedded') then
     Result := 'embedded'
   else
     Result := 'none';
 end;
 
-function DetectSystemPythonPath: String;
-begin
-  Result := '';
-
-  if FileExists(ExpandConstant('{commonpf64}\Python314\python.exe')) then
-    Result := ExpandConstant('{commonpf64}\Python314\python.exe')
-  else if FileExists(ExpandConstant('{localappdata}\Programs\Python\Python314\python.exe')) then
-    Result := ExpandConstant('{localappdata}\Programs\Python\Python314\python.exe')
-  else if FileExists(ExpandConstant('{sd}\opt\Python314\python.exe')) then
-    Result := ExpandConstant('{sd}\opt\Python314\python.exe')
-  else if FileExists(ExpandConstant('{win}\python.exe')) then
-    Result := ExpandConstant('{win}\python.exe');
-end;
-
 function GetSelectedPythonVariant: String;
 begin
-  if WizardIsComponentSelected('python_system') then
-    Result := 'system'
-  else if WizardIsComponentSelected('python_embedded') then
+  if WizardIsComponentSelected('python_embedded') then
     Result := 'embedded'
-  else if WizardIsComponentSelected('python_none') then
-    Result := 'none'
   else
     Result := 'none';
 end;
@@ -342,12 +320,11 @@ begin
   if PythonMode = '' then
     Exit;
 
-  if (CompareText(PythonMode, 'system') <> 0) and
-     (CompareText(PythonMode, 'embedded') <> 0) and
+  if (CompareText(PythonMode, 'embedded') <> 0) and
      (CompareText(PythonMode, 'none') <> 0) then
   begin
     SaveStringToFile(GetSetupLogPath,
-      '[SETUP] Invalid /PYTHONMODE value. Use system, embedded, or none.' + #13#10,
+      '[SETUP] Invalid /PYTHONMODE value. Use embedded or none.' + #13#10,
       True);
     Abort;
   end;
@@ -369,12 +346,8 @@ begin
   if WizardIsComponentSelected('tensorflow_frontend') then
     Components := Components + ',tensorflow_frontend';
 
-  if CompareText(PythonMode, 'system') = 0 then
-    Components := Components + ',python_system'
-  else if CompareText(PythonMode, 'embedded') = 0 then
-    Components := Components + ',python_embedded'
-  else
-    Components := Components + ',python_none';
+  if CompareText(PythonMode, 'embedded') = 0 then
+    Components := Components + ',python_embedded';
 
   WizardSelectComponents(Components);
 end;
@@ -498,14 +471,7 @@ end;
 
 function GetPythonStatusLine: String;
 begin
-  if GetSelectedPythonVariant = 'system' then
-  begin
-    if DetectSystemPythonPath <> '' then
-      Result := 'Python: system (' + DetectSystemPythonPath + ')'
-    else
-      Result := 'Python: system (not available)';
-  end
-  else if GetSelectedPythonVariant = 'embedded' then
+  if GetSelectedPythonVariant = 'embedded' then
     Result := 'Python: bundled runtime'
   else
     Result := 'Python: Not installing';
@@ -892,7 +858,9 @@ begin
     RbUninstall.Caption := 'Uninstall the existing installation, then exit';
   end;
 
-  if WizardIsComponentSelected('python_system') or WizardIsComponentSelected('python_embedded') or WizardIsComponentSelected('python_none') then
+  // The runtime-configuration summary page is always shown: Python mode is now a simple
+  // embedded-Python checkbox (embedded or none), so there is no longer a component selection
+  // state where this page would be inapplicable.
   begin
     RuntimeSummaryPage := CreateCustomPage(wpSelectComponents,
       'Ovms runtime configuration',
@@ -1122,11 +1090,7 @@ begin
 
   if ResultCode = 0 then
   begin
-    if Variant = 'system' then
-      SaveStringToFile(LogPath,
-        '[SETUP] System Python configuration succeeded. The detected Python 3.14 environment is ready for OVMS.' + #13#10,
-        True)
-    else if Variant = 'none' then
+    if Variant = 'none' then
       SaveStringToFile(LogPath,
         '[SETUP] OVMS runtime configuration succeeded. Python support is disabled for this installation.' + #13#10,
         True)
@@ -1253,7 +1217,8 @@ begin
       end;
     end;
 
-    if (WizardIsComponentSelected('python_system') or WizardIsComponentSelected('python_embedded') or WizardIsComponentSelected('python_none')) then
+    // Python runtime configuration always runs: GetSelectedPythonVariant resolves to
+    // 'embedded' or 'none' depending on whether the python_embedded checkbox is selected.
     begin
       SaveStringToFile(GetSetupLogPath, '[SETUP] Stage: configure Python runtime' + #13#10, True);
       RunPythonConfigurationForSelectedVariant;

@@ -32,14 +32,13 @@ installation.
 1. **Welcome and license** — read and accept the license to continue.
 2. **Choose install location** — the default is `%ProgramFiles%\OVMS`. Change this if you need
    OVMS installed somewhere else.
-3. **Choose components** — select a Python mode and any optional components (see
-   [Choosing components](#choosing-components) below).
+3. **Choose components** — select whether to include the embedded Python runtime and any
+   optional components (see [Choosing components](#choosing-components) below).
 4. **Additional options** — choose:
    - Whether to add OVMS to your `PATH`.
    - Your model repository folder (default `C:\models`).
    - Whether OVMS should run as an automatic Windows service or be started manually.
-5. **Runtime summary** — review your selected Python mode (and detected Python path, for system
-   Python) before installation begins.
+5. **Runtime summary** — review your selected Python mode before installation begins.
 6. **Install** — files are copied, Python (if selected) is validated or configured, PATH and
    service setup run, and Start Menu shortcuts are created.
 7. **Finish** — completes the wizard. Use the **Start OVMS Server** Start Menu shortcut (or
@@ -51,9 +50,7 @@ The core OVMS engine is always installed. Everything else is optional:
 
 | Component | What it adds |
 |---|---|
-| **System Python** | Uses a Python installation already on your machine. Pick this if you want to manage your own Python environment. |
-| **Embedded Python** | Installs a bundled, self-contained Python runtime — nothing to set up separately. |
-| **No Python** | Skips Python entirely. Choose this if you only serve models that don't need Python custom nodes or Jinja chat-template rendering. |
+| **Embedded Python** | Checkbox. When selected, installs a bundled, self-contained Python runtime — nothing to set up separately. When cleared, Python support (custom nodes, Jinja chat-template rendering) is not installed. |
 | **eSpeak** | Adds text-to-speech support. |
 | **Intel NPU** | Adds support for running models on an Intel NPU. |
 | **Intel GPU** | Adds support for running models on an Intel GPU. |
@@ -62,9 +59,9 @@ The core OVMS engine is always installed. Everything else is optional:
 | **PaddlePaddle frontend** | Adds support for loading PaddlePaddle models directly. |
 | **TensorFlow / TensorFlow Lite frontend** | Adds support for loading TensorFlow and TensorFlow Lite models directly. |
 
-Only one Python mode can be active at a time; the other optional components can be combined
-freely to match your use case. If you're unsure, Embedded Python plus your required
-accelerator/frontend components is a safe default.
+Embedded Python is a simple checkbox, not a mutually exclusive mode selection; all other
+optional components can be combined freely to match your use case. If you're unsure, keeping
+Embedded Python selected plus your required accelerator/frontend components is a safe default.
 
 ## Running OVMS: automatic service vs. manual start
 
@@ -134,17 +131,17 @@ Choose optional components with `/COMPONENTS` (the core engine is always install
 need to be listed):
 
 ```text
-OVMS-Setup.exe /VERYSILENT /COMPONENTS="python_system,gpu,opencv_mp"
+OVMS-Setup.exe /VERYSILENT /COMPONENTS="python_embedded,gpu,opencv_mp"
 OVMS-Setup.exe /VERYSILENT /COMPONENTS="python_embedded,onnx_frontend,paddle_frontend"
-OVMS-Setup.exe /VERYSILENT /COMPONENTS="python_none"
+OVMS-Setup.exe /VERYSILENT /COMPONENTS="gpu"
 ```
 
-Or select just the Python mode with `/PYTHONMODE` (`system`, `embedded`, or `none`), optionally
+Or select just the Python mode with `/PYTHONMODE` (`embedded` or `none`), optionally
 combined with other components via `/COMPONENTS`:
 
 ```text
-OVMS-Setup.exe /VERYSILENT /COMPONENTS="gpu,opencv_mp" /PYTHONMODE=system
-OVMS-Setup.exe /VERYSILENT /COMPONENTS="onnx_frontend" /PYTHONMODE=embedded
+OVMS-Setup.exe /VERYSILENT /COMPONENTS="gpu,opencv_mp" /PYTHONMODE=embedded
+OVMS-Setup.exe /VERYSILENT /COMPONENTS="onnx_frontend" /PYTHONMODE=none
 OVMS-Setup.exe /VERYSILENT /PYTHONMODE=none
 ```
 
@@ -159,7 +156,7 @@ for example, to test a new version without touching your existing installation �
 `/MULTIINSTANCE=1` together with an explicit `/DIR` pointing at a different folder:
 
 ```text
-OVMS-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /MULTIINSTANCE=1 /DIR="C:\OVMS-test" /COMPONENTS="python_none,gpu" /PYTHONMODE=none
+OVMS-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /MULTIINSTANCE=1 /DIR="C:\OVMS-test" /COMPONENTS="gpu" /PYTHONMODE=none
 ```
 
 A `/MULTIINSTANCE=1` install is independent in some ways but not completely isolated from other
