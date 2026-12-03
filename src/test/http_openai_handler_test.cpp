@@ -6533,6 +6533,101 @@ TEST_F(HttpOpenAIHandlerParsingTest, ParsingInputAudioMissingDataInResponsesFail
         absl::InvalidArgumentError("input_audio.data is missing or invalid"));
 }
 
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingInputVideoEncodedSourceStringInResponsesAPI) {
+    std::string json = R"({"model":"llama","input":[{"role":"user","content":[{"type":"input_text","text":"describe"},{"type":"input_video","video_url":"https://media.example.com/video.mp4"}]}]})";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::RESPONSES);
+    ASSERT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt), absl::OkStatus());
+    auto& chatHistory = apiHandler->getChatHistory();
+    ASSERT_EQ(chatHistory.size(), 1);
+    EXPECT_EQ(chatHistory[0]["content"][1]["type"].as_string().value_or(""), "video_url");
+    EXPECT_EQ(chatHistory[0]["content"][1]["video_url"]["url"].as_string().value_or(""),
+        "https://media.example.com/video.mp4");
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingInputVideoFrameArrayObjectInResponsesAPI) {
+    std::string json = R"({"model":"llama","input":[{"role":"user","content":[{"type":"input_video","video_url":{"url":["a.jpg","b.jpg"]}}]}]})";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::RESPONSES);
+    ASSERT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt), absl::OkStatus());
+    auto& chatHistory = apiHandler->getChatHistory();
+    ASSERT_EQ(chatHistory.size(), 1);
+    EXPECT_EQ(chatHistory[0]["content"][0]["type"].as_string().value_or(""), "video_url");
+    ASSERT_TRUE(chatHistory[0]["content"][0]["video_url"]["url"].is_array());
+    EXPECT_EQ(chatHistory[0]["content"][0]["video_url"]["url"].size(), 2);
+    EXPECT_EQ(chatHistory[0]["content"][0]["video_url"]["url"][1].as_string().value_or(""), "b.jpg");
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingInputVideoMissingVideoUrlInResponsesFails) {
+    std::string json = R"({"model":"llama","input":[{"role":"user","content":[{"type":"input_video"}]}]})";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::RESPONSES);
+    EXPECT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt),
+        absl::InvalidArgumentError("input_video requires video_url field"));
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingInputVideoEmptyFrameArrayInResponsesFails) {
+    std::string json = R"({"model":"llama","input":[{"role":"user","content":[{"type":"input_video","video_url":[]}]}]})";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::RESPONSES);
+    EXPECT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt),
+        absl::InvalidArgumentError("input_video.video_url array cannot be empty"));
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingInputVideoNonStringFrameInResponsesFails) {
+    std::string json = R"({"model":"llama","input":[{"role":"user","content":[{"type":"input_video","video_url":{"url":["a.jpg",1]}}]}]})";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::RESPONSES);
+    EXPECT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt),
+        absl::InvalidArgumentError("input_video.video_url array must contain only strings"));
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingInputVideoEmptyStringInResponsesFails) {
+    std::string json = R"({"model":"llama","input":[{"role":"user","content":[{"type":"input_video","video_url":""}]}]})";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::RESPONSES);
+    EXPECT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt),
+        absl::InvalidArgumentError("input_video.video_url string cannot be empty"));
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingInputVideoObjectWithoutUrlInResponsesFails) {
+    std::string json = R"({"model":"llama","input":[{"role":"user","content":[{"type":"input_video","video_url":{}}]}]})";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::RESPONSES);
+    EXPECT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt),
+        absl::InvalidArgumentError("input_video.video_url.url is missing"));
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingInputVideoInvalidTypeInResponsesFails) {
+    std::string json = R"({"model":"llama","input":[{"role":"user","content":[{"type":"input_video","video_url":42}]}]})";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::RESPONSES);
+    EXPECT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt),
+        absl::InvalidArgumentError("input_video.video_url must be a string, an array of strings or an object with url field"));
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingInputVideoOversizedFrameArrayInResponsesFails) {
+    constexpr uint32_t MAX_FRAMES = 2;
+    std::string frames;
+    for (uint32_t i = 0; i < MAX_FRAMES + 1; i++) {
+        frames += (i ? ",\"x\"" : "\"x\"");
+    }
+    std::string json = R"({"model":"llama","input":[{"role":"user","content":[{"type":"input_video","video_url":[)" + frames + R"(]}]}]})";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::RESPONSES);
+    EXPECT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt, std::nullopt, std::nullopt, MAX_FRAMES),
+        absl::InvalidArgumentError("input_video.video_url array exceeds the allowed maximum of " + std::to_string(MAX_FRAMES) + " frames"));
+}
+
 TEST_F(HttpOpenAIHandlerParsingTest, ParsingModalitiesWorksForResponsesEndpoint) {
     std::string json = R"({"model":"llama","input":[{"role":"user","content":[{"type":"input_text","text":"hi"}]}],"modalities":["text","audio"],"audio":{"voice":"f245","format":"pcm16"}})";
     doc.Parse(json.c_str());
