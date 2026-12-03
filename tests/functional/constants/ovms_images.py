@@ -76,11 +76,10 @@ class OvmsImages:
                 cls._os_version = os_name_part
                 break
 
-        if "red hat" in os_name_lower:
-            if cls._os_version and cls._os_version.split(".")[0] == "10":
-                cls._os_type = OsType.Redhat10
-            else:
-                cls._os_type = OsType.Redhat9
+        if "red hat enterprise linux 9" in os_name_lower:
+            cls._os_type = OsType.Redhat9
+        elif "red hat enterprise linux 10" in os_name_lower:
+            cls._os_type = OsType.Redhat10
         elif "ubuntu 22" in os_name_lower:
             cls._os_type = OsType.Ubuntu22
         elif "ubuntu 24" in os_name_lower:
@@ -88,7 +87,7 @@ class OvmsImages:
         elif "ubuntu 26" in os_name_lower:
             cls._os_type = OsType.Ubuntu26
         else:
-            raise NotImplementedError()
+            raise NotImplementedError(f"OS not supported: {os_name}")
 
         return cls._os_type, cls._os_version
 
