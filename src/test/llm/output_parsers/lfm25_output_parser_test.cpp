@@ -135,13 +135,16 @@ protected:
     }
 };
 
-TEST_F(LFM25OutputParserTest, ReasoningParserKeepsExplicitSpecialThinkConfig) {
+TEST_F(LFM25OutputParserTest, ReasoningParserTreatsPlainThinkTagsAsText) {
     EXPECT_FALSE(isSingleSpecialToken(*lfm25Tokenizer, "<think>"));  // added token, but not special
-    Lfm25ReasoningParser parser(*lfm25Tokenizer, std::nullopt, ovms::ModelGenerationContext{});
-    EXPECT_EQ(parser.getParsingConfig().tokenIdStartTags, std::vector<std::string>{"<think>"});
-    EXPECT_TRUE(parser.getParsingConfig().needsSpecialTokens);
+    ovms::ModelGenerationContext context;
+    context.reasoning.tagsAreSpecialTokens = hasSingleSpecialTokenTags(*lfm25Tokenizer, Lfm25ReasoningParser::getDefaultReasoningParsingConfig());
+    EXPECT_FALSE(*context.reasoning.tagsAreSpecialTokens);
+    Lfm25ReasoningParser parser(*lfm25Tokenizer, std::nullopt, context);
+    EXPECT_TRUE(parser.getParsingConfig().tokenIdStartTags.empty());
+    EXPECT_FALSE(parser.getParsingConfig().needsSpecialTokens);
     EXPECT_TRUE(parser.getParsingConfig().defaultDecodingWithSpecialTokens);
-    EXPECT_EQ(parser.getResolvedStartTokenToTag().size(), 1u);
+    EXPECT_TRUE(parser.getResolvedStartTokenToTag().empty());
 }
 
 TEST_F(LFM25OutputParserTest, ParseToolCallOutputWithSingleToolCall) {

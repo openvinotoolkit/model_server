@@ -36,19 +36,26 @@ bool isSingleSpecialToken(ov::genai::Tokenizer& tokenizer, const std::string& ta
     return tokenizer.decode(std::vector<int64_t>{ids.data<int64_t>()[0]}, ov::genai::skip_special_tokens(true)).empty();
 }
 
-OutputParsingConfig withDetectedSpecialTokens(OutputParsingConfig config, ov::genai::Tokenizer& tokenizer) {
-    for (const auto& tag : config.startTags) {
-        if (!isSingleSpecialToken(tokenizer, tag)) {
-            continue;
+bool hasSingleSpecialTokenTags(ov::genai::Tokenizer& tokenizer, const OutputParsingConfig& config) {
+    for (const auto* tags : {&config.startTags, &config.endTags}) {
+        for (const auto& tag : *tags) {
+            if (isSingleSpecialToken(tokenizer, tag)) {
+                return true;
+            }
         }
-        config.needsSpecialTokens = true;
+    }
+    return false;
+}
+
+OutputParsingConfig withDetectedSpecialTokens(OutputParsingConfig config, std::optional<bool> tagsAreSpecialTokens) {
+    if (!tagsAreSpecialTokens.value_or(false)) {
+        return config;
+    }
+    config.needsSpecialTokens = true;
+    for (const auto& tag : config.startTags) {
         if (std::find(config.tokenIdStartTags.begin(), config.tokenIdStartTags.end(), tag) == config.tokenIdStartTags.end()) {
             config.tokenIdStartTags.push_back(tag);
         }
-    }
-    if (!config.needsSpecialTokens) {
-        config.needsSpecialTokens = std::any_of(config.endTags.begin(), config.endTags.end(),
-            [&](const std::string& tag) { return isSingleSpecialToken(tokenizer, tag); });
     }
     return config;
 }

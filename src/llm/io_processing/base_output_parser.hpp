@@ -67,7 +67,10 @@ ParametersTypeMap_t parseToolSchema(const rapidjson::Value& schema);
 ToolsParameterTypeMap_t createToolsParametersTypesMap(const ToolsSchemas_t& toolsSchemas);
 
 bool isSingleSpecialToken(ov::genai::Tokenizer& tokenizer, const std::string& tag);
-OutputParsingConfig withDetectedSpecialTokens(OutputParsingConfig config, ov::genai::Tokenizer& tokenizer);
+// Tokenizer work; call at pipeline initialization only.
+bool hasSingleSpecialTokenTags(ov::genai::Tokenizer& tokenizer, const OutputParsingConfig& config);
+// No-op unless tagsAreSpecialTokens is true; only adds special-token settings, never clears them.
+OutputParsingConfig withDetectedSpecialTokens(OutputParsingConfig config, std::optional<bool> tagsAreSpecialTokens);
 
 class BaseOutputParser {
 protected:

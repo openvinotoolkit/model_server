@@ -85,10 +85,11 @@ protected:
 };
 
 TEST_F(DevstralOutputParserTest, ReasoningParserDetectedConfig) {
-    DevstralReasoningParser parser(*devstralTokenizer, std::nullopt, ovms::ModelGenerationContext{});
-    const bool thinkIsSpecial = isSingleSpecialToken(*devstralTokenizer, "[THINK]");
-    EXPECT_EQ(parser.getParsingConfig().tokenIdStartTags.empty(), !thinkIsSpecial);
-    EXPECT_EQ(parser.getParsingConfig().needsSpecialTokens, thinkIsSpecial || isSingleSpecialToken(*devstralTokenizer, "[/THINK]"));
+    ovms::ModelGenerationContext context;
+    context.reasoning.tagsAreSpecialTokens = hasSingleSpecialTokenTags(*devstralTokenizer, DevstralReasoningParser::getDefaultReasoningParsingConfig());
+    DevstralReasoningParser parser(*devstralTokenizer, std::nullopt, context);
+    EXPECT_EQ(parser.getParsingConfig().tokenIdStartTags.empty(), !*context.reasoning.tagsAreSpecialTokens);
+    EXPECT_EQ(parser.getParsingConfig().needsSpecialTokens, *context.reasoning.tagsAreSpecialTokens);
     EXPECT_TRUE(parser.getParsingConfig().defaultDecodingWithSpecialTokens);
 }
 

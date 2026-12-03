@@ -314,13 +314,15 @@ TEST_F(Minicpm5OutputParserTest, ParseWithThinkBlockHandledByReasoningParser) {
 }
 
 TEST_F(Minicpm5OutputParserTest, RequiresSpecialTokens) {
-    // Both parsers declare needsSpecialTokens via OutputParsingConfig.
     Minicpm5ToolParser toolParser(*minicpm5Tokenizer, minicpm5ToolsSchemas, ModelGenerationContext{});
     EXPECT_TRUE(toolParser.getParsingConfig().needsSpecialTokens);
     Minicpm5ReasoningParser reasoningParser(*minicpm5Tokenizer, std::nullopt, ModelGenerationContext{});
-    EXPECT_TRUE(reasoningParser.getParsingConfig().needsSpecialTokens);
-    EXPECT_EQ(reasoningParser.getParsingConfig().tokenIdStartTags, std::vector<std::string>{"<think>"});
-    EXPECT_EQ(reasoningParser.getResolvedStartTokenToTag().size(), 1u);
+    EXPECT_FALSE(reasoningParser.getParsingConfig().needsSpecialTokens);
+    EXPECT_TRUE(reasoningParser.getParsingConfig().tokenIdStartTags.empty());
+    EXPECT_TRUE(reasoningParser.getParsingConfig().defaultDecodingWithSpecialTokens);
+    OutputParser reasoningPhaseParser(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas, ovms::ModelGenerationContext{});
+    reasoningPhaseParser.setImplicitReasoningStart(true);
+    EXPECT_TRUE(reasoningPhaseParser.needSpecialTokensForCurrentDecode(false));
     EXPECT_NO_THROW({
         OutputParser parser(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas, ovms::ModelGenerationContext{});
         (void)parser;

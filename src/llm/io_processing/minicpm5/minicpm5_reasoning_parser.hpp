@@ -21,8 +21,8 @@
 #include <vector>
 
 namespace ovms {
-// MiniCPM5 reasoning uses the same <think>/<\think> grammar as Qwen3. The tags are added tokens
-// but not special in the MiniCPM5 tokenizer, so special-token handling is kept explicit here.
+// MiniCPM5 reasoning uses the same <think>/<\think> grammar as Qwen3.
+// Content keeps special tokens visible for the minicpm5 tool parser.
 class Minicpm5ReasoningParser : public Qwen3ReasoningParser {
 public:
     Minicpm5ReasoningParser() = delete;
@@ -30,9 +30,7 @@ public:
     static OutputParsingConfig getDefaultReasoningParsingConfig() {
         OutputParsingConfig cfg;
         cfg.startTags = {"<think>"};
-        cfg.tokenIdStartTags = {"<think>"};
         cfg.endTags = {"</think>"};
-        cfg.needsSpecialTokens = true;
         cfg.defaultDecodingWithSpecialTokens = true;
         return cfg;
     }
@@ -40,6 +38,6 @@ public:
     explicit Minicpm5ReasoningParser(ov::genai::Tokenizer& tokenizer,
         std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
         Qwen3ReasoningParser(tokenizer,
-            configOverride.has_value() ? std::move(*configOverride) : withDetectedSpecialTokens(getDefaultReasoningParsingConfig(), tokenizer), context) {}
+            configOverride.has_value() ? std::move(*configOverride) : withDetectedSpecialTokens(getDefaultReasoningParsingConfig(), context.reasoning.tagsAreSpecialTokens), context) {}
 };
 }  // namespace ovms

@@ -124,7 +124,10 @@ protected:
 };
 
 TEST_F(Gemma4OutputParserTest, ReasoningParserDetectedConfigUnchanged) {
-    Gemma4ReasoningParser parser(*gemma4Tokenizer, std::nullopt, ovms::ModelGenerationContext{});
+    ovms::ModelGenerationContext context;
+    context.reasoning.tagsAreSpecialTokens = hasSingleSpecialTokenTags(*gemma4Tokenizer, Gemma4ReasoningParser::getDefaultReasoningParsingConfig());
+    EXPECT_TRUE(*context.reasoning.tagsAreSpecialTokens);
+    Gemma4ReasoningParser parser(*gemma4Tokenizer, std::nullopt, context);
     EXPECT_EQ(parser.getParsingConfig().tokenIdStartTags, std::vector<std::string>{"<|channel>"});
     EXPECT_TRUE(parser.getParsingConfig().needsSpecialTokens);
     EXPECT_FALSE(parser.getParsingConfig().defaultDecodingWithSpecialTokens);

@@ -156,11 +156,13 @@ protected:
 };
 
 TEST_F(GptOssOutputUnaryParserTest, ReasoningParserDetectedConfigUnchanged) {
-    GptOssReasoningParser parser(*gptOssTokenizer, std::nullopt, ovms::ModelGenerationContext{});
-    EXPECT_TRUE(parser.getParsingConfig().tokenIdStartTags.empty());  // start tag is multi-token
+    ovms::ModelGenerationContext context;
+    context.reasoning.tagsAreSpecialTokens = hasSingleSpecialTokenTags(*gptOssTokenizer, GptOssReasoningParser::getDefaultReasoningParsingConfig());
+    EXPECT_TRUE(*context.reasoning.tagsAreSpecialTokens);  // <|end|>, <|return|>
+    GptOssReasoningParser parser(*gptOssTokenizer, std::nullopt, context);
     EXPECT_TRUE(parser.getParsingConfig().needsSpecialTokens);
     EXPECT_TRUE(parser.getParsingConfig().defaultDecodingWithSpecialTokens);
-    EXPECT_TRUE(parser.getResolvedStartTokenToTag().empty());
+    EXPECT_TRUE(parser.getResolvedStartTokenToTag().empty());  // start tag is multi-token
 }
 
 TEST_F(GptOssOutputUnaryParserTest, PromptChannelContinuationDoesNotExposeToolResponseBody) {
