@@ -34,10 +34,10 @@ docker run -d --rm \
 	--source_model OpenVINO/Qwen3.6-35B-A3B-int4-ov \
 	--target_device GPU \
 	--rest_port 8000 \
-	--plugin_config '{"OFFLOAD_RATIO":"40","WEIGHTS_PATH":"/models/OpenVINO/Qwen3.6-35B-A3B-int4-ov/openvino_language_model.bin"}'
+	--offload_moe_ratio 40
 ```
 
-The weights path is inside the container and corresponds to `${HOME}/models/OpenVINO/Qwen3.6-35B-A3B-int4-ov/openvino_language_model.bin` on the host. If you use a different model repository or a locally prepared model, change `WEIGHTS_PATH` to the matching `.bin` file. Do not remove or replace it while the model is loaded. To compare with no offloading, restart the server with `OFFLOAD_RATIO` set to `0`.
+To compare with no offloading, restart the server with `--offload_moe_ratio 0` or drop this parameter.
 
 ## Check Readiness and Send a Request
 
