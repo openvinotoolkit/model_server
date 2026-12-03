@@ -225,6 +225,9 @@ absl::Status GenAiServable::parseRequest(std::shared_ptr<GenAiServableExecutionC
     if (executionContext->apiHandler->getRequest().serviceTier == OpenAIServiceTier::FAST && !getProperties()->prioritySchedulingEnabled) {
         return absl::InvalidArgumentError("service_tier fast requires a continuous-batching node with priority_scheduling_config enabled");
     }
+    if (executionContext->apiHandler->getRequest().promptCacheOptions.has_value() && !getProperties()->prefixCachingEnabled) {
+        return absl::InvalidArgumentError("prompt_cache_options requires prefix caching to be enabled on the continuous-batching node");
+    }
 
     auto inputRequestResult = executionContext->apiHandler->extractInputRequest();
     if (!inputRequestResult.ok()) {

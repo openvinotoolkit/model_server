@@ -910,6 +910,25 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ServiceTierParsesNormalAndF
     EXPECT_EQ(fastHandler->getRequest().serviceTier, ovms::OpenAIServiceTier::FAST);
 }
 
+TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, PromptCacheOptionsIgnoresModeAndParsesTtl) {
+    auto apiHandler = parseCurrentRequest(createTextRequest("hello", R"(,"prompt_cache_options":{"mode":"ignored","ttl":"30m"})"));
+    ASSERT_NE(apiHandler, nullptr);
+    ASSERT_TRUE(apiHandler->getRequest().promptCacheOptions.has_value());
+    ASSERT_TRUE(apiHandler->getRequest().promptCacheOptions->ttl.has_value());
+    EXPECT_EQ(apiHandler->getRequest().promptCacheOptions->ttl.value(), std::chrono::minutes(30));
+}
+
+TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, PromptCacheOptionsRejectsInvalidValues) {
+    std::shared_ptr<ovms::OpenAIApiHandler> apiHandler;
+    auto status = parseCurrentRequestWithMediaAuth(apiHandler,
+        createTextRequest("hello", R"(,"prompt_cache_options":{"ttl":"30m","unknown":"value"})"));
+    EXPECT_FALSE(status.ok());
+
+    status = parseCurrentRequestWithMediaAuth(apiHandler,
+        createTextRequest("hello", R"(,"prompt_cache_options":{"mode":"implicit","ttl":"forever"})"));
+    EXPECT_FALSE(status.ok());
+}
+
 TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ResponseFormatContinuesImplicitReasoningBeforeFinalAnswer) {
     auto apiHandler = parseCurrentRequest(responseFormatRequest(""), "qwen3coder", "qwen3");
     ASSERT_NE(apiHandler, nullptr);

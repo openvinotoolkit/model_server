@@ -6559,6 +6559,23 @@ TEST(BaseGenerationConfigBuilderTest, ServiceTierMapsToGenerationPriority) {
     EXPECT_EQ(fastBuilder.getConfig().priority, 1);
 }
 
+TEST(BaseGenerationConfigBuilderTest, PromptCacheOptionsMapsToGenAiRetentionConfig) {
+    ov::genai::GenerationConfig baseConfig;
+    for (const auto& [serviceTier, expectedRetentionPriority] : {
+             std::pair{OpenAIServiceTier::NORMAL, int64_t{0}},
+             std::pair{OpenAIServiceTier::FAST, int64_t{1}}}) {
+        BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
+        OpenAIRequest request;
+        request.serviceTier = serviceTier;
+        request.promptCacheOptions = PromptCacheOptions{std::chrono::minutes(30)};
+        builder.parseConfigFromRequest(request);
+        ASSERT_TRUE(builder.getConfig().cache_retention.has_value());
+        EXPECT_EQ(builder.getConfig().cache_retention->priority, expectedRetentionPriority);
+        ASSERT_TRUE(builder.getConfig().cache_retention->ttl.has_value());
+        EXPECT_EQ(builder.getConfig().cache_retention->ttl.value(), std::chrono::minutes(30));
+    }
+}
+
 TEST(BaseGenerationConfigBuilderTest, SeedRandomizedWhenOmittedDuringSampling) {
     ov::genai::GenerationConfig baseConfig;
     OpenAIRequest request;

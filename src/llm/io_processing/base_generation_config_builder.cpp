@@ -268,6 +268,12 @@ void BaseGenerationConfigBuilder::parseConfigFromRequest(const OpenAIRequest& re
     // Generic
     config.apply_chat_template = false;  // template is applied on the serving side
     config.priority = request.serviceTier == OpenAIServiceTier::FAST ? 1 : 0;
+    if (request.promptCacheOptions.has_value()) {
+        ov::genai::CacheRetentionConfig cacheRetention;
+        cacheRetention.priority = request.serviceTier == OpenAIServiceTier::FAST ? 1 : 0;
+        cacheRetention.ttl = request.promptCacheOptions->ttl;
+        config.cache_retention = cacheRetention;
+    }
     if (request.maxTokens.has_value())
         config.max_new_tokens = request.maxTokens.value();
     if (request.maxModelLength.has_value())

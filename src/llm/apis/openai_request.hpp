@@ -17,6 +17,7 @@
 // Type that holds vector of pairs where first element is chat turn index and second is image tensor
 // this way we store information about which image is associated with which chat turn
 #pragma once
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -38,6 +39,10 @@ enum class OpenAIServiceTier {
     FAST,
 };
 
+struct PromptCacheOptions {
+    std::optional<std::chrono::milliseconds> ttl;
+};
+
 struct StreamOptions {
     bool includeUsage = false;
 };
@@ -54,6 +59,7 @@ struct OpenAIRequest {
     bool stream{false};
     StreamOptions streamOptions;
     OpenAIServiceTier serviceTier{OpenAIServiceTier::NORMAL};
+    std::optional<PromptCacheOptions> promptCacheOptions;
     std::string model;
     std::optional<int> maxTokens{std::nullopt};
     bool logprobs{false};

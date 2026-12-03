@@ -178,6 +178,7 @@ Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiSe
     properties->schedulerConfig.dynamic_split_fuse = nodeOptions.dynamic_split_fuse();
     properties->schedulerConfig.max_num_seqs = nodeOptions.max_num_seqs();
     properties->schedulerConfig.enable_prefix_caching = nodeOptions.enable_prefix_caching();
+    properties->prefixCachingEnabled = nodeOptions.enable_prefix_caching();
     properties->schedulerConfig.share_in_flight_prefix = nodeOptions.share_in_flight_prefix();
     if (properties->schedulerConfig.share_in_flight_prefix && !properties->schedulerConfig.enable_prefix_caching) {
         SPDLOG_ERROR("share_in_flight_prefix requires enable_prefix_caching = true");
