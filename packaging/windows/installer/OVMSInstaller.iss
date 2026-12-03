@@ -80,7 +80,7 @@ Name: "python_embedded"; Description: "Bundle embedded Python runtime"; Types: f
 Name: "python_none"; Description: "Do not install bundled Python and do not use a system Python"; Types: custom; Flags: exclusive
 Name: "espeak"; Description: "eSpeak / Kokoro support"; Types: full custom
 Name: "npu"; Description: "NPU OpenVINO backend"; Types: full custom
-Name: "gpu"; Description: "Intel GPU driver / memory guidance"; Types: full custom
+Name: "gpu"; Description: "OpenCV GPU plugin"; Types: full custom
 Name: "opencv_mp"; Description: "OpenCV for MediaPipe calculators and improved image decoding"; Types: full custom
 Name: "onnx_frontend"; Description: "OpenVINO ONNX frontend"; Types: full custom
 Name: "paddle_frontend"; Description: "OpenVINO PaddlePaddle frontend"; Types: full custom
