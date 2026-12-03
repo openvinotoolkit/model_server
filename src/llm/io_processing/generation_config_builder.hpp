@@ -82,16 +82,23 @@ public:
         builder_impl->unsetStructuredOutputConfig();
     }
 
-    void parseConfigFromRequest(const OpenAIRequest& request) {
+    void parseConfigFromRequest(const TextGenerationOptions& request) {
         builder_impl->parseConfigFromRequest(request);
     }
+    // Interim overloads retain compatibility with callers using OpenAIRequest.
+    void parseConfigFromRequest(const OpenAIRequest& request) {
+        parseConfigFromRequest(request.toTextGenerationOptions());
+    }
 
-    void configureStructuredGeneration(const OpenAIRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
+    void configureStructuredGeneration(const TextGenerationOptions& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
         builder_impl->configureStructuredGeneration(request, generationContext, reasoningParserName);
+    }
+    void configureStructuredGeneration(const OpenAIRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
+        configureStructuredGeneration(request.toTextGenerationOptions(), generationContext, reasoningParserName);
     }
 
     /** Builds sampling and structured-output parameters; automatic guidance retains fallback, explicit tool choices do not. */
-    void build(const OpenAIRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer) {
+    void build(const TextGenerationOptions& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer) {
         parseConfigFromRequest(request);
         adjustConfigForDecodingMethod();
         try {
@@ -109,6 +116,10 @@ public:
             SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Structured output will not be applied due to grammar validation failure: {}", e.what());
             unsetStructuredOutputConfig();
         }
+    }
+
+    void build(const OpenAIRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer) {
+        build(request.toTextGenerationOptions(), generationContext, reasoningParserName, tokenizer);
     }
 
     void addStopString(const std::string& decodedStopString) {

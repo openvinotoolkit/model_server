@@ -22,24 +22,20 @@
 
 namespace ovms {
 
-void Qwen3CoderGenerationConfigBuilder::applyToolGuidance(const OpenAIRequest& request, const ModelGenerationContext& generationContext) {
+void Qwen3CoderGenerationConfigBuilder::applyToolGuidance(const TextGenerationOptions& request, const ModelGenerationContext& generationContext) {
     using SOC = ov::genai::StructuredOutputConfig;
     auto tags = std::make_shared<SOC::TriggeredTags>();
     tags->triggers.push_back("<tool_call>");
     rapidjson::Document parameterlessSchema;
     parameterlessSchema.Parse(R"({"type":"object","properties":{},"additionalProperties":false})");
-    for (const auto& [name, schema] : request.toolNameSchemaMap) {
+    for (const auto& [name, schema] : request.toolSchemas) {
         rapidjson::Document parsedSchema;
-        const rapidjson::Value* parameters = schema.rapidjsonRepr;
-        if (parameters == nullptr) {
-            parsedSchema.Parse(schema.stringRepr.c_str());
-            parameters = &parsedSchema;
-        }
+        parsedSchema.Parse(schema.c_str());
         // The XML converter emits invalid EBNF for the closed empty-object schema.
         // Match only optional whitespace so an empty parameter block stays valid.
-        const SOC::StructuralTag arguments = *parameters == parameterlessSchema
+        const SOC::StructuralTag arguments = parsedSchema == parameterlessSchema
                                                  ? SOC::StructuralTag(SOC::Regex(R"([ \t\r\n]*)"))
-                                                 : SOC::StructuralTag(SOC::QwenXMLParametersFormat(schema.stringRepr));
+                                                 : SOC::StructuralTag(SOC::QwenXMLParametersFormat(schema));
         tags->tags.emplace_back("<tool_call>\n<function=" + name + ">\n",
             arguments, "\n</function>\n</tool_call>");
     }

@@ -140,24 +140,24 @@ void BaseGenerationConfigBuilder::setStructuralTagsConfig(const ov::genai::Struc
     }
 }
 
-bool BaseGenerationConfigBuilder::requiresNamedToolCall(const OpenAIRequest& request) {
+bool BaseGenerationConfigBuilder::requiresNamedToolCall(const TextGenerationOptions& request) {
     return request.toolChoice == ToolChoiceMode::NamedFunction;
 }
 
-bool BaseGenerationConfigBuilder::shouldApplyToolGuidance(const OpenAIRequest& request) const {
+bool BaseGenerationConfigBuilder::shouldApplyToolGuidance(const TextGenerationOptions& request) const {
     const bool autoChoiceWithServerGuidance = enableToolGuidedGeneration && request.toolChoice == ToolChoiceMode::Auto;
     const bool forcedToolChoice = request.toolChoice == ToolChoiceMode::Required || requiresNamedToolCall(request);
-    return supportsToolGuidance() && !request.toolNameSchemaMap.empty() &&
+    return supportsToolGuidance() && !request.toolSchemas.empty() &&
            (autoChoiceWithServerGuidance || forcedToolChoice);
 }
 
-bool BaseGenerationConfigBuilder::shouldApplyResponseFormatGuidance(const OpenAIRequest& request) {
+bool BaseGenerationConfigBuilder::shouldApplyResponseFormatGuidance(const TextGenerationOptions& request) {
     return request.responseFormat.has_value();
 }
 
 // Applies shared call-count policy to format-specific tool tags and, when reasoning is unfinished,
 // composes the reasoning continuation before the tool grammar.
-void BaseGenerationConfigBuilder::setToolGrammar(const OpenAIRequest& request,
+void BaseGenerationConfigBuilder::setToolGrammar(const TextGenerationOptions& request,
     const std::shared_ptr<ov::genai::StructuredOutputConfig::TriggeredTags>& tags,
     const ModelGenerationContext& generationContext) {
     using SOC = ov::genai::StructuredOutputConfig;
@@ -180,15 +180,15 @@ ov::genai::StructuredOutputConfig::StructuralTag BaseGenerationConfigBuilder::bu
 
 // Covers formats expressible as a trigger and begin/name/arguments/end markers; ToolCallFormat
 // supplies the differences between Hermes/Llama/Devstral without duplicating grammar assembly.
-void BaseGenerationConfigBuilder::setTaggedToolGrammar(const OpenAIRequest& request, const ToolCallFormat& format,
+void BaseGenerationConfigBuilder::setTaggedToolGrammar(const TextGenerationOptions& request, const ToolCallFormat& format,
     const ModelGenerationContext& generationContext) {
     using SOC = ov::genai::StructuredOutputConfig;
     auto tags = std::make_shared<SOC::TriggeredTags>();
     tags->triggers.push_back(format.trigger);
-    for (const auto& [name, schema] : request.toolNameSchemaMap) {
+    for (const auto& [name, schema] : request.toolSchemas) {
         const std::string encodedName = format.encodeFunctionNameAsJson ? SOC::format_for_json(name) : name;
         tags->tags.emplace_back(format.begin + encodedName + format.arguments,
-            buildToolArgumentGrammar(schema.stringRepr), format.end);
+            buildToolArgumentGrammar(schema), format.end);
     }
     setToolGrammar(request, tags, generationContext);
 }
@@ -207,10 +207,10 @@ void BaseGenerationConfigBuilder::unsetStructuredOutputConfig() {
     config.structured_output_config.reset();
 }
 
-void BaseGenerationConfigBuilder::applyToolGuidance(const OpenAIRequest&, const ModelGenerationContext&) {
+void BaseGenerationConfigBuilder::applyToolGuidance(const TextGenerationOptions&, const ModelGenerationContext&) {
 }
 
-void BaseGenerationConfigBuilder::configureStructuredGeneration(const OpenAIRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
+void BaseGenerationConfigBuilder::configureStructuredGeneration(const TextGenerationOptions& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
     const bool explicitToolChoice = request.toolChoice == ToolChoiceMode::Required || requiresNamedToolCall(request);
     if (explicitToolChoice && !supportsToolGuidance()) {
         throw ToolGuidanceRequestError("The selected tool parser cannot enforce the requested tool_choice");
@@ -230,7 +230,7 @@ void BaseGenerationConfigBuilder::configureStructuredGeneration(const OpenAIRequ
     }
 }
 
-void BaseGenerationConfigBuilder::applyResponseFormatGuidance(const OpenAIRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
+void BaseGenerationConfigBuilder::applyResponseFormatGuidance(const TextGenerationOptions& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
     using SOC = ov::genai::StructuredOutputConfig;
     const auto& reasoningContext = generationContext.reasoning;
     config.structured_output_config.emplace();
@@ -264,7 +264,7 @@ void BaseGenerationConfigBuilder::applyResponseFormatGuidance(const OpenAIReques
     setStructuralTagsConfig(answerFormat);
 }
 
-void BaseGenerationConfigBuilder::parseConfigFromRequest(const OpenAIRequest& request) {
+void BaseGenerationConfigBuilder::parseConfigFromRequest(const TextGenerationOptions& request) {
     // Generic
     config.apply_chat_template = false;  // template is applied on the serving side
     if (request.maxTokens.has_value())
@@ -335,7 +335,7 @@ void BaseGenerationConfigBuilder::parseConfigFromRequest(const OpenAIRequest& re
         }
     }
 
-    if (request.logprobschat || request.logprobs)
+    if (request.returnLogprobs)
         config.logprobs = 1;
     // Assisted decoding specific
     if (request.numAssistantTokens.has_value())

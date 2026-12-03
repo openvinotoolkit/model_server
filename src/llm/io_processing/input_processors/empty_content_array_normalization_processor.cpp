@@ -20,12 +20,12 @@
 
 namespace ovms {
 
-absl::Status EmptyContentArrayNormalizationProcessor::process(InputRequest& req) {
-    if (!std::holds_alternative<ov::genai::ChatHistory>(req.input)) {
+absl::Status EmptyContentArrayNormalizationProcessor::process(TextGenerationRequest& request, PipelineInput& pipelineInput) {
+    if (!std::holds_alternative<ov::genai::ChatHistory>(request.input)) {
         return absl::Status(absl::StatusCode::kInternal,
             "EmptyContentArrayNormalizationProcessor received input that is not a ChatHistory");
     }
-    ov::genai::ChatHistory& chatHistory = std::get<ov::genai::ChatHistory>(req.input);
+    ov::genai::ChatHistory& chatHistory = std::get<ov::genai::ChatHistory>(request.input);
     for (size_t i = 0; i < chatHistory.size(); i++) {
         const auto content = chatHistory[i]["content"];
         if (content.is_array() && content.size() == 0) {

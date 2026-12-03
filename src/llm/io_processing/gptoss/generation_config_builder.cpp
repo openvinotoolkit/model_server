@@ -47,12 +47,12 @@ std::string getConsumedHeader(const GptOssGenerationContext& state) {
 
 using SOC = ov::genai::StructuredOutputConfig;
 
-std::vector<SOC::Tag> buildToolMessages(const OpenAIRequest& request) {
+std::vector<SOC::Tag> buildToolMessages(const TextGenerationOptions& request) {
     std::vector<SOC::Tag> toolMessages;
     const SOC::Regex recipientFirstSuffix(R"(([ \t]+<\|channel\|>(commentary|analysis)([ \t]+json)?[ \t]*|[ \t]*)(<\|constrain\|>json)?<\|message\|>)");
     const SOC::Regex channelFirstSuffix(R"([ \t]*(<\|constrain\|>json)?<\|message\|>)");
-    for (const auto& [name, schema] : request.toolNameSchemaMap) {
-        const SOC::StructuralTag arguments = SOC::JSONSchema(schema.stringRepr);
+    for (const auto& [name, schema] : request.toolSchemas) {
+        const SOC::StructuralTag arguments = SOC::JSONSchema(schema);
         toolMessages.emplace_back("<|start|>assistant to=functions." + name,
             std::make_shared<SOC::Concat>(std::vector<SOC::StructuralTag>{recipientFirstSuffix, arguments}), "<|call|>");
         for (const std::string channel : {"commentary", "analysis"}) {
@@ -190,7 +190,7 @@ std::shared_ptr<SOC::Union> buildInitialMessages(const std::string& consumedHead
 
 }  // namespace
 
-void GptOssGenerationConfigBuilder::applyToolGuidance(const OpenAIRequest& request, const ModelGenerationContext& generationContext) {
+void GptOssGenerationConfigBuilder::applyToolGuidance(const TextGenerationOptions& request, const ModelGenerationContext& generationContext) {
     const auto gptOssContext = GptOssGenerationContextAdapter::adapt(generationContext);
     const std::string consumedHeader = getConsumedHeader(gptOssContext);
     const bool namedChoice = requiresNamedToolCall(request);

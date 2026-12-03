@@ -18,7 +18,7 @@
 
 namespace ovms {
 
-void DevstralGenerationConfigBuilder::applyToolGuidance(const OpenAIRequest& request, const ModelGenerationContext& generationContext) {
+void DevstralGenerationConfigBuilder::applyToolGuidance(const TextGenerationOptions& request, const ModelGenerationContext& generationContext) {
     setTaggedToolGrammar(request, {"[TOOL_CALLS]", "[TOOL_CALLS]", "[ARGS]", "", false}, generationContext);
 }
 

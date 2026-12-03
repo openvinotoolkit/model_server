@@ -21,19 +21,21 @@
 
 namespace ovms {
 
-// Encodes req.promptText into req.inputIds using the servable tokenizer.
+// Encodes pipelineInput.promptText into pipelineInput.inputIds using the servable tokenizer.
 // Active when: all paths (LM chat, LM completions, VLM chat). For VLM the resulting
 // inputIds are used for max-length checks and prompt token usage statistics only;
 // the VLM pipeline tokenizes internally and does not receive inputIds.
 // addSpecialTokens: false for chat path (template already added them), true for completions.
-class TokenizationProcessor : public BaseInputProcessor {
+class TokenizationProcessor : public BaseInputProcessor, public BaseSpeechToTextInputProcessor {
 public:
     TokenizationProcessor(ov::genai::Tokenizer& tokenizer, bool addSpecialTokens);
-    absl::Status process(InputRequest& req) override;
+    absl::Status process(TextGenerationRequest& request, PipelineInput& pipelineInput) override;
+    absl::Status process(const SpeechToTextRequest& request, PipelineInput& pipelineInput) override;
 
 private:
     ov::genai::Tokenizer& tokenizer;  // non-owning; lifetime tied to InputProcessorContext
     bool addSpecialTokens;
+    absl::Status processPipelineInput(PipelineInput& pipelineInput);
 };
 
 }  // namespace ovms
