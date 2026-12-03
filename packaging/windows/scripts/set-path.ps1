@@ -51,15 +51,26 @@ function Write-SetupLog {
 
 try {
     $installDirFull = (Resolve-Path -LiteralPath $InstallDir).Path.TrimEnd("\")
+    # <InstallDir>\python only contains a real python.exe (plus Scripts\ console scripts like
+    # pip.exe) in embedded-Python mode; in system-Python mode it holds just pyovms.pyd, and in
+    # no-Python mode it does not exist at all. PATH only needs to include it so `python`/`pip`
+    # can be invoked directly from a terminal when the embedded runtime is installed.
     $pythonHome = Join-Path $installDirFull "python"
     $pythonScripts = Join-Path $pythonHome "Scripts"
     $required = @($installDirFull)
     if ($Action -eq "Add") {
+        # Only add pythonHome/Scripts when they actually exist (embedded-Python mode); adding a
+        # non-existent/irrelevant path for system/no-Python mode would pollute PATH for no benefit.
         if (Test-Path -LiteralPath $pythonHome) {
             $required += $pythonHome
             $required += $pythonScripts
         }
     } else {
+        # Always include them on removal, regardless of whether they currently exist on disk:
+        # a prior install may have added them in embedded-Python mode and since switched to
+        # system/no-Python (removing the python\ folder) or is being uninstalled entirely, so
+        # removal must be unconditional to avoid leaving stale PATH entries behind. The
+        # Where-Object filter below is a no-op if these entries were never added.
         $required += $pythonHome
         $required += $pythonScripts
     }
@@ -72,6 +83,9 @@ try {
     }
 
     if ($Action -eq "Add") {
+        # Prepend each required entry that isn't already present (case-insensitive,
+        # trailing-backslash-insensitive match) so OVMS/Python take precedence over any
+        # same-named tools already on PATH, without duplicating entries on repeat installs/repairs.
         foreach ($req in $required) {
             $exists = $false
             foreach ($part in $parts) {
@@ -85,12 +99,16 @@ try {
             }
         }
     } else {
+        # Strip out every entry that matches one of our required paths, leaving all
+        # unrelated user PATH entries untouched.
         $parts = @($parts | Where-Object {
             $candidate = $_.TrimEnd("\")
             -not ($required | Where-Object { $_.TrimEnd("\") -ieq $candidate })
         })
     }
 
+    # Write back the whole per-user PATH in one shot; this is a full overwrite, not an append,
+    # so $parts must already contain every entry that should remain.
     [Environment]::SetEnvironmentVariable("Path", ($parts -join ";"), $target)
     Write-SetupLog -Message "[INFO] Updated OVMS PATH for $Action." -LogPath $SetupLogPath
 } catch {

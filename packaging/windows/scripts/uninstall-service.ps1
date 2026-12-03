@@ -14,6 +14,12 @@
 # limitations under the License.
 #
 
+# Internal cleanup helper, not a user-facing entry point (no Start Menu shortcut calls it
+# directly). Invoked automatically by:
+#   - install-service.ps1, to remove an existing service before reinstalling, and to clean up
+#     after a failed install.
+#   - uninstall-ovms.ps1, as one of the uninstaller's cleanup steps.
+
 param(
     [string]$ServiceName = "ovms",
     [string]$SetupLogPath = (Join-Path (Split-Path -Parent $PSScriptRoot) "setup.log")

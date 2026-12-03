@@ -2,20 +2,17 @@
 
 OpenVINO Model Server (OVMS) provides a graphical Windows installer, `OVMS-Setup.exe`, as an
 alternative to the [zip package](deploying_server_baremetal.md). It walks you through choosing
-Python support, optional accelerator components, how OVMS should run, and where your models and
-settings are stored, then installs everything needed to start serving models.
+ optional components, and deployment configuration.
 
 ## What the installer does
 
 - Installs the OVMS executable, licenses, and required runtime files under
-  `%ProgramFiles%\OVMS` by default (you can choose a different folder).
+  `c:\intel\ovms` by default (you can choose a different folder).
 - Lets you pick how Python support is provided, or skip Python entirely.
-- Lets you add optional accelerator and model-format components (Intel GPU, Intel NPU, eSpeak
-  text-to-speech, ONNX/PaddlePaddle/TensorFlow frontends).
-- Sets up a default model repository (`C:\models` unless you change it).
-- Optionally adds OVMS to your `PATH` so it can be run from any terminal.
-- Lets you choose whether OVMS runs automatically as a Windows service or manually from a
-  terminal.
+- Lets you add optional components.
+- Sets up a default model repository (by default `C:\models`).
+- Optionally adds OVMS to your system `PATH` so it can be run from any terminal.
+- Lets you choose whether OVMS runs automatically as a Windows service.
 - Creates Start Menu shortcuts to start, stop, repair, and uninstall OVMS.
 
 The installer package is self-contained: it does not download anything from the internet during
@@ -41,8 +38,8 @@ installation.
    - Whether to add OVMS to your `PATH`.
    - Your model repository folder (default `C:\models`).
    - Whether OVMS should run as an automatic Windows service or be started manually.
-5. **Runtime summary** — review a summary of your selected Python mode, detected CPU, and
-   detected Intel GPU/NPU hardware and driver status before installation begins.
+5. **Runtime summary** — review your selected Python mode (and detected Python path, for system
+   Python) before installation begins.
 6. **Install** — files are copied, Python (if selected) is validated or configured, PATH and
    service setup run, and Start Menu shortcuts are created.
 7. **Finish** — completes the wizard. Use the **Start OVMS Server** Start Menu shortcut (or
@@ -82,7 +79,7 @@ accelerator/frontend components is a safe default.
 
 After installation, the Start Menu includes:
 
-- **Start OVMS Server** — opens a terminal and starts OVMS using your saved settings.
+- **Start OVMS Server** — opens a terminal with example start command printed and allowsuser to start OVMS.
 - **Stop OVMS Server** — stops a server that was started manually.
 - **Repair OVMS Server** — re-validates and repairs the current installation (see below).
 - **Uninstall OpenVINO Model Server** — launches the standard Windows uninstaller.

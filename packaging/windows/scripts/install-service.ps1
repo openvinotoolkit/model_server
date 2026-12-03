@@ -212,7 +212,7 @@ try {
 
     . (Join-Path $PSScriptRoot "ovms-env.ps1") -InstallDir $InstallDir
 
-    $binPath = "`"$ovmsExe`" --rest_port $($settings.restPort) --rest_bind_address `"$($settings.bindAddress)`" --config_path `"$($settings.configPath)`" --log_level $($settings.logLevel) --log_path `"$($settings.logPath)`""
+    $binPath = "`"$ovmsExe`" --rest_port $($settings.restPort) --rest_bind_address `"$($settings.bindAddress)`" --config_path `"$($settings.configPath)`" --log_level $($settings.logLevel) --log_path `"$($settings.logPath)`" --idle_unload_timeout_seconds 300"
     if ($settings.grpcPort -and [int]$settings.grpcPort -gt 0) {
         $binPath += " --port $($settings.grpcPort) --grpc_bind_address `"$($settings.bindAddress)`""
     }
