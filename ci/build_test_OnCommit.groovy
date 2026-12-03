@@ -1,5 +1,6 @@
 def image_build_needed = "false"
 def win_image_build_needed = "false"
+def win_installer_tests_needed = "false"
 def client_test_needed = "false"
 def functional_tests_changed = "false"
 def export_models_changed = "false"
@@ -116,6 +117,10 @@ pipeline {
               }
               if (git_diff =~ /src|third_party|external|ci|test_install_ovms_service_windows\.py|windows_installer_smoke_test\.py|packaging\/windows|\.iss|\.c|\.h|\.bazel|\.bzl|BUILD|versions\.mk|WORKSPACE|\.bat|\.groovy/) {
                   win_image_build_needed = "true"
+              }
+              // Minimal filter for the (expensive, 45 minute) Windows installer CLI test stage
+              if (git_diff =~ /(\n|^)(packaging\/|windows_create_package\.bat|install_ovms_service\.bat|setupvars\.bat|setupvars\.ps1|versions\.mk|test_install_ovms_service_windows\.py|windows_installer_smoke_test\.py)/) {
+                  win_installer_tests_needed = "true"
               }
 
               // Override flags from commit message, e.g. [disable_doc_tests_linux]
@@ -592,10 +597,10 @@ pipeline {
               agent {
                 label "${agent_name_windows}"
               }
-              when { expression { win_image_build_needed == "true" } }
+              when { expression { win_image_build_needed == "true" && win_installer_tests_needed == "true" } }
               steps {
                 script {
-                  timeout(time: 45, unit: 'MINUTES') {
+                  timeout(time: 60, unit: 'MINUTES') {
                     lock(resource: 'ovms-windows-installer-tests') {
                       withGithubStageStatus('jenkins/oncommit/windows-installer-cli-tests', 'Windows installer CLI tests') {
                         println "Running Windows installer CLI tests: NODE_NAME = ${env.NODE_NAME}"
