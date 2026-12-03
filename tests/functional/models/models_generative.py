@@ -213,14 +213,14 @@ class BgeRerankerBaseFp16OvHf(GenerativeModelHuggingFace, RerankModel):
 
 
 @dataclass
-class Gemma34bItInt4OvHf(GenerativeModelHuggingFace, VisionLanguageModel):
-    name: str = "OpenVINO/gemma-3-4b-it-int4-ov"
+class Gemma34bItInt4CwOvHf(GenerativeModelHuggingFace, VisionLanguageModel):
+    name: str = "OpenVINO/gemma-3-4b-it-int4-cw-ov"
     is_local: bool = True
 
 
 @dataclass
-class Gemma34bItInt4CwOvHf(GenerativeModelHuggingFace, VisionLanguageModel):
-    name: str = "OpenVINO/gemma-3-4b-it-int4-cw-ov"
+class Gemma4E2BItInt4OvHf(GenerativeModelHuggingFace, VisionLanguageModel):
+    name: str = "OpenVINO/gemma-4-E2B-it-int4-ov"
     is_local: bool = True
 
 
