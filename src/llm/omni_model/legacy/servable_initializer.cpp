@@ -93,6 +93,12 @@ Status OmniModelLegacyServableInitializer::initialize(std::shared_ptr<GenAiServa
         return status;
     }
 
+    if (nodeOptions.has_offload_moe_ratio()) {
+        status = applyMoeOffloading(*properties, nodeOptions);
+        if (!status.ok()) {
+            return status;
+        }
+    }
     try {
         auto vlm = std::make_shared<ov::genai::VLMPipeline>(parsedModelsPath, properties->device, properties->pluginConfig);
         auto talker = std::make_shared<ov::genai::Talker>(parsedModelsPath, properties->device, properties->pluginConfig);
