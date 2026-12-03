@@ -14,7 +14,7 @@
 # limitations under the License.
 #
 
-ARG BASE_IMAGE=registry.access.redhat.com/ubi9/ubi:9.7
+ARG BASE_IMAGE=registry.access.redhat.com/ubi9/ubi:9.9
 ARG OVMS_TEST_IMAGE=openvino-model-server:latest-test
 ARG OVMS_IMAGE=registry.connect.redhat.com/intel/openvino-model-server:latest
 

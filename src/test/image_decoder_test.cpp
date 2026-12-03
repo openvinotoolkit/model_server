@@ -24,6 +24,7 @@
 #include <gtest/gtest.h>
 #include <openvino/runtime/tensor.hpp>
 
+#include "src/image_utils/image_conversion.hpp"
 #include "src/image_utils/image_decoder.hpp"
 #include "src/status.hpp"
 #include "stb_image_write.h"  // NOLINT
@@ -117,6 +118,21 @@ TEST(ImageDecoder, OpenCvDecodesJpeg2000WithMultipleTileParts) {
         EXPECT_EQ(status.getCode(), StatusCode::IMAGE_PARSING_FAILED);
         EXPECT_NE(status.string().find("OpenCV"), std::string::npos);
     }
+}
+
+std::string truncatedPic() {
+    return std::string("\x53\x80\xF6\x34", 4) + std::string(84, '0') + "PICT" + std::string(5, '0');
+}
+
+TEST(ImageDecoder, StbRejectsTruncatedPic) {
+    ov::Tensor tensor;
+    const Status status = decodeImage(truncatedPic(), tensor, ImageDecoder::STB);
+    EXPECT_EQ(status.getCode(), StatusCode::IMAGE_PARSING_FAILED) << status.string();
+    EXPECT_FALSE(tensor);
+}
+
+TEST(ImageDecoder, LoadImageStbiFromMemoryRejectsTruncatedPic) {
+    EXPECT_THROW(loadImageStbiFromMemory(truncatedPic()), std::runtime_error);
 }
 
 TEST(ImageDecoder, MalformedImageIsNotASuccessfulFallback) {
