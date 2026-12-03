@@ -19,7 +19,13 @@ import distro
 
 
 class OsType:
+    # "redhat9" is the canonical value for the default Red Hat UBI 9.x image
+    # (used e.g. for calculating docker image tags: "redhat9_main", "redhat9_<release_tag>").
+    # "redhat" is accepted as a transparent input alias (normalized to "redhat9" via normalize_redhat_os()).
+    # There is no "redhat_<tag>" image - only "redhat9_<tag>" and "redhat10_<tag>" exist.
     Redhat = "redhat"
+    Redhat9 = "redhat9"
+    Redhat10 = "redhat10"
     Ubuntu22 = "ubuntu22"
     Ubuntu24 = "ubuntu24"
     Ubuntu26 = "ubuntu26"
@@ -30,7 +36,15 @@ UBUNTU = "ubuntu"
 UBUNTU_22_OS_VERSION = "22.04"
 UBUNTU_24_OS_VERSION = "24.04"
 UBUNTU_26_OS_VERSION = "26.04"
+REDHAT_10_OS_MAJOR_VERSION = "10"
 WINDOWS_MSYS_NT = "msys_nt"
+
+
+def normalize_redhat_os(base_os):
+    """Transparently map the 'redhat' input alias to the canonical 'redhat9' value.
+    'redhat10' is left untouched.
+    """
+    return OsType.Redhat9 if base_os == OsType.Redhat else base_os
 
 
 def get_host_os():
@@ -45,7 +59,10 @@ def get_host_os():
         elif ubuntu_version == UBUNTU_26_OS_VERSION:
             return OsType.Ubuntu26
     elif result == "rhel":
-        return OsType.Redhat
+        rhel_version = get_host_os_version()
+        if rhel_version.split(".")[0] == REDHAT_10_OS_MAJOR_VERSION:
+            return OsType.Redhat10
+        return OsType.Redhat9
     elif result.lower() == OsType.Windows:
         return OsType.Windows
     elif WINDOWS_MSYS_NT in result.lower():
