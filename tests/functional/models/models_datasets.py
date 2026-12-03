@@ -168,7 +168,7 @@ class VisionLanguageModelDataset(LargeLanguageModelDataset):
 
 class VideoLanguageModelDataset(VisionLanguageModelDataset):
     datasets = ["https://storage.openvinotoolkit.org/repositories/openvino_notebooks/data/data/video/"
-                      "Sheldon%20Cooper%20Jim%20Parsons%20at%20Intels%20Lab.mp4"]
+                "Sheldon%20Cooper%20Jim%20Parsons%20at%20Intels%20Lab.mp4"]
     user_content_text = "Describe this video. What happens in it?"
     user_content_video_url = {"url": "data:image/jpeg;base64,CONVERT_CONTENT_0"}
     user_content = [
