@@ -3260,6 +3260,28 @@ TEST(OvmsGraphCliParserTest, inputVideoOptions) {
     EXPECT_EQ(graphSettings.inputVideoMaxFrames, 8);
 }
 
+TEST(OvmsGraphCliParserTest, offloadMoeRatioOptions) {
+    for (const std::string value : {"0", "40", "100"}) {
+        ovms::HFSettingsImpl hfSettings;
+        ovms::GraphCLIParser parser;
+        EXPECT_TRUE(parser.parse({"--offload_moe_ratio", value}).empty());
+        parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model");
+        EXPECT_EQ(std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings).offloadMoeRatio, value);
+    }
+    ovms::HFSettingsImpl hfSettings;
+    ovms::GraphCLIParser parser;
+    parser.parse({"--offload_moe_ratio", "101"});
+    EXPECT_THROW(parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model"), std::invalid_argument);
+    for (const std::string value : {"-1", "1.5", "invalid", "AUTO"}) {
+        ovms::GraphCLIParser invalidParser;
+        ovms::HFSettingsImpl invalidSettings;
+        EXPECT_ANY_THROW({
+            invalidParser.parse({"--offload_moe_ratio", value});
+            invalidParser.prepare(ovms::HF_PULL_MODE, invalidSettings, "test_model");
+        }) << value;
+    }
+}
+
 TEST(OvmsGraphCliParserTest, invalidInputVideoOptionsAreRejected) {
     for (const auto& args : std::vector<std::vector<std::string>>{
              {"--input_video_fps", "0"},
