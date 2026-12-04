@@ -37,18 +37,31 @@ docker run -d --rm \
 	--offload_moe_ratio 40
 ```
 
+## Deploy on Windows
+
+Install the OVMS binary package according to the [baremetal deployment guide](../../../docs/deploying_server_baremetal.md).
+
+Run the following command to download the same INT4 model and offload 40% of its routed experts:
+
+```bat
+ovms.exe --model_repository_path c:\models --source_model OpenVINO/Qwen3.6-35B-A3B-int4-ov --target_device GPU --rest_port 8000 --offload_moe_ratio 40
+```
+
 To compare with no offloading, restart the server with `--offload_moe_ratio 0` or drop this parameter.
 
 ## Check Readiness and Send a Request
 
 Wait until the model is listed:
 
-```bash
+```console
 curl http://localhost:8000/v1/models
 ```
 
 Send a text request using the OpenAI-compatible API:
 
+::::{tab-set}
+
+:::{tab-item} Linux
 ```bash
 curl http://localhost:8000/v1/chat/completions \
 	-H 'Content-Type: application/json' \
@@ -58,3 +71,13 @@ curl http://localhost:8000/v1/chat/completions \
 		"messages": [{"role": "user", "content": "Explain mixture-of-experts models briefly."}]
 	}'
 ```
+:::
+
+:::{tab-item} Windows
+Windows Command Prompt
+```bat
+curl http://localhost:8000/v1/chat/completions -H "Content-Type: application/json" -d "{\"model\": \"OpenVINO/Qwen3.6-35B-A3B-int4-ov\", \"max_completion_tokens\": 128, \"messages\": [{\"role\": \"user\", \"content\": \"Explain mixture-of-experts models briefly.\"}]}"
+```
+:::
+
+::::

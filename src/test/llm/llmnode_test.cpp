@@ -101,7 +101,7 @@ TEST_F(LLMMoeOffloadingTest, GraphRelocation) {
     ASSERT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::OK);
     EXPECT_EQ(properties.pluginConfig.at("OFFLOAD_RATIO").as<std::string>(), "40");
     const std::string weightsPath = properties.pluginConfig.at("WEIGHTS_PATH").as<std::string>();
-    EXPECT_EQ(weightsPath, (std::filesystem::absolute(relocatedDirectory) / "openvino_language_model.bin").lexically_normal().string());
+    EXPECT_TRUE(std::filesystem::equivalent(weightsPath, relocatedDirectory / "openvino_language_model.bin"));
     EXPECT_TRUE(std::filesystem::exists(weightsPath));
     EXPECT_FALSE(std::filesystem::exists(originalDirectory));
 }
@@ -109,7 +109,7 @@ TEST_F(LLMMoeOffloadingTest, GraphRelocation) {
 TEST_F(LLMMoeOffloadingTest, InitializationOverridesAndDefaults) {
     mediapipe::LLMCalculatorOptions nodeOptions;
     nodeOptions.set_offload_moe_ratio("40");
-    const std::string weightsPath = (std::filesystem::absolute(this->directoryPath) / "openvino_language_model.bin").lexically_normal().string();
+    const std::string weightsPath = (std::filesystem::canonical(this->directoryPath) / "openvino_language_model.bin").string();
     for (const bool explicitRatio : {false, true}) {
         for (const bool explicitWeightsPath : {false, true}) {
             ovms::GenAiServableProperties properties;
@@ -129,7 +129,7 @@ TEST_F(LLMMoeOffloadingTest, InitializationOverridesAndDefaults) {
     properties.modelsPath = this->directoryPath;
     ASSERT_EQ(ovms::FileSystem::createFileOverwrite((std::filesystem::path(this->directoryPath) / "openvino_model.xml").string(), ""), ovms::StatusCode::OK);
     ASSERT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::OK);
-    EXPECT_EQ(properties.pluginConfig.at("WEIGHTS_PATH").as<std::string>(), (std::filesystem::absolute(this->directoryPath) / "openvino_model.bin").lexically_normal().string());
+    EXPECT_EQ(properties.pluginConfig.at("WEIGHTS_PATH").as<std::string>(), (std::filesystem::canonical(this->directoryPath) / "openvino_model.bin").string());
     properties.pluginConfig.clear();
     nodeOptions.set_offload_moe_ratio("101");
     EXPECT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
