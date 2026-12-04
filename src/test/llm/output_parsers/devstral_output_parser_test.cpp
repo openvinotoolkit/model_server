@@ -94,15 +94,15 @@ TEST_F(DevstralOutputParserTest, ReasoningParserDetectedConfig) {
 }
 
 TEST_F(DevstralOutputParserTest, ReasoningExtractedFromTokenStream) {
-     OutputParser parser(*devstralTokenizer, "", "devstral", EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
-     const std::string input = "[THINK]Let me think about this carefully before answering.[/THINK]The answer is 4.";
-     const auto tensor = devstralTokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
-     const std::vector<int64_t> tokens(tensor.data<int64_t>(), tensor.data<int64_t>() + tensor.get_size());
-     for (const bool userWantsSpecialTokens : {false, true}) {
-         const ParsedOutput parsedOutput = ovms::test::parseWithStreamer(*devstralTokenizer, parser, tokens, false, userWantsSpecialTokens);
-         EXPECT_EQ(parsedOutput.reasoning, "Let me think about this carefully before answering.") << userWantsSpecialTokens;
-         EXPECT_EQ(parsedOutput.content, "The answer is 4.") << userWantsSpecialTokens;
-     }
+    OutputParser parser(*devstralTokenizer, "", "devstral", EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
+    const std::string input = "[THINK]Let me think about this carefully before answering.[/THINK]The answer is 4.";
+    const auto tensor = devstralTokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
+    const std::vector<int64_t> tokens(tensor.data<int64_t>(), tensor.data<int64_t>() + tensor.get_size());
+    for (const bool userWantsSpecialTokens : {false, true}) {
+        const ParsedOutput parsedOutput = ovms::test::parseWithStreamer(*devstralTokenizer, parser, tokens, false, userWantsSpecialTokens);
+        EXPECT_EQ(parsedOutput.reasoning, "Let me think about this carefully before answering.") << userWantsSpecialTokens;
+        EXPECT_EQ(parsedOutput.content, "The answer is 4.") << userWantsSpecialTokens;
+    }
 }
 
 TEST_F(DevstralOutputParserTest, ParseToolCallOutputWithSingleToolCall) {

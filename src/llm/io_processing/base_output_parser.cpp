@@ -48,7 +48,7 @@ bool hasSingleSpecialTokenTags(ov::genai::Tokenizer& tokenizer, const OutputPars
 }
 
 OutputParsingConfig withDetectedSpecialTokens(OutputParsingConfig config, std::optional<bool> tagsAreSpecialTokens) {
-     if (!tagsAreSpecialTokens.value_or(false) || (config.needsSpecialTokens && config.defaultDecodingWithSpecialTokens)) {
+    if (!tagsAreSpecialTokens.value_or(false) || (config.needsSpecialTokens && config.defaultDecodingWithSpecialTokens)) {
         return config;
     }
     config.needsSpecialTokens = true;
