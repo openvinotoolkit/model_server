@@ -2,8 +2,15 @@
 
 This demo shows how to deploy GGUF model with the OpenVINO Model Server.
 
-Currently supported models are DeepSeek-R1-Distill-Qwen (1.5B, 7B), Qwen2.5 Instruct (1.5B, 3B, 7B), llama-3.2 Instruct (1B, 3B) & llama-3.1-8B.
-Check the [list of supported models](https://blog.openvino.ai/blog-posts/openvino-genai-supports-gguf-models) for more details.
+OVMS enables OpenVINO GGUF frontend feature to compile model directly from this format. It is a preview feature with possible limitations or missing final optimizations.
+
+Currently only text input is supported. VLM models can be deployed but multimodal input will be rejected. It is expected to be fixed soon. Companion vision projectors are not loaded.
+This page demonstrate the usage of model Ternary-Bonsai-2-27B PQ2_0.
+
+The model is recommended for GPU.
+
+> **Note**: Other models and hardware may not give satisfactory performance yet.
+Check the [list of supported models](https://github.com/openvinotoolkit/openvino/blob/master/src/frontends/gguf/docs/supported_models.md) for more details.
 
 If the model already exists locally, it will skip the downloading and immediately start the serving.
 
@@ -17,40 +24,37 @@ Deploy the model:
 :sync: docker
 Start docker container:
 ```bash
-mkdir models
-docker run -d --rm --user $(id -u):$(id -g) -p 8000:8000 -v $(pwd)/models:/models/:rw \
-  -e http_proxy=$http_proxy -e https_proxy=$https_proxy -e no_proxy=$no_proxy \
-  openvino/model_server:2026.5.0 \
+
+mkdir -p ${HOME}/models
+export GPU_ARGS=$(if ls /dev/dri/render* >/dev/null 2>&1; then echo "--device /dev/dri --group-add $(stat -c '%g' /dev/dri/render* | head -n1)"; fi)
+docker run -d --rm ${GPU_ARGS} --user $(id -u):$(id -g) -p 8000:8000 -v ${HOME}/models:/models/:rw \
+  openvino/model_server:weekly \
     --rest_port 8000 \
     --model_repository_path /models/ \
-    --task text_generation \
-    --source_model "Qwen/Qwen2.5-3B-Instruct-GGUF" \
-    --gguf_filename qwen2.5-3b-instruct-q4_k_m.gguf \
-    --model_name Qwen/Qwen2.5-3B-Instruct
+    --source_model prism-ml/Ternary-Bonsai-2-27B-gguf \
+    --gguf_filename Ternary-Bonsai-2-27B-PQ2_0.gguf \
+    --model_name prism-ml/Ternary-Bonsai-2-27B
 ```
 :::
 
 :::{tab-item} Bare metal (Windows)
 :sync: bare-metal
 ```bat
-mkdir models
+mkdir C:\models
 ovms --rest_port 8000 ^
-  --model_repository_path ./models/ ^
-  --task text_generation ^
-  --source_model "Qwen/Qwen2.5-3B-Instruct-GGUF" ^
-  --gguf_filename qwen2.5-3b-instruct-q4_k_m.gguf ^
-  --model_name Qwen/Qwen2.5-3B-Instruct
+  --model_repository_path C:\models ^
+  --source_model prism-ml/Ternary-Bonsai-2-27B-gguf ^
+  --gguf_filename Ternary-Bonsai-2-27B-PQ2_0.gguf ^
+  --model_name prism-ml/Ternary-Bonsai-2-27B
 ```
 :::
 ::::
-
-> **NOTE:** If you want to use model that is split into several `.gguf` files, you should specify the filename of the first part only, e.g. `--gguf_filename model-name-00001-of-00002.gguf`.
 
 Then send a request to the model:
 
 ```text
 curl http://localhost:8000/v3/chat/completions -s -H "Content-Type: application/json" \
-                                                  -d '{"model": "Qwen/Qwen2.5-3B-Instruct", "stream":false, "messages": [{"role": "system","content": "You are a helpful assistant."}, {"role": "user","content": "What is the capital of France in one word?"}]}' \
+                                                  -d '{"model": "prism-ml/Ternary-Bonsai-2-27B", "stream":false, "messages": [{"role": "system","content": "You are a helpful assistant."}, {"role": "user","content": "What is the capital of France in one word?"}]}' \
 | jq .
 ```
 
@@ -71,7 +75,7 @@ Example response would be:
     }
   ],
   "created": 1756986130,
-  "model": "Qwen/Qwen2.5-3B-Instruct",
+  "model": "prism-ml/Ternary-Bonsai-2-27B",
   "object": "chat.completion",
   "usage": {
     "prompt_tokens": 54,
@@ -82,4 +86,3 @@ Example response would be:
 ```
 
 > **NOTE:** Model downloading feature is described in depth in separate documentation page: [Pulling HuggingFaces Models](../../docs/pull_hf_models.md).
-
