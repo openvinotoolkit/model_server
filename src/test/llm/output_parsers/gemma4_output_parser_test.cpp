@@ -305,6 +305,17 @@ TEST_F(Gemma4OutputParserTest, ImplicitStartStillConsumesGeneratedChannelHeader)
     }
 }
 
+TEST_F(Gemma4OutputParserTest, PromptWithCompleteChannelHeaderStartsReasoningBody) {
+    const std::string prompt = "<|turn>model\n<|channel>thought\n";
+    const auto context = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("gemma4"), prompt);
+    ASSERT_TRUE(context.reasoning.implicitStart);
+    EXPECT_EQ(context.reasoning.begin, "<|channel>thought");
+
+    OutputParser parser(*gemma4Tokenizer, "gemma4", "gemma4", EMPTY_TOOLS_SCHEMA, context);
+    const auto delta = parser.parseChunk("The model is reasoning", {}, true, ov::genai::GenerationFinishReason::NONE);
+    assertChunkEqual(delta, R"({"delta":{"reasoning_content":"The model is reasoning"}})", "The model is reasoning");
+}
+
 TEST_F(Gemma4OutputParserTest, ParseReasoningWithMissingOpenerTag) {
     std::string input = "thought\nSome reasoning content<channel|>SOME CONTENT WITHOUT TOOL CALL";
 
