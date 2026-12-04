@@ -5918,7 +5918,7 @@ TEST_F(HttpOpenAIHandlerParsingTest, perfMetricsInContextSetResponsesUnaryUsage)
 TEST_F(HttpOpenAIHandlerParsingTest, perfMetricsInContextPreserveDeliveredTokenUsageForBeamSearch) {
     auto ctx = makeMetricsBackedResponsesContext(tokenizer);
     ASSERT_NE(ctx, nullptr);
-    ctx->generationConfig.num_beams = 2;
+    ctx->pipelineInput.generationConfig.num_beams = 2;
     std::shared_ptr<ovms::GenAiServableExecutionContext> ctxBase = ctx;
 
     ovms::LegacyServable servable;

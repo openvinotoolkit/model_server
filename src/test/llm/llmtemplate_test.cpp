@@ -297,9 +297,8 @@ TEST_F(LLMChatTemplateTest, VlmWithoutAudioCapabilityRejectsAudioInput) {
 
     auto context = servable->createExecutionContext();
     ov::genai::ChatHistory history;
-    history.push_back({{"role", "user"}, {"content", ov::genai::JsonContainer::from_json_string(R"([{"type":"text","text":""}])")}});
+    history.push_back({{"role", "user"}, {"content", ov::genai::JsonContainer::from_json_string(R"([{"type":"input_audio","input_audio":{"data":"AA==","format":"wav"}}])")}});
     context->request = TextGenerationRequest{std::move(history), TextGenerationOptions{}};
-    std::get<TextGenerationRequest>(*context->request).input = ov::genai::ChatHistory(history);
 
     const auto status = servable->validateInputCompatibility(context);
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);

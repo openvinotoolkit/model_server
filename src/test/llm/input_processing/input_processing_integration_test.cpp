@@ -651,12 +651,11 @@ TEST_F(InputProcessingIntegrationTest, ChatAndTranscriptionSelectIndependentRequ
     EXPECT_FLOAT_EQ(chatTask.options.temperature.value(), 0.0f);
     ASSERT_TRUE(speechTask.temperature.has_value());
     EXPECT_FLOAT_EQ(speechTask.temperature.value(), 0.5f);
-    ASSERT_TRUE(speechTask.prompt.has_value());
-    EXPECT_EQ(*speechTask.prompt, prompt);
+    EXPECT_FALSE(speechTask.prompt.has_value());
     ASSERT_TRUE(std::holds_alternative<std::string_view>(speechTask.audio.data));
     EXPECT_EQ(std::get<std::string_view>(speechTask.audio.data), std::string_view(audioData));
     const auto& chatHistory = std::get<ov::genai::ChatHistory>(chatTask.input);
-    EXPECT_EQ(chatHistory[0]["content"][0]["type"].as_string().value_or(""), "text");
+    EXPECT_EQ(chatHistory[0]["content"][0]["type"].as_string().value_or(""), "input_audio");
     const HttpPayload missingMultipart;
     const auto transcriptionHandler = std::static_pointer_cast<OpenAITranscriptionsHandler>(transcriptionContext->apiHandler);
     EXPECT_EQ(transcriptionHandler->extractRequest(missingMultipart).status().code(), absl::StatusCode::kInvalidArgument);
@@ -667,10 +666,10 @@ TEST_F(InputProcessingIntegrationTest, ChatAndTranscriptionSelectIndependentRequ
     ASSERT_TRUE(transcriptionStatus.ok()) << transcriptionStatus.message();
     EXPECT_FALSE(chatContext->request.has_value());
     EXPECT_FALSE(transcriptionContext->request.has_value());
-    EXPECT_NE(transcriptionContext->pipelineInput.promptText.find(prompt), std::string::npos);
-    EXPECT_EQ(chatContext->generationConfig.max_new_tokens, 8u);
-    EXPECT_FLOAT_EQ(chatContext->generationConfig.temperature, 0.0f);
-    EXPECT_FLOAT_EQ(transcriptionContext->generationConfig.temperature, 0.5f);
+    EXPECT_NE(transcriptionContext->pipelineInput.promptText.find("<ov_genai_audio_0>"), std::string::npos);
+    EXPECT_EQ(chatContext->pipelineInput.generationConfig.max_new_tokens, 8u);
+    EXPECT_FLOAT_EQ(chatContext->pipelineInput.generationConfig.temperature, 0.0f);
+    EXPECT_FLOAT_EQ(transcriptionContext->pipelineInput.generationConfig.temperature, 0.5f);
     ASSERT_EQ(chatContext->pipelineInput.inputAudios.size(), 1u);
     ASSERT_EQ(transcriptionContext->pipelineInput.inputAudios.size(), 1u);
     ASSERT_EQ(chatContext->pipelineInput.inputAudios[0].get_shape()[0], 160u);
@@ -730,6 +729,7 @@ TEST_F(InputProcessingIntegrationTest, CbVlmRejectsTranscriptionsWithoutAudioSup
     HttpPayload payload;
     payload.uri = "/v1/audio/transcriptions";
 
+    EXPECT_NO_THROW(logRequestDetails(payload));
     const auto status = servable.loadRequest(context, payload);
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
     EXPECT_EQ(status.message(), "VLM Servable does not support audio transcriptions");
@@ -842,8 +842,9 @@ TEST_P(InputProcessingIntegrationTest, VlmAudioInput_RejectsInvalidInlineData) {
                                      : R"({"model":"m","input":[{"type":"message","role":"user","content":[{"type":"input_audio","input_audio":{"data":")" +
                                            data + R"(","format":"wav"}}]}]})";
         const auto result = runPipeline(json, true, AudioInputConfig::withResampling());
-        EXPECT_EQ(result.parseStatus.code(), absl::StatusCode::kInvalidArgument);
-        EXPECT_EQ(result.parseStatus.message(), expectedMessage);
+        EXPECT_TRUE(result.parseStatus.ok());
+        EXPECT_EQ(result.processStatus.code(), absl::StatusCode::kInvalidArgument);
+        EXPECT_EQ(result.processStatus.message(), expectedMessage);
         EXPECT_TRUE(result.req.inputAudios.empty());
     }
 }

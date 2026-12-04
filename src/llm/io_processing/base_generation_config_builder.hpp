@@ -136,7 +136,7 @@ public:
     }
 
     /*
-    * Fills sampling parameters from task options. Structured output is
+     * Fills sampling parameters from task options. Structured output is
      * configured separately after the reasoning context is available.
      */
     void parseConfigFromRequest(const TextGenerationOptions& requestOptions);

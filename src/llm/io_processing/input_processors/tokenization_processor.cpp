@@ -34,8 +34,8 @@ absl::Status TokenizationProcessor::process(const SpeechToTextRequest&, Pipeline
 
 absl::Status TokenizationProcessor::processPipelineInput(PipelineInput& pipelineInput) {
     pipelineInput.inputIds = tokenizer.encode(pipelineInput.promptText,
-                                ov::genai::add_special_tokens(addSpecialTokens))
-                       .input_ids;
+                                          ov::genai::add_special_tokens(addSpecialTokens))
+                                 .input_ids;
     return absl::OkStatus();
 }
 

@@ -278,6 +278,8 @@ ovms_cc_library(
     hdrs = ["io_processing/input_processor.hpp"],
     srcs = ["io_processing/input_processor.cpp"],
     deps = [
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:statusor",
         "@mediapipe//mediapipe/framework:calculator_cc_proto",
         ":io_processing_input_request",
         ":io_processing_input_processors",

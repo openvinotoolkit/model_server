@@ -35,4 +35,4 @@ struct TextGenerationResponse {
     std::vector<UnaryChoiceLogprobs> logprobs;
 };
 
-}
+}  // namespace ovms

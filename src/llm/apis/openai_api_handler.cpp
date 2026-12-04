@@ -444,7 +444,6 @@ absl::StatusOr<TextGenerationRequest> OpenAITextGenerationHandler::extractReques
     return std::move(textRequest);
 }
 
-
 std::optional<int> OpenAIApiHandler::getMaxTokens() const {
     return request.maxTokens;
 }

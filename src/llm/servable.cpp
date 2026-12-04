@@ -688,11 +688,12 @@ absl::Status LegacyServableBase::preparePartialResponse(std::shared_ptr<GenAiSer
 }
 
 void logRequestDetails(const ovms::HttpPayload& payload) {
-    auto parsedJson = payload.parsedJson;
-    rapidjson::StringBuffer buffer;
-    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
-    parsedJson->Accept(writer);
-    SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Request body: {}", buffer.GetString());
+    if (payload.parsedJson) {
+        rapidjson::StringBuffer buffer;
+        rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+        payload.parsedJson->Accept(writer);
+        SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Request body: {}", buffer.GetString());
+    }
     SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Request uri: {}", payload.uri);
 }
 
