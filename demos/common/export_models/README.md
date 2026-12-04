@@ -17,16 +17,15 @@ python export_model.py --help
 ```
 Expected Output:
 ```console
-usage: export_model.py [-h] {text_generation,embeddings_ov,rerank,rerank_ov,image_generation,text2speech,speech2text} ...
+usage: export_model.py [-h] {text_generation,embeddings_ov,rerank_ov,image_generation,text2speech,speech2text} ...
 
 Export Hugging face models to OVMS models repository including all configuration for deployments
 
 positional arguments:
-  {text_generation,embeddings_ov,rerank,rerank_ov,image_generation,text2speech,speech2text}
+    {text_generation,embeddings_ov,rerank_ov,image_generation,text2speech,speech2text}
                         subcommand help
     text_generation     export model for chat and completion endpoints
     embeddings_ov       export model for embeddings endpoint with directory structure aligned with OpenVINO tools
-    rerank              [deprecated] export model for rerank endpoint with models split into separate, versioned directories
     rerank_ov           export model for rerank endpoint with directory structure aligned with OpenVINO tools
     image_generation    export model for image generation endpoint
     text2speech         export model for text2speech endpoint
@@ -135,9 +134,21 @@ python export_model.py image_generation \
     --max_resolution 2048x2048
 ```
 
+### Speech Generation Models
+
+Qwen3 TTS export uses the dependencies installed in the Quick Start, including Optimum Intel 2.3.0 and matching CPU PyTorch packages. `qwen-tts` pins its Transformers version.
+
+Export a Qwen3 TTS CustomVoice model:
+
+```console
+python export_model.py text2speech --source_model Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice --model_type qwen3_tts --model_name qwen3-tts --weight-format fp16 --model_repository_path models --config_file_path models/config_audio.json
+```
+
+Qwen3 TTS VoiceDesign models are also supported. Base models require reference audio and are not supported by the OVMS speech endpoint. To export a Kokoro source model, use Python 3.11 or 3.12, install the common requirements, and specify `--model_type kokoro`; pre-exported Kokoro models do not require this package.
+
 ## Deployment example
 
-After exporting models using the commands above (which use `--model_repository_path models` and `--config_file_path models/config_all.json`), you can deploy them with either with Docker or on Baremetal.
+After exporting models using the commands above, you can deploy them with Docker or on Baremetal. The commands below use `models/config_all.json`; to deploy the Qwen3 TTS model, use `models/config_audio.json` on Baremetal or `/workspace/config_audio.json` with Docker instead.
 
 ### CPU Deployment with Docker
 ```bash
