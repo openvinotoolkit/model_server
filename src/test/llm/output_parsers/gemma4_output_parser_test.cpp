@@ -128,7 +128,7 @@ TEST_F(Gemma4OutputParserTest, ReasoningParserDetectedConfigUnchanged) {
     context.reasoning.tagsAreSpecialTokens = hasSingleSpecialTokenTags(*gemma4Tokenizer, Gemma4ReasoningParser::getDefaultReasoningParsingConfig());
     EXPECT_TRUE(*context.reasoning.tagsAreSpecialTokens);
     Gemma4ReasoningParser parser(*gemma4Tokenizer, std::nullopt, context);
-    EXPECT_EQ(parser.getParsingConfig().tokenIdStartTags, std::vector<std::string>{"<|channel>"});
+    EXPECT_EQ(parser.getParsingConfig().tokenIdStartTags, (std::vector<std::string>{"<|channel>", "<|channel>thought"}));
     EXPECT_TRUE(parser.getParsingConfig().needsSpecialTokens);
     EXPECT_FALSE(parser.getParsingConfig().defaultDecodingWithSpecialTokens);
     EXPECT_EQ(parser.getResolvedStartTokenToTag().size(), 1u);
