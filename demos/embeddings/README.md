@@ -98,6 +98,9 @@ docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/m
 Some HuggingFace repositories already include OpenVINO IR of the model in the `openvino` directory, but without the tokenizer and detokenizer models.
 The script below downloads only that directory and generates the tokenizer and detokenizer with `convert_tokenizer`. It stops if the repository has no `openvino` directory.
 
+> **Note:** These models are published by the community and may not be thoroughly tested. Validate them before use.
+
+
 Download the script and install its dependencies:
 ```console
 curl https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/embeddings/download_ir_with_tokenizer.py -o download_ir_with_tokenizer.py
@@ -114,7 +117,7 @@ Then create `graph.pbtxt` and add the model to `config.json`:
 
 **Using docker image**
 ```bash
-docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:weekly --configure --model_path /models/thenlper/gte-small
+docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:weekly --configure --model_path /models/thenlper/gte-small --task embeddings
 
 docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:weekly --add_to_config --config_path /models/config.json --model_name thenlper/gte-small --model_path thenlper/gte-small
 ```

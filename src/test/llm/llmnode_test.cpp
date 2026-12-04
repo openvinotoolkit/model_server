@@ -67,6 +67,7 @@
 #include "rapidjson/stringbuffer.h"
 #include "rapidjson/writer.h"
 #include "../constructor_enabled_model_manager.hpp"
+#include "../light_test_utils.hpp"
 #include "../platform_utils.hpp"
 #include "../test_http_utils.hpp"
 #include "../test_utils.hpp"
@@ -74,6 +75,85 @@
 #include "src/test/environment.hpp"
 
 using namespace ovms;
+
+class LLMMoeOffloadingTest : public TestWithTempDir {};
+
+TEST_F(LLMMoeOffloadingTest, GraphRelocation) {
+    const std::filesystem::path originalDirectory = std::filesystem::path(this->directoryPath) / "original";
+    const std::filesystem::path relocatedDirectory = std::filesystem::path(this->directoryPath) / "relocated";
+    ASSERT_TRUE(std::filesystem::create_directory(originalDirectory));
+    ASSERT_EQ(ovms::FileSystem::createFileOverwrite((originalDirectory / "openvino_language_model.xml").string(), ""), ovms::StatusCode::OK);
+    ASSERT_EQ(ovms::FileSystem::createFileOverwrite((originalDirectory / "openvino_language_model.bin").string(), ""), ovms::StatusCode::OK);
+    ovms::HFSettingsImpl hfSettings;
+    hfSettings.task = ovms::TEXT_GENERATION_GRAPH;
+    std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings).offloadMoeRatio = "40";
+    ovms::GraphExport exporter;
+    ASSERT_EQ(exporter.createServableConfig(originalDirectory.string(), hfSettings), ovms::StatusCode::OK);
+    std::filesystem::rename(originalDirectory, relocatedDirectory);
+    mediapipe::CalculatorGraphConfig graphConfig;
+    ASSERT_TRUE(google::protobuf::TextFormat::ParseFromString(GetFileContents((relocatedDirectory / "graph.pbtxt").string()), &graphConfig));
+    mediapipe::LLMCalculatorOptions nodeOptions;
+    ASSERT_TRUE(graphConfig.node(0).node_options(0).UnpackTo(&nodeOptions));
+    EXPECT_EQ(nodeOptions.offload_moe_ratio(), "40");
+    ovms::GenAiServableProperties properties;
+    ASSERT_EQ(ovms::parseModelsPath(properties.modelsPath, nodeOptions.models_path(), relocatedDirectory.string()), ovms::StatusCode::OK);
+    ASSERT_EQ(ovms::JsonParser::parsePluginConfig(nodeOptions.plugin_config(), properties.pluginConfig), ovms::StatusCode::OK);
+    ASSERT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::OK);
+    EXPECT_EQ(properties.pluginConfig.at("OFFLOAD_RATIO").as<std::string>(), "40");
+    const std::string weightsPath = properties.pluginConfig.at("WEIGHTS_PATH").as<std::string>();
+    EXPECT_EQ(weightsPath, (std::filesystem::absolute(relocatedDirectory) / "openvino_language_model.bin").lexically_normal().string());
+    EXPECT_TRUE(std::filesystem::exists(weightsPath));
+    EXPECT_FALSE(std::filesystem::exists(originalDirectory));
+}
+
+TEST_F(LLMMoeOffloadingTest, InitializationOverridesAndDefaults) {
+    mediapipe::LLMCalculatorOptions nodeOptions;
+    nodeOptions.set_offload_moe_ratio("40");
+    const std::string weightsPath = (std::filesystem::absolute(this->directoryPath) / "openvino_language_model.bin").lexically_normal().string();
+    for (const bool explicitRatio : {false, true}) {
+        for (const bool explicitWeightsPath : {false, true}) {
+            ovms::GenAiServableProperties properties;
+            properties.modelsPath = this->directoryPath;
+            if (explicitRatio) {
+                properties.pluginConfig["OFFLOAD_RATIO"] = "75";
+            }
+            if (explicitWeightsPath) {
+                properties.pluginConfig["WEIGHTS_PATH"] = "/custom.bin";
+            }
+            ASSERT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::OK);
+            EXPECT_EQ(properties.pluginConfig.at("OFFLOAD_RATIO").as<std::string>(), explicitRatio ? "75" : "40");
+            EXPECT_EQ(properties.pluginConfig.at("WEIGHTS_PATH").as<std::string>(), explicitWeightsPath ? "/custom.bin" : weightsPath);
+        }
+    }
+    ovms::GenAiServableProperties properties;
+    properties.modelsPath = this->directoryPath;
+    ASSERT_EQ(ovms::FileSystem::createFileOverwrite((std::filesystem::path(this->directoryPath) / "openvino_model.xml").string(), ""), ovms::StatusCode::OK);
+    ASSERT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::OK);
+    EXPECT_EQ(properties.pluginConfig.at("WEIGHTS_PATH").as<std::string>(), (std::filesystem::absolute(this->directoryPath) / "openvino_model.bin").lexically_normal().string());
+    properties.pluginConfig.clear();
+    nodeOptions.set_offload_moe_ratio("101");
+    EXPECT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
+    EXPECT_TRUE(properties.pluginConfig.empty());
+}
+
+TEST_F(LLMMoeOffloadingTest, StringRatiosArePassedToPlugin) {
+    for (const std::string ratio : {"0", "40", "100"}) {
+        mediapipe::LLMCalculatorOptions nodeOptions;
+        nodeOptions.set_offload_moe_ratio(ratio);
+        ovms::GenAiServableProperties properties;
+        properties.modelsPath = this->directoryPath;
+        ASSERT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::OK);
+        EXPECT_EQ(properties.pluginConfig.at("OFFLOAD_RATIO").as<std::string>(), ratio);
+        EXPECT_EQ(properties.pluginConfig.count("WEIGHTS_PATH"), 1);
+    }
+    for (const std::string ratio : {"", "-1", "1.5", "100x", "invalid", "4294967296", "AUTO"}) {
+        mediapipe::LLMCalculatorOptions nodeOptions;
+        nodeOptions.set_offload_moe_ratio(ratio);
+        ovms::GenAiServableProperties properties;
+        EXPECT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
+        EXPECT_TRUE(properties.pluginConfig.empty());
+    }
+}
 
 class LLMCompletionMetricsTest : public ::testing::Test {
 protected:
@@ -1538,7 +1618,7 @@ TEST_P(LLMFlowHttpTestParameterized, streamChatCompletionsNonVlmWithVideoRejecte
 
     EXPECT_CALL(*writer, PartialReplyWithStatus(::testing::_, ::testing::_))
         .WillOnce([this](std::string response, ovms::HTTPStatusCode code) {
-            ASSERT_EQ(response, "{\"error\":\"Mediapipe execution failed. MP status - INVALID_ARGUMENT: CalculatorGraph::Run() failed: \\nCalculator::Process() for node \\\"llmNode1\\\" failed: This servable supports only text input, but video_url has been provided\"}");
+            ASSERT_EQ(response, "{\"error\":\"Mediapipe execution failed. MP status - INVALID_ARGUMENT: CalculatorGraph::Run() failed: \\nCalculator::Process() for node \\\"llmNode1\\\" failed: This servable supports only text input, but video input has been provided\"}");
             rapidjson::Document d;
             rapidjson::ParseResult ok = d.Parse(response.c_str());
             ASSERT_EQ(ok.Code(), 0);
@@ -1547,6 +1627,40 @@ TEST_P(LLMFlowHttpTestParameterized, streamChatCompletionsNonVlmWithVideoRejecte
     EXPECT_CALL(*writer, PartialReplyEnd()).Times(1);
     ASSERT_EQ(
         handler->dispatchToProcessor(endpointChatCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::PARTIAL_END);
+}
+
+TEST_P(LLMFlowHttpTestParameterized, streamResponsesNonVlmWithVideoRejected) {
+    auto params = GetParam();
+    if (params.modelName.find("vlm") != std::string::npos) {
+        GTEST_SKIP();  // video rejection check runs only for non-VLM servables
+    }
+    const std::string endpointResponses = "/v1/responses";
+    ovms::HttpRequestComponents responsesComp;
+    ASSERT_EQ(handler->parseRequestComponents(responsesComp, "POST", endpointResponses, headers), ovms::StatusCode::OK);
+    std::string requestBody = R"(
+        {
+            "model": ")" + params.modelName +
+                              R"(",
+            "stream": true,
+            "max_output_tokens": 5,
+            "input": [
+            {
+                "role": "user",
+                "content": [{"type": "input_text", "text": "What is this?"}, {"type": "input_video", "video_url": ["data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAAEElEQVR4nGLK27oAEAAA//8DYAHGgEvy5AAAAABJRU5ErkJggg=="]}]
+            }
+            ]
+        }
+    )";
+
+    EXPECT_CALL(*writer, PartialReplyWithStatus(::testing::_, ::testing::_))
+        .WillOnce([](std::string response, ovms::HTTPStatusCode code) {
+            EXPECT_THAT(response, ::testing::HasSubstr("This servable supports only text input, but video input has been provided"));
+            ASSERT_EQ(code, ovms::HTTPStatusCode::BAD_REQUEST);
+        });
+    EXPECT_CALL(*writer, PartialReplyEnd()).Times(1);
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpointResponses, requestBody, &response, responsesComp, responseComponents, writer, multiPartParser),
         ovms::StatusCode::PARTIAL_END);
 }
 
@@ -5061,6 +5175,82 @@ TEST_F(LLMOptionsHttpTest, LLMNodeOptionsCheckPluginConfig) {
 }
 TEST_F(LLMVLMOptionsHttpTest, LLMVLMNodeOptionsCheckPluginConfig) {
     LLMNodeOptionsCheckPluginConfig(modelsPath);
+}
+
+class GGUFPipelineSelectionTest : public TestWithTempDir {
+    void SetUp() override {
+        TestWithTempDir::SetUp();
+        modelsFormat = ModelsFormat::NONE;
+    }
+
+protected:
+    ModelsFormat modelsFormat;
+    std::string writeMetadata(const std::string& architecture, unsigned int version = 3) {
+        const std::string path = ovms::FileSystem::joinPath({directoryPath, "model.gguf"});
+        std::ofstream file(path, std::ios::binary);
+        auto writeInteger = [&](uint64_t value, size_t bytes) {
+            for (size_t index = 0; index < bytes; ++index)
+                file.put(static_cast<char>((value >> (8 * index)) & 0xff));
+        };
+        auto writeString = [&](const std::string& value) {
+            writeInteger(value.size(), 8);
+            file.write(value.data(), value.size());
+        };
+        writeInteger(0x46554747, 4);
+        writeInteger(version, 4);
+        writeInteger(1, 8);
+        writeInteger(2, 8);
+        writeString("tokenizer.ggml.tokens");
+        writeInteger(9, 4);
+        writeInteger(8, 4);
+        writeInteger(1, 8);
+        writeString("dummy");
+        writeString("general.architecture");
+        writeInteger(8, 4);
+        writeString(architecture);
+        return path;
+    }
+};
+
+TEST_F(GGUFPipelineSelectionTest, TextAutoAndExplicitSelection) {
+    mediapipe::LLMCalculatorOptions options;
+    options.set_models_path(writeMetadata("qwen35"));
+    PipelineType pipelineType{PipelineType::LM};
+    EXPECT_EQ(determinePipelineType(pipelineType, options, "", modelsFormat), StatusCode::OK);
+    EXPECT_EQ(modelsFormat, ModelsFormat::GGUF);
+    EXPECT_EQ(pipelineType, PipelineType::LM_CB);
+    options.set_device("NPU");
+    EXPECT_EQ(determinePipelineType(pipelineType, options, "", modelsFormat), StatusCode::OK);
+    EXPECT_EQ(pipelineType, PipelineType::LM);
+    EXPECT_EQ(modelsFormat, ModelsFormat::GGUF);
+    options.set_pipeline_type(mediapipe::LLMCalculatorOptions::LM_CB);
+    EXPECT_EQ(determinePipelineType(pipelineType, options, "", modelsFormat), StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
+    EXPECT_EQ(modelsFormat, ModelsFormat::GGUF);
+    options.set_pipeline_type(mediapipe::LLMCalculatorOptions::LM);
+    EXPECT_EQ(determinePipelineType(pipelineType, options, "", modelsFormat), StatusCode::OK);
+    EXPECT_EQ(pipelineType, PipelineType::LM);
+    EXPECT_EQ(modelsFormat, ModelsFormat::GGUF);
+}
+
+TEST_F(GGUFPipelineSelectionTest, UnknownArchitectureDelegatesSupportToGenai) {
+    mediapipe::LLMCalculatorOptions options;
+    options.set_models_path(writeMetadata("future_architecture", 2));
+    PipelineType pipelineType{PipelineType::LM};
+    EXPECT_EQ(determinePipelineType(pipelineType, options, "", modelsFormat), StatusCode::OK);
+    EXPECT_EQ(pipelineType, PipelineType::LM_CB);
+    EXPECT_EQ(modelsFormat, ModelsFormat::GGUF);
+}
+
+TEST(GenAiServableInitializerTest, DefaultGgufReaderSelection) {
+    auto properties = std::make_shared<GenAiServableProperties>();
+
+    GenAiServableInitializer::applyDefaultGGUFReader(properties);
+    ASSERT_EQ(properties->pluginConfig.count("GGUF_READER"), 1);
+    EXPECT_EQ(properties->pluginConfig["GGUF_READER"].as<std::string>(), "FRONTEND");
+
+    properties->pluginConfig["GGUF_READER"] = "LEGACY";
+    GenAiServableInitializer::applyDefaultGGUFReader(properties);
+    EXPECT_EQ(properties->pluginConfig["GGUF_READER"].as<std::string>(), "LEGACY");
 }
 
 // RAII guard that restores the global Config singleton (and optionally removes a temporary
