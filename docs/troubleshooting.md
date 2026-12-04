@@ -26,7 +26,7 @@ Start the server in debug mode with `--log_level DEBUG`. This exposes additional
 
 - Newly enabled LLM/VLM models may not always support the continuous batching pipeline, especially in preview or early-access scenarios.
     In that case, switch to the non-continuous-batching pipeline with `--pipeline_type LM`, `--pipeline_type VLM`, or `--pipeline_type OMNI` as appropriate.
-    Continuous batching uses `LM_CB` or `VLM_CB`; there is no `OMNI_CB` pipeline.
+    Continuous batching variants are the defaults: `LM_CB`, `VLM_CB`.
     If the model loads only after changing the pipeline type, the issue is usually a pipeline-model compatibility mismatch rather than a corrupted model.
     NPU device can't use continuous batching pipeline.
     
@@ -40,6 +40,17 @@ Start the server in debug mode with `--log_level DEBUG`. This exposes additional
 - LLM models deployed on NPU can consume a lot of memory when configured for long-context inputs.
     If the workload requires long prompts, large context windows, or many concurrent sessions, GPU or CPU may be a better fit.
     When NPU memory pressure appears only at long context sizes, lowering the context window or cache size may also help.
+
+### Accuracy or response quality
+
+- If output quality degrades after setting `--kv_cache_precision u4`, try leaving the option unset to use the model default. `u4` reduces KV cache memory use, but some models may be more sensitive to reduced cache precision. Compare outputs on representative prompts.
+
+- If a low-bit model such as INT4 does not meet your accuracy requirements, try a higher-precision model, such as INT8, if available. Higher-precision models generally require more memory; compare quality and performance for your workload.
+
+- Choose a model suited to the task, language, and domain. A model fine-tuned for the intended use case may produce better results than a general-purpose model; validate it with representative inputs.
+
+- For reasoning-capable models whose chat template supports the setting, increase `reasoning_effort` for Chat Completions or `reasoning.effort` for the Responses API to request more reasoning. Higher effort can increase generated tokens and latency, and does not guarantee a more accurate answer. See the [Chat Completions](./model_server_rest_api_chat.md) and [Responses](./model_server_rest_api_responses.md) API parameter references.
+    
 
 ## Pulling Models from Hugging Face Hub
 

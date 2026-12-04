@@ -343,6 +343,7 @@ class SimpleImageGeneration(SimpleGenerativeNode):
         kv_cache_size = kwargs.get("kv_cache_size", config.kv_cache_size_value)
         target_device = kwargs.get("target_device", self.target_device)
         resolution = kwargs.get("resolution", None)
+        max_resolution = kwargs.get("max_resolution", None)
         self.calculators = [
             self.calculator_class(
                 models_path=models_path,
@@ -351,6 +352,7 @@ class SimpleImageGeneration(SimpleGenerativeNode):
                 kv_cache_size=kv_cache_size,
                 device=target_device,
                 resolution=resolution,
+                max_resolution=max_resolution,
             )
         ]
         self.name = self.calculators[0].model.name
