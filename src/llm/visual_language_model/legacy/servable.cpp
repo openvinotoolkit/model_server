@@ -167,8 +167,7 @@ absl::Status VisualLanguageModelLegacyServable::scheduleExecution(std::shared_pt
         legacyExecutionContext->signalDisconnection();
         return absl::CancelledError();
     }
-    properties->legacyExecutor->addRequest(legacyExecutionContext);
-    return absl::OkStatus();
+    return properties->legacyExecutor->addRequest(legacyExecutionContext);
 }
 
 absl::Status VisualLanguageModelLegacyServable::readCompleteExecutionResults(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
@@ -178,7 +177,7 @@ absl::Status VisualLanguageModelLegacyServable::readCompleteExecutionResults(std
     }
     legacyExecutionContext->finished.wait();
     if (!legacyExecutionContext->success) {
-        return absl::InvalidArgumentError("Request processing failed, check its correctness.");
+        return requestFailureStatus(*legacyExecutionContext);
     }
     return absl::OkStatus();
 }

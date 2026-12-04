@@ -17,6 +17,7 @@
 #include "legacy_executor.hpp"
 #include "../../ovms_text_streamer.hpp"
 #include "servable.hpp"
+#include <string>
 #include <vector>
 
 namespace ovms {
@@ -69,10 +70,14 @@ void VisualLanguageModelLegacyExecutor::waitForRequests(std::atomic<bool>* recei
     cv.wait(lock, [this, receivedEndSignal] { return (requests.size() > 0 || *receivedEndSignal); });
 }
 
-void VisualLanguageModelLegacyExecutor::addRequest(std::shared_ptr<VisualLanguageModelLegacyServableExecutionContext> request) {
+absl::Status VisualLanguageModelLegacyExecutor::addRequest(std::shared_ptr<VisualLanguageModelLegacyServableExecutionContext> request) {
     std::lock_guard<std::mutex> guard(queueMutex);
+    if (failure.isFailed()) {
+        return absl::UnavailableError("Cannot schedule request - executor has failed: " + failure.getReason());
+    }
     requests.push(request);
     cv.notify_one();
+    return absl::OkStatus();
 }
 
 void VisualLanguageModelLegacyExecutor::notify() {
@@ -91,8 +96,8 @@ void VisualLanguageModelLegacyExecutorWrapper::run(VisualLanguageModelLegacyExec
                 executor->waitForRequests(receivedEndSignal);
             }
         } catch (std::exception& e) {
-            SPDLOG_LOGGER_ERROR(llm_executor_logger, "Error occurred in LLM executor: {}.", e.what());
-            exit(1);
+            failExecutor(llm_executor_logger, executor->failure, executor->queueMutex, executor->requests, e.what());
+            return;
         }
     }
 }
@@ -107,7 +112,16 @@ VisualLanguageModelLegacyExecutorWrapper::~VisualLanguageModelLegacyExecutorWrap
     executor.notify();
     executorThread.join();
 }
-void VisualLanguageModelLegacyExecutorWrapper::addRequest(std::shared_ptr<VisualLanguageModelLegacyServableExecutionContext> request) {
-    executor.addRequest(request);
+
+absl::Status VisualLanguageModelLegacyExecutorWrapper::addRequest(std::shared_ptr<VisualLanguageModelLegacyServableExecutionContext> request) {
+    return executor.addRequest(request);
+}
+
+bool VisualLanguageModelLegacyExecutorWrapper::isFailed() const {
+    return executor.failure.isFailed();
+}
+
+std::string VisualLanguageModelLegacyExecutorWrapper::failureReason() const {
+    return executor.failure.getReason();
 }
 }  // namespace ovms

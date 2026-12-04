@@ -140,6 +140,9 @@ absl::Status ContinuousBatchingServable::scheduleExecution(std::shared_ptr<GenAi
     if (cbExecutionContext->payload.client->isDisconnected()) {
         return absl::CancelledError();
     }
+    if (properties->llmExecutorWrapper && properties->llmExecutorWrapper->isFailed()) {
+        return executorFailedStatus(*properties->llmExecutorWrapper);
+    }
 
     auto status = addRequestToPipeline(cbExecutionContext);
     if (!status.ok()) {
@@ -152,6 +155,12 @@ absl::Status ContinuousBatchingServable::scheduleExecution(std::shared_ptr<GenAi
     notifyExecutorThread();
 
     return absl::OkStatus();
+}
+
+// GenAI rethrows the pipeline failure to every handle that was active when ContinuousBatchingPipeline::step() threw.
+static absl::Status generationFailedStatus(const std::exception& e) {
+    SPDLOG_LOGGER_ERROR(llm_calculator_logger, "Generation failed because the LLM pipeline has failed: {}", e.what());
+    return absl::UnavailableError(std::string("LLM pipeline has failed: ") + e.what());
 }
 
 // This should probably be moved to GenAI
@@ -170,7 +179,11 @@ absl::Status ContinuousBatchingServable::readCompleteExecutionResults(std::share
         return absl::CancelledError();
     }
 
-    cbExecutionContext->generationOutputs = cbExecutionContext->generationHandle->read_all();
+    try {
+        cbExecutionContext->generationOutputs = cbExecutionContext->generationHandle->read_all();
+    } catch (const std::exception& e) {
+        return generationFailedStatus(e);
+    }
     if (cbExecutionContext->generationHandle->get_status() == ov::genai::GenerationStatus::STOP) {
         return absl::CancelledError();
     }
@@ -195,7 +208,12 @@ absl::Status ContinuousBatchingServable::readPartialExecutionResults(std::shared
     if (cbExecutionContext->generationHandle->get_status() == ov::genai::GenerationStatus::RUNNING || cbExecutionContext->generationHandle->can_read()) {
         // Subsequent iteration
         OVMS_PROFILE_SCOPE("Generation of subsequent streaming response");
-        ov::genai::GenerationOutputs generationOutputs = cbExecutionContext->generationHandle->read();
+        ov::genai::GenerationOutputs generationOutputs;
+        try {
+            generationOutputs = cbExecutionContext->generationHandle->read();
+        } catch (const std::exception& e) {
+            return generationFailedStatus(e);
+        }
         RET_CHECK(generationOutputs.size() <= 1);  // TODO: Support multiple generations
         if (generationOutputs.size() == 0) {
             cbExecutionContext->generationOutputs = {prepareEmptyStopReasonOutput()};

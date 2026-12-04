@@ -28,6 +28,7 @@
 
 #include <openvino/genai/continuous_batching_pipeline.hpp>
 
+#include "../../../executor_failure.hpp"
 #include "../../../logging.hpp"
 #include "../../../metrics/llm_metric_reporter.hpp"
 #include "../../../profiler.hpp"
@@ -38,6 +39,7 @@ struct LLMExecutor {
     // For logging purposes we could have more information about graph and node here
     std::mutex mutex;
     std::condition_variable cv;
+    ExecutorFailureState failure;
     std::shared_ptr<ov::genai::ContinuousBatchingPipeline> pipe = nullptr;
     std::shared_ptr<LLMMetricReporter> metricReporter;
 
@@ -160,8 +162,9 @@ class LLMExecutorWrapper {
                     llmExecutor->waitForRequests(receivedEndSignal);
                 }
             } catch (std::exception& e) {
-                SPDLOG_LOGGER_ERROR(llm_executor_logger, "Error occurred in LLM executor: {}.", e.what());
-                exit(1);
+                // GenAI fails the handles of all active requests when step() throws, so there is no queue to drain here.
+                failExecutor(llm_executor_logger, llmExecutor->failure, e.what());
+                return;
             }
         }
     }
@@ -186,6 +189,14 @@ public:
 
     void notifyNewRequestArrived() {
         llmExecutor.notify();
+    }
+
+    bool isFailed() const {
+        return llmExecutor.failure.isFailed();
+    }
+
+    std::string failureReason() const {
+        return llmExecutor.failure.getReason();
     }
 };
 

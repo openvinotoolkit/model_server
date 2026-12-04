@@ -21,10 +21,15 @@
 #include <mutex>
 #include <queue>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <utility>
 
 #include <spdlog/spdlog.h>
+
+#include "absl/status/status.h"
+
+#include "executor_failure.hpp"
 
 namespace ovms {
 
@@ -35,6 +40,7 @@ struct Executor {
     std::condition_variable cv;
     std::queue<RequestT> requests;
     std::mutex queueMutex;
+    ExecutorFailureState failure;
 
     virtual void processRequest() = 0;
 
@@ -58,10 +64,14 @@ struct Executor {
         cv.notify_one();
     }
 
-    void scheduleRequest(RequestT&& request) {
+    absl::Status scheduleRequest(RequestT&& request) {
         std::lock_guard<std::mutex> lock(queueMutex);
+        if (failure.isFailed()) {
+            return absl::UnavailableError("Cannot schedule request - executor has failed: " + failure.getReason());
+        }
         requests.push(std::move(request));
         cv.notify_one();
+        return absl::OkStatus();
     }
 };
 
@@ -87,8 +97,7 @@ class ExecutorWrapper {
         try {
             runExecutorLoop(exec, stop, logger);
         } catch (const std::exception& e) {
-            SPDLOG_LOGGER_ERROR(logger, "Error occurred in executor: {}.", e.what());
-            exit(1);
+            failExecutor(logger, exec->failure, exec->queueMutex, exec->requests, e.what());
         }
     }
 
@@ -96,17 +105,29 @@ protected:
     std::shared_ptr<ExecutorT> executor;
     std::atomic<bool> finishExecutorThread = false;
 
+private:
+    std::shared_ptr<spdlog::logger> logger;
+
 public:
     ExecutorWrapper(std::shared_ptr<spdlog::logger> logger, std::shared_ptr<ExecutorT> executor) :
-        executor(std::move(executor)) {
-        executorThread = std::thread(run, this->executor.get(), &finishExecutorThread, logger);
+        executor(std::move(executor)),
+        logger(std::move(logger)) {
+        executorThread = std::thread(run, this->executor.get(), &finishExecutorThread, this->logger);
     }
 
-    void addRequest(Request request) {
+    absl::Status addRequest(Request request) {
         if (finishExecutorThread) {
-            throw std::runtime_error("Cannot schedule request - executor is stopping");
+            return absl::UnavailableError("Cannot schedule request - executor is stopping");
         }
-        executor->scheduleRequest(std::move(request));
+        return executor->scheduleRequest(std::move(request));
+    }
+
+    bool isFailed() const {
+        return executor->failure.isFailed();
+    }
+
+    std::string failureReason() const {
+        return executor->failure.getReason();
     }
 
     ~ExecutorWrapper() {
