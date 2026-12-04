@@ -29,7 +29,7 @@ docker run -d --rm \
 	--device /dev/dri --group-add "$(stat -c '%g' /dev/dri/render* | head -n1)" \
 	--user "$(id -u):$(id -g)" \
 	-p 8000:8000 -v "${HOME}/models:/models:rw" \
-	openvino/model_server:2026.5.0 \
+	openvino/model_server:weekly \
 	--model_repository_path /models \
 	--source_model OpenVINO/Qwen3.6-35B-A3B-int4-ov \
 	--target_device GPU \
