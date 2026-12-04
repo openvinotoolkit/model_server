@@ -242,10 +242,9 @@ Prepare `OpenVINO/Qwen3-Embedding-0.6B-int8-ov` using the Docker commands for CP
 
 Qwen3-Embedding-0.6B uses Matryoshka Representation Learning and produces 1024-dimensional embeddings by default. [Qwen model card](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B)
 
-```bash
-curl --fail --silent --show-error http://localhost:8000/v3/embeddings \
+curl --fail --silent --show-error http://localhost:8000/v1/embeddings \
   -H 'Content-Type: application/json' \
-  -d '{"model":"Qwen3-Embedding-0.6B-int8-ov","input":"hello world","dimensions":256}' \
+  -d '{"model":"OpenVINO/Qwen3-Embedding-0.6B-int8-ov","input":"hello world","dimensions":256}' \
   | python3 -c 'import json, sys; print(len(json.load(sys.stdin)["data"][0]["embedding"]))'
 ```
 
