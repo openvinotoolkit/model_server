@@ -80,9 +80,7 @@ absl::Status AudioDecodingProcessor::process(const SpeechToTextRequest& request,
     if (!pipelineInput.chatHistory.has_value()) {
         return absl::InternalError("Speech-to-text ChatHistory was not initialized");
     }
-    auto content = ov::genai::JsonContainer::array();
-    content.push_back(ov::genai::JsonContainer({{"type", "text"}, {"text", latestAudioTag(pipelineInput)}}));
-    pipelineInput.chatHistory->push_back({{"role", "user"}, {"content", content}});
+    pipelineInput.chatHistory->push_back({{"role", "user"}, {"content", latestAudioTag(pipelineInput)}});
     return absl::OkStatus();
 }
 

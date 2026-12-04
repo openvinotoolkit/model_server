@@ -330,6 +330,8 @@ absl::Status GenAiServable::prepareInputs(std::shared_ptr<GenAiServableExecution
         pipelineInput = processor.process(std::move(*textGenerationRequest));
     } else {
         auto& speechRequest = std::get<SpeechToTextRequest>(request);
+        executionContext->taskOptions.maxTokens = getProperties()->maxTokensLimit;
+        executionContext->taskOptions.maxModelLength = getProperties()->maxModelLength;
         executionContext->taskOptions.temperature = speechRequest.temperature;
         pipelineInput = processor.process(std::move(speechRequest));
     }
