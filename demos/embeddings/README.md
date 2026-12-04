@@ -246,7 +246,6 @@ curl --fail --silent --show-error http://localhost:8000/v1/embeddings \
   -H 'Content-Type: application/json' \
   -d '{"model":"OpenVINO/Qwen3-Embedding-0.6B-int8-ov","input":"hello world","dimensions":256}' \
   | python3 -c 'import json, sys; print(len(json.load(sys.stdin)["data"][0]["embedding"]))'
-```
 
 The command prints `256`. OVMS L2-normalizes the shortened vector. Omit `dimensions` to request the full 1024 values.
 
