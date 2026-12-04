@@ -68,6 +68,7 @@ public:
     // directly and would otherwise never apply the server-level cache_dir.
     static void applyGlobalCacheDir(std::shared_ptr<GenAiServableProperties> properties);
     static void applyDefaultGGUFReader(std::shared_ptr<GenAiServableProperties> properties);
+    static Status applyMoeOffloading(GenAiServableProperties& properties, const mediapipe::LLMCalculatorOptions& nodeOptions);
     static ChatTemplateEngine determineChatTemplateEngine(const mediapipe::LLMCalculatorOptions& nodeOptions);
     static ChatTemplateEngine determineChatTemplateModeWithRuntimeContext(const mediapipe::LLMCalculatorOptions& nodeOptions,
         bool pythonRuntimeAvailable);
