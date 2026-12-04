@@ -65,6 +65,7 @@ libopenvino_gguf_frontend.so.2700->libopenvino_gguf_frontend.so.2027.0.0
 libopenvino_hetero_plugin.so
 libopenvino_intel_cpu_plugin.so
 libopenvino_intel_gpu_plugin.so
+libopenvino_intel_gpu_plugin_ocl.so
 libopenvino_intel_npu_compiler.so
 libopenvino_intel_npu_compiler_loader.so
 libopenvino_intel_npu_plugin.so
