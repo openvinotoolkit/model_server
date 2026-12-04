@@ -47,6 +47,8 @@ For Kokoro-based speech generation, OVMS forwards the optional `language` field 
 - `it`
 - `pt-br`
 - `hi`
+- `zh` (requires `input_type: "phonemes"`; the caller supplies misaki-style phonemes)
+- `ja` (requires `input_type: "phonemes"`; the caller supplies misaki-style phonemes)
 
 If `language` is omitted, OVMS defaults to `en-us`. For non-English text, set `language` explicitly. Voice selection does not infer the phonemization language.
 
@@ -58,7 +60,8 @@ If `language` is omitted, OVMS defaults to `en-us`. For non-English text, set `l
 | model | ✅ | ✅ | string (required) | Name of the model to use. Name assigned to a MediaPipe graph configured to schedule generation using desired embedding model. **Note**: This can also be omitted to fall back to URI based routing. Read more on routing topic **TODO** |
 | input | ✅ | ✅ | string (required) | The text to generate audio for. |
 | voice | ✅ | ✅ | string | The voice to use when generating the audio. OVMS first checks graph-configured or model-local voice embeddings, then forwards the value as a model-native speaker name when the backend supports it. If not provided, model default voice will be used. |
-| language | ✅ | ❌ | string | Optional phonemization language passed to the OpenVINO GenAI speech generation pipeline. Supported values for Kokoro are `en-us`, `en-gb`, `es`, `fr-fr`, `it`, `pt-br`, `hi`. Defaults to `en-us`. |
+| language | ✅ | ❌ | string | Optional phonemization language passed to the OpenVINO GenAI speech generation pipeline. Supported values for Kokoro are `en-us`, `en-gb`, `es`, `fr-fr`, `it`, `pt-br`, `hi`, and `zh`, `ja` (require `input_type: "phonemes"`). Defaults to `en-us`. |
+| input_type | ✅ | ❌ | string | Optional. `text` or `phonemes`. `phonemes` tells the Kokoro pipeline that `input` is already in the model phoneme alphabet (the caller ran its own text front end), so no G2P is applied and every symbol is validated against the model vocabulary. Required for `language: "zh"` and `language: "ja"`, which have no text front end in GenAI. Forwarded to GenAI only when sent; there is no server-side default. Needs an OpenVINO GenAI build that supports `input_type`; an older GenAI ignores it and answers `zh`/`ja` with the "no text front end" error. |
 | instructions | ✅ | ✅ | string | Additional generation instructions forwarded to the OpenVINO GenAI speech generation pipeline for models that support prompt-based voice control. |
 | response_format | ✅ | ✅ | string | Output format. Supported values are `wav` (default, 16-bit PCM WAV) and `pcm` (raw signed 16-bit little-endian samples at the model's native sample rate). |
 | speed | ✅ | ✅ | number | The speed of the generated audio. |
