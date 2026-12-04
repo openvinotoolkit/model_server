@@ -28,7 +28,7 @@ Start docker container:
 mkdir -p ${HOME}/models
 export GPU_ARGS=$(if ls /dev/dri/render* >/dev/null 2>&1; then echo "--device /dev/dri --group-add $(stat -c '%g' /dev/dri/render* | head -n1)"; fi)
 docker run -d --rm ${GPU_ARGS} --user $(id -u):$(id -g) -p 8000:8000 -v ${HOME}/models:/models/:rw \
-  openvino/model_server:2026.5.0 \
+  openvino/model_server:weekly \
     --rest_port 8000 \
     --model_repository_path /models/ \
     --source_model prism-ml/Ternary-Bonsai-2-27B-gguf \
