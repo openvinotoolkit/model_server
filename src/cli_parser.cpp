@@ -249,7 +249,7 @@ std::variant<bool, std::pair<int, std::string>> CLIParser::parse(int argc, const
         std::string defaultModelRepoPath = "";
         std::string defaultConfigPath = "";
         const char* envModelRepoPath = std::getenv("OVMS_MODEL_REPOSITORY_PATH");
-        if (envModelRepoPath != nullptr && std::string(envModelRepoPath).length() > 0) {
+        if (envModelRepoPath != nullptr && strlen(envModelRepoPath) > 0) {
             defaultModelRepoPath = envModelRepoPath;
             defaultConfigPath = std::string(envModelRepoPath) + "/config.json";
         }
@@ -420,7 +420,11 @@ std::variant<bool, std::pair<int, std::string>> CLIParser::parse(int argc, const
                     shouldInferTask = hasUnmatchedOptions || !graphExists;
                 }
 
-                if (shouldInferTask) {
+                if (result->count("gguf_filename")) {
+                    // GGUF is preview feature in 2026.5, only one task is supported: text generation
+                    // In next releases, support for additional tasks may be added and autodetection will be enhanced accordingly.
+                    inferredTaskParameter = "text_generation";
+                } else if (shouldInferTask) {
                     std::string taskInferenceError;
                     inferredTaskParameter = determineDefaultTaskParameter(modelPath, sourceModel, modelRepositoryPath, &taskInferenceError);
                     if (!result->count("task") && !inferredTaskParameter.has_value()) {
@@ -596,7 +600,7 @@ void CLIParser::prepareServer(ServerSettingsImpl& serverSettings) {
 
     std::string defaultConfigPath = "";
     const char* envModelRepoPath = std::getenv("OVMS_MODEL_REPOSITORY_PATH");
-    if (envModelRepoPath != nullptr && std::string(envModelRepoPath).length() > 0) {
+    if (envModelRepoPath != nullptr && strlen(envModelRepoPath) > 0) {
         defaultConfigPath = std::string(envModelRepoPath) + "/config.json";
     }
     if (result->count("add_to_config")) {

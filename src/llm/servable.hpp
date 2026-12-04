@@ -21,6 +21,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -195,6 +196,12 @@ enum class ChatTemplateSource {
     GENAI_TOKENIZER,
 };
 
+enum class ModelsFormat {
+    NONE,
+    IR,
+    GGUF
+};
+
 struct GenAiServableProperties {
     // General configuration
     std::string modelsPath;
@@ -202,10 +209,12 @@ struct GenAiServableProperties {
     std::string toolParserName;
     std::string reasoningParserName;
     std::string contentParserName;
+    std::optional<bool> reasoningTagsAreSpecialTokens;
     std::string device;
     ov::AnyMap pluginConfig;
     ov::AnyMap tokenizerPluginConfig;
     bool enableToolGuidedGeneration = false;
+    ModelsFormat modelsFormat = ModelsFormat::NONE;
     ChatTemplateEngine chatTemplateEngine = ChatTemplateEngine::NONE;
     ChatTemplateStatus chatTemplateStatus = ChatTemplateStatus::NOT_CHECKED;
     ChatTemplateSource chatTemplateSource = ChatTemplateSource::NONE;

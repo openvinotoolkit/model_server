@@ -22,6 +22,7 @@ from enum import Enum
 
 from tests.functional.constants.os_type import OsType
 
+from tests.functional.config import resolved_target_devices
 from tests.functional.constants.target_device import TargetDevice
 from tests.functional.constants.ovms_type import OvmsType
 from tests.functional.utils.helpers import get_base_device
@@ -44,7 +45,9 @@ class Ovms:
     PLUGIN_CONFIG_GPU = PLUGIN_CONFIG_AUTO
     PLUGIN_CONFIG_NPU = PLUGIN_CONFIG_AUTO
     PLUGIN_CONFIG_AUTO_CUMULATIVE_THROUGHPUT = {"PERFORMANCE_HINT": "CUMULATIVE_THROUGHPUT"}
-    PLUGIN_CONFIG_HETERO = {"MULTI_DEVICE_PRIORITIES": "GPU,CPU"}
+    PLUGIN_CONFIG_HETERO = {
+        "MULTI_DEVICE_PRIORITIES": resolved_target_devices.get(TargetDevice.HETERO, TargetDevice.HETERO).split(":")[1]
+    }
 
     PLUGIN_CONFIG = {
         TargetDevice.CPU: PLUGIN_CONFIG_CPU,
@@ -294,6 +297,7 @@ def get_model_base_path(model_base_path, context, ovms_run):
 class HfImportParams:
     PULL = "pull"
     LIST_MODELS = "list_models"
+    CONFIGURE = "configure"
     ADD_TO_CONFIG = "add_to_config"
     REMOVE_FROM_CONFIG = "remove_from_config"
     TEXT_GENERATION = "text_generation"

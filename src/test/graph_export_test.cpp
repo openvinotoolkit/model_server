@@ -663,6 +663,33 @@ TEST_F(GraphCreationTest, positiveDraftAndFuse) {
     assertCreatedGraphEquals(hfSettings, expectedDraftAndFuseGraphContents);
 }
 
+TEST_F(GraphCreationTest, draftModelPathWithWindowsSeparators) {
+    ovms::HFSettingsImpl hfSettings;
+    hfSettings.task = ovms::TEXT_GENERATION_GRAPH;
+    ovms::TextGenGraphSettingsImpl graphSettings;
+    graphSettings.draftModelPath = R"(D:\Work\test\draft)";
+    hfSettings.graphSettings = std::move(graphSettings);
+
+    const std::string graphContents = createGraphAndReadContents(hfSettings);
+#ifdef _WIN32
+    EXPECT_NE(graphContents.find(R"(draft_models_path: "D:/Work/test/draft")"), std::string::npos);
+#else
+    EXPECT_NE(graphContents.find(R"(draft_models_path: "D:\\Work\\test\\draft")"), std::string::npos);
+#endif
+}
+
+TEST_F(GraphCreationTest, draftSourceModelWithWindowsSeparators) {
+    ovms::HFSettingsImpl hfSettings;
+    hfSettings.task = ovms::TEXT_GENERATION_GRAPH;
+    ovms::TextGenGraphSettingsImpl graphSettings;
+    graphSettings.draftModelDirName = R"(D:\Work\test\draft)";
+    hfSettings.graphSettings = std::move(graphSettings);
+
+    const std::string graphContents = createGraphAndReadContents(hfSettings);
+    EXPECT_NE(graphContents.find(R"(draft_models_path: "D--Work-test-draft")"), std::string::npos);
+    EXPECT_EQ(ovms::GraphExport::getDraftModelDirectoryName(R"(D:\Work\test\draft)"), "D--Work-test-draft");
+}
+
 const std::string expectedDraftEagle3GraphContents = R"(
     input_stream: "HTTP_REQUEST_PAYLOAD:input"
     output_stream: "HTTP_RESPONSE_PAYLOAD:output"
@@ -1155,6 +1182,24 @@ TEST_F(GraphCreationTest, pluginConfigAsString) {
     ASSERT_EQ(std::get<std::optional<std::string>>(res).value(),
         "{\"NUM_STREAMS\":4,\"KV_CACHE_PRECISION\":\"u8\",\"MAX_PROMPT_LEN\":256,\"MODEL_DISTRIBUTION_POLICY\":\"TENSOR_PARALLEL\"}");
 }
+
+TEST_F(GraphCreationTest, offloadMoePluginConfig) {
+    ovms::HFSettingsImpl hfSettings;
+    hfSettings.task = ovms::TEXT_GENERATION_GRAPH;
+    auto& graphSettings = std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings);
+    for (const std::string ratio : {"0", "40", "100"}) {
+        graphSettings.offloadMoeRatio = ratio;
+        const std::string graph = createGraphAndReadContents(hfSettings);
+        EXPECT_NE(graph.find("offload_moe_ratio: \"" + ratio + "\""), std::string::npos);
+        EXPECT_EQ(graph.find("WEIGHTS_PATH"), std::string::npos);
+        EXPECT_EQ(graph.find("OFFLOAD_RATIO"), std::string::npos);
+        EXPECT_EQ(graph.find(this->directoryPath), std::string::npos);
+    }
+    const std::string manualConfig = "{\"OFFLOAD_RATIO\":\"75\",\"WEIGHTS_PATH\":\"/custom.bin\"}";
+    hfSettings.exportSettings.pluginConfig.manualString = manualConfig;
+    EXPECT_NE(createGraphAndReadContents(hfSettings).find(manualConfig), std::string::npos);
+}
+
 TEST_F(GraphCreationTest, pluginConfigNegative) {
     using ovms::Status;
     ovms::PluginConfigSettingsImpl pluginConfig;

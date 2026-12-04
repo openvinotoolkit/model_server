@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -174,6 +175,10 @@ static Status createTextGenerationGraphTemplate(const std::string& directoryPath
         oss << R"(
             pipeline_type: )" << graphSettings.pipelineType.value() << R"(,)";
     }
+    if (graphSettings.offloadMoeRatio.has_value()) {
+        oss << R"(
+            offload_moe_ratio: )" << std::quoted(graphSettings.offloadMoeRatio.value()) << R"(,)";
+    }
     if (graphSettings.maxNumBatchedTokens.has_value()) {
         oss << R"(
             max_num_batched_tokens: )" << graphSettings.maxNumBatchedTokens.value() << R"(,)";
@@ -221,7 +226,7 @@ static Status createTextGenerationGraphTemplate(const std::string& directoryPath
             # Speculative decoding configuration)";
         if (graphSettings.draftModelPath.has_value()) {
             oss << R"(
-            draft_models_path: ")" << graphSettings.draftModelPath.value() << R"(",)";
+            draft_models_path: )" << std::quoted(toGenericPath(graphSettings.draftModelPath.value())) << R"(,)";
         } else {
             oss << R"(
             draft_models_path: ")" << GraphExport::getDraftModelDirectoryName(graphSettings.draftModelDirName.value()) << R"(",)";

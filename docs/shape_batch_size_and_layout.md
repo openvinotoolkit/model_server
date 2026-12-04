@@ -3,10 +3,7 @@
 ## Batch Processing in OpenVINO&trade; Model Server
 
 - `batch_size` parameter is optional. By default, the batch size is derived from the model. It is set by the model optimizer tool.
-- When that parameter is set to a numerical value, it is changing the model batch size at the service start.
-It accepts also a value `auto` - this command makes the served model set the batch size automatically based on the incoming data at run time.
-- Each time the input data change the batch size, the model is reloaded. It might have an extra response delay for the first request.
-This feature is useful for sequential inference requests of the same batch size.
+- When that parameter is set to a numerical value, it changes the model batch size at service start.
 
 - OpenVINO&trade; Model Server determines the batch size based on the size of the first dimension in the first input by default.
 For example with the input shape (1, 3, 225, 225), the batch size is set to 1. With input shape (8, 3, 225, 225) the batch size is set to 8.
@@ -20,8 +17,7 @@ Changing batch size in this models can be done with the network reshaping by set
 - `shape` parameter is optional and it takes precedence over the batch_size parameter. When the shape is defined as an argument,
 it ignores the batch_size value.
 
-- The shape argument can change the model enabled in the model server to fit the required parameters. It accepts 3 forms of the values:
-    - `"auto"` phrase - model server will be reloading the model with the shape matching the input data matrix.
+- The shape argument can change the model enabled in the model server to fit the required parameters. It accepts two forms of values:
     - a tuple e.g. `"(1,3,224,224)"` - it defines the shape to be used for all incoming requests for models with a single input
     - JSON object e.g. `{"input1":"(1,3,224,224)","input2":"(1,3,50,50)"}` - it defines a shape of every included input in the model
 
@@ -30,7 +26,7 @@ on [Shape Inference Document](https://docs.openvino.ai/2026/openvino-workflow/ru
 In case the model can't be reshaped, it will remain in the original parameters and all requests with incompatible input format
 will get an error. The model server will also report such problems in the logs.
 
-*Note:* In case of frequent shape changes in predict requests, consider using native dynamic shape feature from OpenVINO&trade;. Such endpoints can be configured by passing `-1` to `--shape` parameter: `(-1,3,-1,-1)` - meaning any batch, height and width will be accepted. Model optimizer is capable of exporting dynamic models with dynamic shapes - then the parameter can be omitted. This should be preferred way over `auto`, since shape change does not require model reload.
+*Note:* To accept varying shapes in predict requests, consider using the native dynamic shape feature from OpenVINO&trade;. Such endpoints can be configured by passing `-1` to the `--shape` parameter, for example `(-1,3,-1,-1)`. A model can also be exported with dynamic shapes, in which case the parameter can be omitted.
 
 ## Changing model input/output layout
 Starting from 2022.1, Model Optimizer by default preserves the layout of original model. If the model uses NHWC layout before conversion to IR format, it will be preserved after conversion. Model Optimizer can also be used to add transposition step to change the layout to desired one. Models which process image data are usually exported with NCHW or NHWC layout. Image transformation libraries like OpenCV or Pillow use NHWC layout. To minimize amount of overhead caused by transposition operation, it is suggested to export your model with NHWC layout.
@@ -63,7 +59,7 @@ Example, given the parameter `--layout NHWC:NCHW`:
 | shape | `(1, 3, 224, 224)` | `(1, 224, 224, 3)`  |
 | layout | `N...` | `NHWC` |
 
-This is also possible to omit the colon (`:`) and pass single layout parameter: e.g. `--layout CN`. This does not add transposition step, but allows guiding Model Server to treat inputs as if batch size was on second position. This is significant when exported model has batch on arbitrary position and `--batch_size auto` is used, which makes the model reload with new batch size to match request batch dimension.
+It is also possible to omit the colon (`:`) and pass a single layout parameter, e.g. `--layout CN`. This does not add a transposition step, but tells Model Server to treat the second input dimension as the batch dimension.
 
 ### Important
 Changing layout is not supported for models with input names the same as output names. <br>

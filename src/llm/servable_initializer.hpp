@@ -67,6 +67,8 @@ public:
     // (continuous batching and legacy, LM and VLM) since they all construct GenAI pipelines
     // directly and would otherwise never apply the server-level cache_dir.
     static void applyGlobalCacheDir(std::shared_ptr<GenAiServableProperties> properties);
+    static Status applyMoeOffloading(GenAiServableProperties& properties, const mediapipe::LLMCalculatorOptions& nodeOptions);
+    static void applyDefaultGGUFReader(std::shared_ptr<GenAiServableProperties> properties);
     static ChatTemplateEngine determineChatTemplateEngine(const mediapipe::LLMCalculatorOptions& nodeOptions);
     static ChatTemplateEngine determineChatTemplateModeWithRuntimeContext(const mediapipe::LLMCalculatorOptions& nodeOptions,
         bool pythonRuntimeAvailable);
@@ -75,9 +77,9 @@ public:
     It is strictly connected with the servable, so implementation of this method in a derived class should be aware of the specific servable class structure
     and fill both common and servable specific properties required for the servable to implement its interface.
     */
-    virtual Status initialize(std::shared_ptr<GenAiServable>& servable, const mediapipe::LLMCalculatorOptions& nodeOptions, std::string graphPath) = 0;
+    virtual Status initialize(std::shared_ptr<GenAiServable>& servable, const mediapipe::LLMCalculatorOptions& nodeOptions, std::string graphPath, const ModelsFormat& modelsFormat) = 0;
 };
-Status parseModelsPath(std::string& outPath, std::string modelsPath, std::string graphPath);
+Status parseModelsPath(std::string& outPath, const std::string& modelsPath, const std::string& graphPath);
 Status configureVideoInputProcessing(VisionInputConfig& config, const mediapipe::LLMCalculatorOptions& nodeOptions);
 std::optional<uint32_t> parseMaxModelLength(std::string& modelsPath);
 // Detects draft model strategy from model artifacts without a full model load.
@@ -86,7 +88,10 @@ std::optional<uint32_t> parseMaxModelLength(std::string& modelsPath);
 // DFlash takes priority over EAGLE3 when both markers are present (matches GenAI's strategy selection order).
 // Throws std::runtime_error if the XML is missing or cannot be opened/read.
 GenAiServableProperties::DraftModelStrategy detectDraftModelStrategy(const std::string& draftPath);
-Status determinePipelineType(PipelineType& pipelineType, const mediapipe::LLMCalculatorOptions& nodeOptions, const std::string& graphPath);
+
+Status determinePipelineTypeFromGGUF(const std::filesystem::path& ggufPath, const mediapipe::LLMCalculatorOptions& nodeOptions, PipelineType& pipelineType);
+Status determinePipelineTypeFromIR(const std::filesystem::path& irPath, const mediapipe::LLMCalculatorOptions& nodeOptions, const std::string& graphPath, PipelineType& pipelineType);
+Status determinePipelineType(PipelineType& pipelineType, const mediapipe::LLMCalculatorOptions& nodeOptions, const std::string& graphPath, ModelsFormat& detectedFormat);
 Status initializeGenAiServable(std::shared_ptr<GenAiServable>& servable, const ::mediapipe::CalculatorGraphConfig::Node& graphNodeConfig,
-    std::string graphPath, std::optional<LLMMetricReporterFactory> createMetricReporter = std::nullopt);
+    const std::string& graphPath, std::optional<LLMMetricReporterFactory> createMetricReporter = std::nullopt);
 }  // namespace ovms

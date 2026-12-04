@@ -24,6 +24,7 @@
 #include <gtest/gtest.h>
 #include <openvino/runtime/tensor.hpp>
 
+#include "src/image_utils/image_conversion.hpp"
 #include "src/image_utils/image_decoder.hpp"
 #include "src/status.hpp"
 #include "stb_image_write.h"  // NOLINT
@@ -92,6 +93,46 @@ TEST(ImageDecoder, StbPreserves16BitPng) {
     ASSERT_TRUE(decodeImage(encoded, tensor, ImageDecoder::STB).ok());
     EXPECT_EQ(tensor.get_element_type(), ov::element::u16);
     EXPECT_EQ(tensor.get_shape(), (ov::Shape{1, 11, 7, 1}));
+}
+
+std::string readTestImage(const std::string& name) {
+    std::ifstream input("src/test/images/" + name, std::ios::binary);
+    EXPECT_TRUE(input.good()) << name;
+    return std::string{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+}
+
+TEST(ImageDecoder, OpenCvRejectsJpeg2000WithTilePartIndexOutOfRange) {
+    ov::Tensor tensor;
+    const Status status = decodeImage(readTestImage("openjpeg_tp_index_oob.j2k"), tensor, ImageDecoder::OPENCV);
+    EXPECT_EQ(status.getCode(), StatusCode::IMAGE_PARSING_FAILED) << status.string();
+    EXPECT_FALSE(tensor);
+}
+
+TEST(ImageDecoder, OpenCvDecodesJpeg2000WithMultipleTileParts) {
+    ov::Tensor tensor;
+    const Status status = decodeImage(readTestImage("openjpeg_five_tile_parts.j2k"), tensor, ImageDecoder::OPENCV);
+    if (image_utils::openCvImageDecoderUnavailableReason().empty()) {
+        ASSERT_TRUE(status.ok()) << status.string();
+        EXPECT_EQ(tensor.get_shape().size(), 4);
+    } else {
+        EXPECT_EQ(status.getCode(), StatusCode::IMAGE_PARSING_FAILED);
+        EXPECT_NE(status.string().find("OpenCV"), std::string::npos);
+    }
+}
+
+std::string truncatedPic() {
+    return std::string("\x53\x80\xF6\x34", 4) + std::string(84, '0') + "PICT" + std::string(5, '0');
+}
+
+TEST(ImageDecoder, StbRejectsTruncatedPic) {
+    ov::Tensor tensor;
+    const Status status = decodeImage(truncatedPic(), tensor, ImageDecoder::STB);
+    EXPECT_EQ(status.getCode(), StatusCode::IMAGE_PARSING_FAILED) << status.string();
+    EXPECT_FALSE(tensor);
+}
+
+TEST(ImageDecoder, LoadImageStbiFromMemoryRejectsTruncatedPic) {
+    EXPECT_THROW(loadImageStbiFromMemory(truncatedPic()), std::runtime_error);
 }
 
 TEST(ImageDecoder, MalformedImageIsNotASuccessfulFallback) {

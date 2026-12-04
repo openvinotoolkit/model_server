@@ -7,12 +7,12 @@ OpenVINO Model Server includes now the `responses` endpoint using OpenAI API.
 Please see the [OpenAI API Reference](https://developers.openai.com/api/reference/resources/responses/methods/create) for more information on the API.
 The endpoint is exposed via a path:
 
-<b>http://server_name:port/v3/responses</b>
+<b>http://server_name:port/v1/responses</b>
 
 ### Example request
 
 ```
-curl http://localhost/v3/responses \
+curl http://localhost:8000/v1/responses \
   -H "Content-Type: application/json" \
   -d '{
     "model": "llama3",
@@ -66,7 +66,7 @@ curl http://localhost/v3/responses \
 
 In case of VLM models, the request can include images:
 ```
-curl http://localhost/v3/responses \
+curl http://localhost:8000/v1/responses \
   -H "Content-Type: application/json" \
   -d '{
     "model": "llava",
@@ -89,6 +89,45 @@ curl http://localhost/v3/responses \
 }'
 ```
 
+Models with audio input capabilities, for example Qwen3-Omni or Gemma 4, can also accept base64-encoded `wav` or `mp3` files. Add an `input_audio` content part to the same message array:
+
+```json
+{
+  "type": "input_audio",
+  "input_audio": {
+    "data": "<base64-encoded-audio>",
+    "format": "wav"
+  }
+}
+```
+
+Audio parts can be combined with `input_text` and `input_image`. Generated Responses API output remains text-only for VLMs; use the native Omni pipeline to request speech output.
+
+In case of VLM models that support video understanding (e.g. Qwen3-VL), a video can be sent as an `input_video` content part. This is an OVMS extension: the OpenAI Responses API does not define a video content type. `video_url` accepts single encoded H.264/AVC MP4 source (HTTP(S) URL or local path) or an array of already-decoded image frames in temporal order. Both a plain value and an object with a `url` field are accepted. Frame-array length, sampling and decode limits are the same as for chat completions.
+```
+curl http://localhost:8000/v1/responses \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "qwen3-vl",
+    "input": [
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "input_text",
+                    "text": "Describe this video."
+                },
+                {
+                    "type": "input_video",
+                    "video_url": "https://media.example.com/video.mp4"
+                }
+            ]
+        }
+    ],
+    "max_output_tokens": 128
+}'
+```
+
 ### Request
 
 #### Generic
@@ -96,16 +135,16 @@ curl http://localhost/v3/responses \
 | Param | OpenVINO Model Server | OpenAI /responses API | Type | Description |
 |-----|----------|----------|---------|-----|
 | model | ✅ | ✅ | string (required) | Name of the model to use. From administrator point of view it is the name assigned to a MediaPipe graph configured to schedule generation using desired model. |
-| input | ✅ | ✅ | string or array (required) | The input to generate a response for. Accepts a plain string or an array of message items with `input_text` / `input_image` types. |
+| input | ✅ | ✅ | string or array (required) | The input to generate a response for. Accepts a plain string or an array of message items with `input_text`, `input_image`, and `input_audio` types. OVMS additionally accepts the `input_video` content part. |
 | stream | ✅ | ✅ | bool (optional, default: `false`) | If set to true, partial message deltas will be sent to the client as [server-sent events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events#event_stream_format) as they become available, with the stream terminated by a `data: [DONE]` message. See [Streaming events](#streaming-events) section for details. |
 | max_output_tokens | ✅ | ✅ | integer (optional) | An upper bound for the number of tokens that can be generated. If not set, the generation will stop once `EOS` token is generated. If `max_tokens_limit` is set in `graph.pbtxt` it will be the default value. |
 | stop | ✅ | ❌ | string/array of strings (optional) | Up to 4 sequences where the API will stop generating further tokens. If `stream` is set to `false` matched stop string **is not** included in the output by default. If `stream` is set to `true` matched stop string **is** included in the output by default. It can be changed with `include_stop_str_in_output` parameter, but for `stream=true` setting `include_stop_str_in_output=false` is invalid. |
 | ignore_eos | ✅ | ❌ | bool (default: `false`) | Whether to ignore the `EOS` token and continue generating tokens after the `EOS` token is generated. |
 | include_stop_str_in_output | ✅ | ❌ | bool (default: `false` if `stream=false`, `true` if `stream=true`) | Whether to include matched stop string in output. Setting it to false when `stream=true` is invalid configuration and will result in error. |
 | logprobs | ⚠️ | ❌ | bool (default: `false`) | Include the log probabilities on the logprob of the returned output token. **_In stream mode logprobs are not supported._** |
-| response_format | ✅ | ❌ | object (optional) | OVMS extension alias for structured output format. Setting to `{ "type": "json_schema", "json_schema": {...} }` enables Structured Outputs. Additionally accepts [XGrammar structural tags format](https://github.com/mlc-ai/xgrammar/blob/v0.1.26/docs/tutorials/structural_tag.md#format-types). For OpenAI-compatible payloads on `/v1/responses`, prefer `text.format` (supported by OVMS and internally mapped to `response_format`). |
+| response_format | ✅ | ❌ | object (optional) | OVMS extension alias for structured output format. Setting to `{ "type": "json_schema", "json_schema": {...} }` enables Structured Outputs. Additionally accepts [XGrammar structural tags format](https://github.com/mlc-ai/xgrammar/blob/v0.1.26/docs/tutorials/structural_tag.md#format-types). For OpenAI-compatible payloads on `/v1/responses`, prefer `text.format` (supported by OVMS and internally mapped to `response_format`). A structured output format cannot be combined with [tool-guided generation](./llm/reference.md#tool-guided-generation); such requests are rejected. |
 | tools | ⚠️ | ✅ | array (optional) | A list of tools the model may call. Currently, only **function** tools are supported. OpenAI also supports built-in tools (web_search, file_search, code_interpreter, etc.) and MCP tools. OVMS additionally accepts a flat `{type, name, parameters}` format alongside the nested `{type, function: {name, parameters}}` format. See [OpenAI API reference](https://platform.openai.com/docs/api-reference/chat/create#chat-create-tools) for more details. |
-| tool_choice | ✅ | ✅ | string or object (optional) | Controls which (if any) tool is called by the model. `none` means the model will not call any tool and instead generates a message. `auto` means the model can pick between generating a message or calling one or more tools. `required` means that model should call at least one tool. Specifying a particular function via `{"type": "function", "function": {"name": "my_function"}}` forces the model to call that tool. |
+| tool_choice | ✅ | ✅ | string or object (optional) | Controls which (if any) tool is called by the model. `none` means the model will not call any tool and instead generates a message. `auto` means the model can pick between generating a message or calling one or more tools. `required` means that model should call at least one tool. Specifying a particular function via `{"type": "function", "function": {"name": "my_function"}}` forces the model to call that tool. `required` and a specific function are enforced with [tool-guided generation](./llm/reference.md#tool-guided-generation): the request is rejected if the configured tool parser does not support it, if the tool grammar cannot be built, or if a structured output format is also set. |
 | reasoning | ⚠️ | ✅ | object (optional) | Configuration for reasoning/thinking mode. The `effort` field accepts one of `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. Injects `reasoning_effort` (the literal value) and `enable_thinking` (`false` only for `none`, `true` otherwise) into `chat_template_kwargs`. Also injects `reasoning_strength`, mapped onto `low`/`medium`/`high`/`xhigh` for templates (e.g. Muse/Onyx) that only understand that reduced set (`none`/`minimal` → `low`, `max` → `xhigh`). None of these are injected if the request already sets the corresponding key explicitly. The `summary` field is accepted but ignored. |
 | chat_template_kwargs | ✅ | ❌ | object (optional) | Additional keyword arguments passed to the chat template. When `reasoning` is also provided, `reasoning_effort`, `reasoning_strength` and `enable_thinking` are merged into these kwargs (explicit `chat_template_kwargs` keys always take precedence). Also accepts `add_generation_prompt` (bool, default: `true`) — whether to append the chat template's generation prompt (the marker that signals the model to start a new assistant turn). Set to `false` to render the conversation without a trailing generation prompt, e.g. `{"add_generation_prompt": false}` — useful for assistant prefill where the final `assistant` message should be continued rather than treated as a completed turn. Applies to both the Python-Jinja and MINJA chat template paths. |
 | skip_special_tokens | ✅ | ❌ | bool (default: `true`) | Whether to remove special tokens (e.g. `<\|endoftext\|>`, `<\|im_end\|>`) from the generated output. Set to `false` to include them, which is useful when the model uses special tokens to encode structured information (e.g. bounding boxes, reasoning markers). When `false`, any tool or reasoning parser configured on the endpoint is silently disabled for the request, so the raw token stream is returned. This option works with most detokenizers exported with OpenVINO Tokenizers 2024.5 or later, unless they are based on custom ops. |
@@ -265,7 +304,7 @@ The stream is terminated by a `data: [DONE]` message.
 OpenAI python client supports a limited list of parameters. Those native to OpenVINO Model Server, can be passed inside a generic container parameter `extra_body`. Below is an example how to encapsulate `top_k` value.
 ```{code} python
 from openai import OpenAI
-client = OpenAI(base_url="http://localhost:8000/v3", api_key="unused")
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="unused")
 response = client.responses.create(
     model="llama3",
     input="What is OpenVINO?",

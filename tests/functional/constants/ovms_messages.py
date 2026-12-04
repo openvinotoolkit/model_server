@@ -363,6 +363,9 @@ class OvmsMessages:
         "Given url does not match any allowed domain from allowed_media_domains"
     MEDIAPIPE_IMAGE_FORMAT_DECODED_SIZE_CANNOT_BE_VERIFIED = "Image format decoded size cannot be verified"
     MEDIAPIPE_IMAGE_LOADING_FAILED = "Image loading failed"
+    IMAGE_EXECUTOR_FAILED_REQUESTED_DIM_EXCEEDS_MAX_RESOLUTION = (
+        "\"ImageGenExecutor\" failed: requested {} {} exceeds maxResolution {}: {}"
+    )
 
     PYTHON_NODE_FILE_DOES_NOT_EXIST = "The Python Node file path does not exist"
     PYTHON_NODE_FAILED_TO_PROCESS_GRAPH = "Failed to process python node graph python_model"

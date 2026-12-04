@@ -278,7 +278,7 @@ absl::Status GenAiServable::validateInputCompatibility(std::shared_ptr<GenAiServ
                         return absl::Status(absl::StatusCode::kInvalidArgument, "This servable supports only text input, but image_url has been provided");
                     }
                     if (!inputProcessingConfig.visionInputConfig.has_value() && type == "video_url") {
-                        return absl::Status(absl::StatusCode::kInvalidArgument, "This servable supports only text input, but video_url has been provided");
+                        return absl::Status(absl::StatusCode::kInvalidArgument, "This servable supports only text input, but video input has been provided");
                     }
                 }
             }
@@ -304,15 +304,16 @@ absl::Status GenAiServable::prepareInputs(std::shared_ptr<GenAiServableExecution
         return status;
     }
 
-    const auto reasoningContext = determineReasoningContext(
+    auto generationContext = determineModelGenerationContext(
         getDefaultReasoningParsingConfig(getProperties()->reasoningParserName), req.promptText);
+    generationContext.reasoning.tagsAreSpecialTokens = getProperties()->reasoningTagsAreSpecialTokens;
 
     GenerationConfigBuilder configBuilder(getProperties()->baseGenerationConfig,
         getProperties()->toolParserName,
         getProperties()->enableToolGuidedGeneration,
         getProperties()->decodingMethod);
     try {
-        configBuilder.build(executionContext->apiHandler->getRequest(), reasoningContext,
+        configBuilder.build(executionContext->apiHandler->getRequest(), generationContext,
             getProperties()->reasoningParserName, getProperties()->tokenizer);
     } catch (const ResponseFormatInvariantError&) {
         return absl::InternalError("Request processing failed");
@@ -346,7 +347,7 @@ absl::Status GenAiServable::prepareInputs(std::shared_ptr<GenAiServableExecution
     SPDLOG_LOGGER_TRACE(llm_calculator_logger, "{}", getPromptTokensString(req.inputIds));
     SPDLOG_LOGGER_TRACE(llm_calculator_logger, "Pipeline input text: {}", req.promptText);
 
-    executionContext->apiHandler->initOutputParser(reasoningContext, getProperties()->contentParserName);
+    executionContext->apiHandler->initOutputParser(generationContext, getProperties()->contentParserName);
     initializeTextStreamer(executionContext);
     return absl::OkStatus();
 }

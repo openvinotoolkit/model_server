@@ -15,10 +15,14 @@
 //*****************************************************************************
 #include <gtest/gtest.h>
 #include <openvino/genai/tokenizer.hpp>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "../../../llm/io_processing/base_output_parser.hpp"
+#include "../../../llm/io_processing/qwen3/reasoning_parser.hpp"
+#include "../../../llm/io_processing/gemma4/gemma4_reasoning_parser.hpp"
 #include "../../../llm/io_processing/output_parser.hpp"
 #include "../../../llm/io_processing/parser_config_validation.hpp"
 #include "output_parser_test_utils.hpp"
@@ -31,6 +35,13 @@ const std::string tokenizerPath = getWindowsRepoRootPath() + "\\src\\test\\llm_t
 #else
 // Hardcoded for usage in docker container
 const std::string tokenizerPath = "/ovms/src/test/llm_testing/OpenVINO/Qwen3-8B-int4-ov";
+#endif
+
+// TODO @przepeck: change the model when it will be accessible
+#ifdef _WIN32
+const std::string specialThinkTokenizerPath = getWindowsRepoRootPath() + "\\src\\test\\llm_testing\\OpenVINO\\LFM2-24B-A2B-int4-ov";
+#else
+const std::string specialThinkTokenizerPath = "/ovms/src/test/llm_testing/OpenVINO/LFM2-24B-A2B-int4-ov";
 #endif
 
 static ovms::ToolsSchemas_t EMPTY_TOOLS_SCHEMA = {};  // not used for Qwen3
@@ -56,7 +67,7 @@ protected:
 
     void SetUp() override {
         // For Qwen3 model we use hermes3 tool parser (due to the same format of generated tool calls) and qwen3 reasoning parser
-        outputParser = std::make_unique<OutputParser>(*qwen3Tokenizer, "hermes3", "qwen3", EMPTY_TOOLS_SCHEMA);
+        outputParser = std::make_unique<OutputParser>(*qwen3Tokenizer, "hermes3", "qwen3", EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
     }
 };
 
@@ -64,13 +75,15 @@ TEST(ReasoningContextTest, DefaultMetadataDetectsReasoningWithoutParserInstances
     for (const auto& parserName : getSupportedReasoningParserNames()) {
         const auto config = getDefaultReasoningParsingConfig(parserName);
         ASSERT_FALSE(config.startTags.empty()) << parserName;
-        const auto context = determineReasoningContext(config, "assistant\n" + config.startTags.front() + "\n");
-        EXPECT_TRUE(context.implicitStart) << parserName;
-        EXPECT_EQ(context.begin, config.startTags.front()) << parserName;
+        const std::string prompt = "assistant\n" + config.startTags.front() + "\n";
+        const auto context = determineModelGenerationContext(config, prompt);
+        EXPECT_TRUE(context.reasoning.implicitStart) << parserName;
+        EXPECT_EQ(context.reasoning.begin, config.startTags.front()) << parserName;
     }
-    const auto context = determineReasoningContext(getDefaultReasoningParsingConfig(""), "assistant\n<think>\n");
-    EXPECT_FALSE(context.implicitStart);
-    EXPECT_TRUE(context.begin.empty());
+    const std::string prompt = "assistant\n<think>\n";
+    const auto context = determineModelGenerationContext(getDefaultReasoningParsingConfig(""), prompt);
+    EXPECT_FALSE(context.reasoning.implicitStart);
+    EXPECT_TRUE(context.reasoning.begin.empty());
 }
 
 TEST(ReasoningContextTest, DevstralMetadataUsesThinkTags) {
@@ -80,21 +93,167 @@ TEST(ReasoningContextTest, DevstralMetadataUsesThinkTags) {
 }
 
 TEST(ReasoningContextTest, EmptyMetadataReturnsEmptyContext) {
-    const auto context = determineReasoningContext({}, std::string(10000, 'x'));
-    EXPECT_TRUE(context.begin.empty());
-    EXPECT_TRUE(context.end.empty());
-    EXPECT_FALSE(context.implicitStart);
-    EXPECT_FALSE(context.completedInPrompt);
+    const std::string prompt(10000, 'x');
+    const auto context = determineModelGenerationContext({}, prompt);
+    EXPECT_TRUE(context.reasoning.begin.empty());
+    EXPECT_TRUE(context.reasoning.end.empty());
+    EXPECT_FALSE(context.reasoning.implicitStart);
+    EXPECT_FALSE(context.reasoning.completedInPrompt);
 }
 
 TEST(ReasoningContextTest, EndOnlyMetadataStillDetectsCompletedReasoning) {
     OutputParsingConfig config;
     config.endTags = {"</think>"};
-    const auto context = determineReasoningContext(config, "reasoning</think>\n");
-    EXPECT_TRUE(context.begin.empty());
-    EXPECT_EQ(context.end, "</think>");
-    EXPECT_FALSE(context.implicitStart);
-    EXPECT_TRUE(context.completedInPrompt);
+    const std::string prompt = "reasoning</think>\n";
+    const auto context = determineModelGenerationContext(config, prompt);
+    EXPECT_TRUE(context.reasoning.begin.empty());
+    EXPECT_EQ(context.reasoning.end, "</think>");
+    EXPECT_FALSE(context.reasoning.implicitStart);
+    EXPECT_TRUE(context.reasoning.completedInPrompt);
+}
+
+TEST_F(Qwen3OutputParserTest, ConstructorsAcceptContextAndPreserveConfigOverrides) {
+    const std::string prompt = "<think>\n";
+    const auto context = determineModelGenerationContext(getDefaultReasoningParsingConfig("qwen3"), prompt);
+    const auto config = getDefaultReasoningParsingConfig("qwen3");
+    Qwen3ReasoningParser qwen(*qwen3Tokenizer, config, context);
+    Gemma4ReasoningParser gemma(*qwen3Tokenizer, config, context);
+    EXPECT_EQ(qwen.getParsingConfig().startTags, config.startTags);
+    EXPECT_EQ(qwen.getParsingConfig().endTags, config.endTags);
+    EXPECT_EQ(gemma.getParsingConfig().startTags, config.startTags);
+    EXPECT_EQ(gemma.getParsingConfig().endTags, config.endTags);
+
+    OutputParser parser(*qwen3Tokenizer, "hermes3", "qwen3", EMPTY_TOOLS_SCHEMA, context);
+    for (const bool reset : {false, true}) {
+        if (reset) {
+            parser.resetStreamingState();
+        }
+        const auto delta = parser.parseChunk("thinking", {}, false, ov::genai::GenerationFinishReason::NONE);
+        ASSERT_TRUE(delta.has_value());
+        const auto* reasoning = std::get_if<ReasoningDelta>(&*delta);
+        ASSERT_NE(reasoning, nullptr);
+        EXPECT_EQ(reasoning->text, "thinking");
+    }
+}
+
+TEST_F(Qwen3OutputParserTest, SingleSpecialTokenDetection) {
+    EXPECT_FALSE(isSingleSpecialToken(*qwen3Tokenizer, "<think>"));  // added token, but not special
+    EXPECT_FALSE(isSingleSpecialToken(*qwen3Tokenizer, "</think>"));
+    EXPECT_TRUE(isSingleSpecialToken(*qwen3Tokenizer, "<|im_start|>"));
+    EXPECT_FALSE(isSingleSpecialToken(*qwen3Tokenizer, "<|im_start|>assistant"));  // multi-token
+    EXPECT_FALSE(isSingleSpecialToken(*qwen3Tokenizer, "hello"));
+    EXPECT_FALSE(isSingleSpecialToken(*qwen3Tokenizer, ""));
+}
+
+TEST_F(Qwen3OutputParserTest, PlainTextThinkTagsKeepTextConfig) {
+    ovms::ModelGenerationContext context;
+    context.reasoning.tagsAreSpecialTokens = hasSingleSpecialTokenTags(*qwen3Tokenizer, Qwen3ReasoningParser::getDefaultReasoningParsingConfig());
+    EXPECT_FALSE(*context.reasoning.tagsAreSpecialTokens);
+    Qwen3ReasoningParser parser(*qwen3Tokenizer, std::nullopt, context);
+    EXPECT_TRUE(parser.getParsingConfig().tokenIdStartTags.empty());
+    EXPECT_FALSE(parser.getParsingConfig().needsSpecialTokens);
+    EXPECT_TRUE(parser.getResolvedStartTokenToTag().empty());
+}
+
+TEST_F(Qwen3OutputParserTest, DetectionOnlyAddsSpecialTokenSettings) {
+    OutputParsingConfig config;
+    config.startTags = {"<think>"};
+    config.endTags = {"</think>"};
+    EXPECT_FALSE(hasSingleSpecialTokenTags(*qwen3Tokenizer, config));
+    config.endTags = {"<|im_end|>"};
+    EXPECT_TRUE(hasSingleSpecialTokenTags(*qwen3Tokenizer, config));
+    config.startTags = {"<|im_start|>assistant"};  // multi-token
+    config.endTags = {"</think>"};
+    EXPECT_FALSE(hasSingleSpecialTokenTags(*qwen3Tokenizer, config));
+
+    config.startTags = {"<think>"};
+    for (const std::optional<bool> flag : {std::optional<bool>{}, std::optional<bool>{false}}) {
+        const auto unchanged = withDetectedSpecialTokens(config, flag);
+        EXPECT_TRUE(unchanged.tokenIdStartTags.empty());
+        EXPECT_FALSE(unchanged.needsSpecialTokens);
+    }
+    const auto detected = withDetectedSpecialTokens(config, true);
+    EXPECT_EQ(detected.tokenIdStartTags, std::vector<std::string>{"<think>"});
+    EXPECT_TRUE(detected.needsSpecialTokens);
+
+    config.tokenIdStartTags = {"<think>"};
+    config.needsSpecialTokens = true;
+    const auto kept = withDetectedSpecialTokens(config, false);
+    EXPECT_EQ(kept.tokenIdStartTags, std::vector<std::string>{"<think>"});
+    EXPECT_TRUE(kept.needsSpecialTokens);
+    EXPECT_EQ(withDetectedSpecialTokens(config, true).tokenIdStartTags, std::vector<std::string>{"<think>"});
+}
+
+TEST_F(Qwen3OutputParserTest, ParserUsesSpecialTagsFlagFromContextWithoutProbing) {
+    ovms::ModelGenerationContext context;
+    context.reasoning.tagsAreSpecialTokens = true;
+    Qwen3ReasoningParser parser(*qwen3Tokenizer, std::nullopt, context);
+    EXPECT_EQ(parser.getParsingConfig().tokenIdStartTags, std::vector<std::string>{"<think>"});
+    EXPECT_TRUE(parser.getParsingConfig().needsSpecialTokens);
+
+    Qwen3ReasoningParser noContextParser(*qwen3Tokenizer, std::nullopt, ovms::ModelGenerationContext{});
+    EXPECT_TRUE(noContextParser.getParsingConfig().tokenIdStartTags.empty());
+    EXPECT_FALSE(noContextParser.getParsingConfig().needsSpecialTokens);
+}
+
+TEST_F(Qwen3OutputParserTest, ConfigOverrideIsNotProbed) {
+    OutputParsingConfig config;
+    config.startTags = {"<|im_start|>"};
+    config.endTags = {"<|im_end|>"};
+    ovms::ModelGenerationContext context;
+    context.reasoning.tagsAreSpecialTokens = true;
+    Qwen3ReasoningParser parser(*qwen3Tokenizer, config, context);
+    EXPECT_TRUE(parser.getParsingConfig().tokenIdStartTags.empty());
+    EXPECT_FALSE(parser.getParsingConfig().needsSpecialTokens);
+}
+
+class Qwen3SpecialThinkTokensTest : public ::testing::Test {
+protected:
+    static inline std::unique_ptr<ov::genai::Tokenizer> tokenizer;
+
+    static void SetUpTestSuite() {
+        try {
+            tokenizer = std::make_unique<ov::genai::Tokenizer>(specialThinkTokenizerPath);
+        } catch (const std::exception& e) {
+            FAIL() << "Failed to initialize tokenizer: " << e.what();
+        }
+    }
+
+    static void TearDownTestSuite() {
+        tokenizer.reset();
+    }
+
+    std::vector<int64_t> encode(const std::string& text) {
+        auto tensor = tokenizer->encode(text, ov::genai::add_special_tokens(false)).input_ids;
+        return std::vector<int64_t>(tensor.data<int64_t>(), tensor.data<int64_t>() + tensor.get_size());
+    }
+
+    ovms::ModelGenerationContext context;
+
+    void SetUp() override {
+        context.reasoning.tagsAreSpecialTokens = hasSingleSpecialTokenTags(*tokenizer, Qwen3ReasoningParser::getDefaultReasoningParsingConfig());
+    }
+};
+
+TEST_F(Qwen3SpecialThinkTokensTest, ProbeDetectsSpecialThinkTags) {
+    EXPECT_TRUE(isSingleSpecialToken(*tokenizer, "<think>"));
+    EXPECT_TRUE(isSingleSpecialToken(*tokenizer, "</think>"));
+    Qwen3ReasoningParser parser(*tokenizer, std::nullopt, context);
+    EXPECT_TRUE(parser.getParsingConfig().needsSpecialTokens);
+    EXPECT_EQ(parser.getResolvedStartTokenToTag().size(), 1);
+}
+
+TEST_F(Qwen3SpecialThinkTokensTest, ReasoningExtractedWhenSpecialTokensSkipped) {
+    OutputParser outputParser(*tokenizer, "", "qwen3", EMPTY_TOOLS_SCHEMA, context);
+    std::vector<int64_t> tokens = encode("<think>");
+    for (const auto& part : {encode("Thinking about it"), encode("</think>"), encode("The answer")}) {
+        tokens.insert(tokens.end(), part.begin(), part.end());
+    }
+    for (const bool userWantsSpecialTokens : {false, true}) {
+        ParsedOutput parsedOutput = ovms::test::parseWithStreamer(*tokenizer, outputParser, tokens, false, userWantsSpecialTokens);
+        EXPECT_EQ(parsedOutput.reasoning, "Thinking about it") << userWantsSpecialTokens;
+        EXPECT_EQ(parsedOutput.content, "The answer") << userWantsSpecialTokens;
+    }
 }
 
 TEST_F(Qwen3OutputParserTest, ParseToolCallOutputWithSingleToolCallNoThinking) {
@@ -573,8 +732,10 @@ std::string docToString(const ovms::Delta& delta) {
     return ovms::test::deltaToJson(delta);
 }
 
-ovms::ReasoningGenerationContext determineQwen3Context(const std::string& prompt) {
-    return ovms::determineReasoningContext(ovms::getDefaultReasoningParsingConfig("qwen3"), prompt);
+ovms::ModelGenerationContext determineQwen3Context(const std::string& prompt) {
+    auto context = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("qwen3"), prompt);
+    context.renderedPrompt = {};
+    return context;
 }
 }  // namespace
 
@@ -583,7 +744,7 @@ ovms::ReasoningGenerationContext determineQwen3Context(const std::string& prompt
 TEST_F(Qwen3OutputParserTest, ImplicitStart_DetectsPromptEndingWithThinkTag) {
     // Prompt ends with the bare start tag - typical Qwen3 enable_thinking=true rendering.
     const auto context = determineQwen3Context("<|im_start|>user\nhi<|im_end|>\n<|im_start|>assistant\n<think>");
-    outputParser->setImplicitReasoningStart(context.implicitStart);
+    outputParser->setImplicitReasoningStart(context.reasoning.implicitStart);
     std::string input = "reasoning body</think>visible answer";
     auto generatedTensor = qwen3Tokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
     std::vector<int64_t> generatedTokens(generatedTensor.data<int64_t>(), generatedTensor.data<int64_t>() + generatedTensor.get_size());
@@ -598,7 +759,7 @@ TEST_F(Qwen3OutputParserTest, ImplicitStart_DetectsPromptEndingWithThinkTagAndTr
     // suffix with the start of "</think>", the streamer's FOUND_INCOMPLETE hold-back may
     // deliver e.g. "...ing</think>" in one chunk. The parser must emit the pre-tag text.
     const auto context = determineQwen3Context("<|im_start|>assistant\n<think>\n");
-    outputParser->setImplicitReasoningStart(context.implicitStart);
+    outputParser->setImplicitReasoningStart(context.reasoning.implicitStart);
     std::string input = "reasoning</think>answer";
     auto generatedTensor = qwen3Tokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
     std::vector<int64_t> generatedTokens(generatedTensor.data<int64_t>(), generatedTensor.data<int64_t>() + generatedTensor.get_size());
@@ -611,7 +772,7 @@ TEST_F(Qwen3OutputParserTest, ImplicitStart_DoesNotTriggerOnUnrelatedPromptSuffi
     // Prompt does not end with <think> (e.g. enable_thinking=false renders "<think>\n\n</think>\n\n"
     // then ends with assistant header). Implicit start must NOT activate.
     const auto context = determineQwen3Context("<|im_start|>assistant\n");
-    outputParser->setImplicitReasoningStart(context.implicitStart);
+    outputParser->setImplicitReasoningStart(context.reasoning.implicitStart);
     std::string input = "plain answer without any tags";
     auto generatedTensor = qwen3Tokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
     std::vector<int64_t> generatedTokens(generatedTensor.data<int64_t>(), generatedTensor.data<int64_t>() + generatedTensor.get_size());
@@ -622,7 +783,7 @@ TEST_F(Qwen3OutputParserTest, ImplicitStart_DoesNotTriggerOnUnrelatedPromptSuffi
 
 TEST_F(Qwen3OutputParserTest, ImplicitStart_EmptyPromptDoesNotActivate) {
     const auto context = determineQwen3Context("");
-    outputParser->setImplicitReasoningStart(context.implicitStart);
+    outputParser->setImplicitReasoningStart(context.reasoning.implicitStart);
     std::string input = "no reasoning, just content";
     auto generatedTensor = qwen3Tokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
     std::vector<int64_t> generatedTokens(generatedTensor.data<int64_t>(), generatedTensor.data<int64_t>() + generatedTensor.get_size());
@@ -633,12 +794,13 @@ TEST_F(Qwen3OutputParserTest, ImplicitStart_EmptyPromptDoesNotActivate) {
 
 TEST_F(Qwen3OutputParserTest, ImplicitStart_NoReasoningParserIsNoOp) {
     // When no reasoning parser is configured the call must not affect parsing behavior.
-    auto parserWithoutReasoning = std::make_unique<OutputParser>(*qwen3Tokenizer, "hermes3", "", EMPTY_TOOLS_SCHEMA);
-    const auto context = determineReasoningContext(getDefaultReasoningParsingConfig(""), "<|im_start|>assistant\n<think>");
-    EXPECT_FALSE(context.implicitStart);
-    EXPECT_TRUE(context.begin.empty());
-    EXPECT_TRUE(context.end.empty());
-    parserWithoutReasoning->setImplicitReasoningStart(context.implicitStart);
+    auto parserWithoutReasoning = std::make_unique<OutputParser>(*qwen3Tokenizer, "hermes3", "", EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
+    const std::string prompt = "<|im_start|>assistant\n<think>";
+    const auto context = determineModelGenerationContext(getDefaultReasoningParsingConfig(""), prompt);
+    EXPECT_FALSE(context.reasoning.implicitStart);
+    EXPECT_TRUE(context.reasoning.begin.empty());
+    EXPECT_TRUE(context.reasoning.end.empty());
+    parserWithoutReasoning->setImplicitReasoningStart(context.reasoning.implicitStart);
     std::string input = "regular content";
     auto generatedTensor = qwen3Tokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
     std::vector<int64_t> generatedTokens(generatedTensor.data<int64_t>(), generatedTensor.data<int64_t>() + generatedTensor.get_size());
@@ -649,18 +811,18 @@ TEST_F(Qwen3OutputParserTest, ImplicitStart_NoReasoningParserIsNoOp) {
 
 TEST_F(Qwen3OutputParserTest, ResponseFormatContextMatchesImplicitAndCompletedPrompt) {
     const auto implicit = determineQwen3Context("<|im_start|>assistant\n<think>\n");
-    EXPECT_EQ(implicit.begin, "<think>");
-    EXPECT_EQ(implicit.end, "</think>");
-    EXPECT_TRUE(implicit.implicitStart);
-    EXPECT_FALSE(implicit.completedInPrompt);
+    EXPECT_EQ(implicit.reasoning.begin, "<think>");
+    EXPECT_EQ(implicit.reasoning.end, "</think>");
+    EXPECT_TRUE(implicit.reasoning.implicitStart);
+    EXPECT_FALSE(implicit.reasoning.completedInPrompt);
     const auto completed = determineQwen3Context("<|im_start|>assistant\n<think>\n\n</think>\n\n");
-    EXPECT_FALSE(completed.implicitStart);
-    EXPECT_TRUE(completed.completedInPrompt);
+    EXPECT_FALSE(completed.reasoning.implicitStart);
+    EXPECT_TRUE(completed.reasoning.completedInPrompt);
 }
 
 TEST_F(Qwen3OutputParserTest, DeterminingReasoningContextDoesNotChangeParserState) {
     const auto context = determineQwen3Context("<|im_start|>assistant\n<think>\n");
-    EXPECT_TRUE(context.implicitStart);
+    EXPECT_TRUE(context.reasoning.implicitStart);
     const auto delta = outputParser->parseChunk("answer", {}, false, ov::genai::GenerationFinishReason::NONE);
     ASSERT_TRUE(delta.has_value());
     EXPECT_EQ(docToString(*delta), R"({"delta":{"content":"answer"}})");
@@ -668,7 +830,7 @@ TEST_F(Qwen3OutputParserTest, DeterminingReasoningContextDoesNotChangeParserStat
 
 TEST_F(Qwen3OutputParserTest, ImplicitThinkingWithJsonAnswerSeparatesReasoningAndContent) {
     const auto context = determineQwen3Context("<|im_start|>assistant\n<think>\n");
-    outputParser->setImplicitReasoningStart(context.implicitStart);
+    outputParser->setImplicitReasoningStart(context.reasoning.implicitStart);
     const std::string output = R"(7 has no divisors except 1 and 7.</think>{"answer":"Yes"})";
     const auto encoded = qwen3Tokenizer->encode(output, ov::genai::add_special_tokens(false)).input_ids;
     const std::vector<int64_t> tokens(encoded.data<int64_t>(), encoded.data<int64_t>() + encoded.get_size());
@@ -683,7 +845,7 @@ TEST_F(Qwen3OutputParserTest, ImplicitThinkingWithJsonAnswerSeparatesReasoningAn
 TEST_F(Qwen3OutputParserTest, ImplicitStart_UnaryReasoningOnlyOutputBecomesReasoning) {
     // Model finishes before emitting </think> - entire output is reasoning, content empty.
     const auto context = determineQwen3Context("<|im_start|>assistant\n<think>\n");
-    outputParser->setImplicitReasoningStart(context.implicitStart);
+    outputParser->setImplicitReasoningStart(context.reasoning.implicitStart);
     std::string input = "still thinking when generation stopped";
     auto generatedTensor = qwen3Tokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
     std::vector<int64_t> generatedTokens(generatedTensor.data<int64_t>(), generatedTensor.data<int64_t>() + generatedTensor.get_size());
@@ -694,7 +856,7 @@ TEST_F(Qwen3OutputParserTest, ImplicitStart_UnaryReasoningOnlyOutputBecomesReaso
 
 TEST_F(Qwen3OutputParserTest, ImplicitStart_UnarySplitsOnEndTag) {
     const auto context = determineQwen3Context("<|im_start|>assistant\n<think>\n");
-    outputParser->setImplicitReasoningStart(context.implicitStart);
+    outputParser->setImplicitReasoningStart(context.reasoning.implicitStart);
     std::string input = "let me think</think>final answer";
     auto generatedTensor = qwen3Tokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
     std::vector<int64_t> generatedTokens(generatedTensor.data<int64_t>(), generatedTensor.data<int64_t>() + generatedTensor.get_size());
@@ -708,7 +870,7 @@ TEST_F(Qwen3OutputParserTest, ImplicitStart_UnaryExplicitThinkInOutputStillHonor
     // <think> in its output, the tag is literal reasoning content — we are already in
     // REASONING phase so there is no phase transition to trigger.
     const auto context = determineQwen3Context("<|im_start|>assistant\n<think>\n");
-    outputParser->setImplicitReasoningStart(context.implicitStart);
+    outputParser->setImplicitReasoningStart(context.reasoning.implicitStart);
     std::string input = "prefix<think>inner</think>suffix";
     auto generatedTensor = qwen3Tokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
     std::vector<int64_t> generatedTokens(generatedTensor.data<int64_t>(), generatedTensor.data<int64_t>() + generatedTensor.get_size());
@@ -721,7 +883,7 @@ TEST_F(Qwen3OutputParserTest, NoImplicitStart_UnaryMissingStartTagDoesNotExtract
     // Baseline regression: when detect did NOT activate implicit start, output that lacks
     // a start tag must NOT have any reasoning extracted - everything stays in content.
     const auto context = determineQwen3Context("<|im_start|>assistant\n");
-    outputParser->setImplicitReasoningStart(context.implicitStart);
+    outputParser->setImplicitReasoningStart(context.reasoning.implicitStart);
     std::string input = "leaked reasoning</think>and answer";
     auto generatedTensor = qwen3Tokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
     std::vector<int64_t> generatedTokens(generatedTensor.data<int64_t>(), generatedTensor.data<int64_t>() + generatedTensor.get_size());
@@ -736,7 +898,7 @@ TEST_F(Qwen3OutputParserTest, ImplicitStart_StreamingStartsInReasoningPhase) {
     // With implicit start the very first chunks must be emitted as reasoning_content deltas
     // without waiting for a <think> start tag.
     const auto context = determineQwen3Context("<|im_start|>assistant\n<think>\n");
-    outputParser->setImplicitReasoningStart(context.implicitStart);
+    outputParser->setImplicitReasoningStart(context.reasoning.implicitStart);
     std::vector<std::pair<std::string, std::optional<std::string>>> chunks{
         {"Let ", "{\"delta\":{\"reasoning_content\":\"Let \"}}"},
         {"me ", "{\"delta\":{\"reasoning_content\":\"me \"}}"},
@@ -759,7 +921,7 @@ TEST_F(Qwen3OutputParserTest, ImplicitStart_StreamingStartsInReasoningPhase) {
 TEST_F(Qwen3OutputParserTest, ImplicitStart_StreamingNoEndTagAllReasoning) {
     // Model finishes while still inside reasoning - every chunk stays reasoning_content.
     const auto context = determineQwen3Context("<|im_start|>assistant\n<think>\n");
-    outputParser->setImplicitReasoningStart(context.implicitStart);
+    outputParser->setImplicitReasoningStart(context.reasoning.implicitStart);
     std::vector<std::pair<std::string, std::string>> chunks{
         {"deep ", "{\"delta\":{\"reasoning_content\":\"deep \"}}"},
         {"reasoning ", "{\"delta\":{\"reasoning_content\":\"reasoning \"}}"},
@@ -776,7 +938,7 @@ TEST_F(Qwen3OutputParserTest, ImplicitStart_StreamingNoEndTagAllReasoning) {
 TEST_F(Qwen3OutputParserTest, ImplicitStart_StreamingHandlesEndTagSplitAcrossChunks) {
     // Incomplete </think> at the end of the chunk must be buffered until the rest arrives.
     const auto context = determineQwen3Context("<|im_start|>assistant\n<think>\n");
-    outputParser->setImplicitReasoningStart(context.implicitStart);
+    outputParser->setImplicitReasoningStart(context.reasoning.implicitStart);
     auto doc = outputParser->parseChunk("thinking", {}, false, ov::genai::GenerationFinishReason::NONE);
     ASSERT_TRUE(doc.has_value());
     EXPECT_EQ(docToString(*doc), "{\"delta\":{\"reasoning_content\":\"thinking\"}}");
@@ -798,7 +960,7 @@ TEST_F(Qwen3OutputParserTest, NoImplicitStart_StreamingFirstChunkIsContent) {
     // Baseline: without implicit start, output that does not begin with <think> is treated
     // as plain content from the first chunk (preserves pre-existing behavior).
     const auto context = determineQwen3Context("<|im_start|>assistant\n");
-    outputParser->setImplicitReasoningStart(context.implicitStart);
+    outputParser->setImplicitReasoningStart(context.reasoning.implicitStart);
     auto doc = outputParser->parseChunk("hello", {}, false, ov::genai::GenerationFinishReason::NONE);
     ASSERT_TRUE(doc.has_value());
     EXPECT_EQ(docToString(*doc), "{\"delta\":{\"content\":\"hello\"}}");

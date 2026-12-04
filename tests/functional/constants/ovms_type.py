@@ -33,7 +33,10 @@ OVMS_BINARY_DEPENDENCIES = {
     OsType.Ubuntu22: "libcurl4-openssl-dev libpugixml1v5 libtbb12 libxml2",
     OsType.Ubuntu24: "libcurl4-openssl-dev libpugixml1v5 libtbb12 libxml2",
     OsType.Ubuntu26: "libcurl4-openssl-dev libpugixml1v5 libtbb12 libxml2-16",
-    OsType.Redhat: "https://mirror.stream.centos.org/9-stream/AppStream/x86_64/os/Packages/tbb-2020.3-8.el9.x86_64.rpm",
+    OsType.Redhat9: "https://mirror.stream.centos.org/9-stream/AppStream/x86_64/os/Packages/"
+                    "tbb-2020.3-8.el9.x86_64.rpm",
+    OsType.Redhat10: "https://mirror.stream.centos.org/10-stream/AppStream/x86_64/os/Packages/"
+                     "tbb-2020.3-8.el10.x86_64.rpm",
 }
 
 
@@ -42,8 +45,8 @@ OVMS_BINARY_PACKAGE_EXTENSIONS = (".tar.gz", ".zip")
 
 OVMS_CAPI_DEPENDENCIES = OVMS_BINARY_DEPENDENCIES
 
-OVMS_CAPI_UBUNTU_CPU_TOOLS = "build-essential ca-certificates"
-OVMS_CAPI_UBUNTU_GPU_TOOLS = "clinfo curl"
+OVMS_CAPI_UBUNTU_CPU_TOOLS = "build-essential ca-certificates curl"
+OVMS_CAPI_UBUNTU_GPU_TOOLS = "clinfo"
 OVMS_CAPI_UBUNTU_OPENCL_TOOLS = "opencl-clhpp-headers opencl-c-headers intel-opencl-icd"
 OVMS_CAPI_UBUNTU_VA_TOOLS = "gpg"
 
@@ -52,7 +55,8 @@ OVMS_CAPI_TOOLS_DEPENDENCIES = {
         OsType.Ubuntu26: OVMS_CAPI_UBUNTU_CPU_TOOLS,
         OsType.Ubuntu24: OVMS_CAPI_UBUNTU_CPU_TOOLS,
         OsType.Ubuntu22: OVMS_CAPI_UBUNTU_CPU_TOOLS,
-        OsType.Redhat: "",
+        OsType.Redhat9: "",
+        OsType.Redhat10: "",
     },
     TargetDevice.GPU: {
         OsType.Ubuntu26: " ".join([
@@ -73,6 +77,7 @@ OVMS_CAPI_TOOLS_DEPENDENCIES = {
             OVMS_CAPI_UBUNTU_OPENCL_TOOLS,
             OVMS_CAPI_UBUNTU_VA_TOOLS,
         ]),
-        OsType.Redhat: "",
+        OsType.Redhat9: "",
+        OsType.Redhat10: "",
     }
 }
