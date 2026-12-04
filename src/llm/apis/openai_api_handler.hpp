@@ -37,6 +37,7 @@
 #pragma warning(pop)
 #include "../io_processing/output_parser.hpp"
 #include "../io_processing/input_request.hpp"
+#include "../io_processing/text_generation_response.hpp"
 #include "openai_request.hpp"
 
 // Forward declarations for types only used by reference in virtual method signatures
@@ -87,13 +88,6 @@ struct CompletionUsageStatistics {
     }
 };
 
-// Per-choice raw token data needed to build logprob objects in unary responses.
-// populated in GenAiServable::prepareCompleteResponse from GenerationOutput.
-struct UnaryChoiceLogprobs {
-    std::vector<int64_t> generatedIds;
-    std::vector<float> logProbs;
-};
-
 // Abstract base class for OpenAI API handlers.
 // Holds common state (request, doc, tokenizer, usage, output parser) and implements
 // shared parsing logic. Endpoint-specific parsing and serialization are pure virtual.
@@ -125,7 +119,6 @@ protected:
 
     virtual absl::Status parseRequestImpl(std::optional<uint32_t> maxTokensLimit, uint32_t bestOfLimit, std::optional<uint32_t> maxModelLength,
         std::optional<std::string> allowedLocalMediaPath, std::optional<std::vector<std::string>> allowedMediaDomains) = 0;
-
     // Shared parsing helpers
     absl::Status parseCommonPart(std::optional<uint32_t> maxTokensLimit, uint32_t bestOfLimit, std::optional<uint32_t> maxModelLength);
     absl::Status parseResponseFormat();
@@ -173,6 +166,7 @@ public:
     std::optional<std::string> getPrompt() const;
     std::optional<int> getNumReturnSequences() const;
     StreamOptions getStreamOptions() const;
+    // Parsed history is consumed during task extraction; access only beforehand.
     ov::genai::ChatHistory& getChatHistory();
     std::optional<int> getMaxTokens() const;
     std::optional<std::string> getResponseFormat() const;
@@ -181,8 +175,9 @@ public:
     std::string getModel() const;
     std::string getToolChoice() const;
     const std::shared_ptr<OutputParser>& getOutputParser() const;
-    /** Extracts input and template context from the parsed request without configuring generation. */
-    absl::StatusOr<InputRequest> extractInputRequest();
+    // Typed entry point for the prototype; currently delegates to the existing virtual
+    // serializer. Endpoint handlers can migrate to the task response directly later.
+    std::string serializeUnaryResponse(const TextGenerationResponse& response);
 
     /** Constructs output parsers after generation setup and applies the detected prompt state. */
     void initOutputParser(const ModelGenerationContext& generationContext, std::string contentParserName = {});
@@ -240,6 +235,13 @@ public:
     // Endpoint-specific error payload for a streaming generation failure.
     // The default preserves lifecycle-based Responses API failure serialization.
     virtual std::string serializeStreamingError(const std::string& errorMessage);
+};
+
+class OpenAITextGenerationHandler : public OpenAIApiHandler {
+public:
+    using OpenAIApiHandler::OpenAIApiHandler;
+
+    absl::StatusOr<TextGenerationRequest> extractRequest();
 };
 
 // Free functions shared across handlers

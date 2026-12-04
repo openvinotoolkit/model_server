@@ -3137,7 +3137,7 @@ cc_library(
     linkstatic = 1,
     alwayslink = True,
     srcs = glob(
-        ["test/llm/input_processing/*_test.cpp"],
+        ["test/llm/input_processing/*_test.cpp", "test/llm/input_processing/processor_test_utils.hpp"],
         exclude = ["test/llm/input_processing/input_processing_integration_test.cpp"],
     ),
     deps = [

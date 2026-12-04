@@ -26,7 +26,7 @@ namespace ovms {
 // Must run before ChatTemplateProcessor and after Image/Audio decoding processors.
 class TextContentNormalizationProcessor : public BaseInputProcessor {
 public:
-    absl::Status process(InputRequest& req) override;
+    absl::Status process(TextGenerationRequest& request, PipelineInput& pipelineInput) override;
 };
 
 }  // namespace ovms

@@ -32,12 +32,12 @@ ImageDecodingProcessor::ImageDecodingProcessor(
     allowedLocalMediaPath(std::move(allowedLocalMediaPath)),
     allowedMediaDomains(std::move(allowedMediaDomains)) {}
 
-absl::Status ImageDecodingProcessor::process(InputRequest& req) {
-    if (!std::holds_alternative<ov::genai::ChatHistory>(req.input)) {
+absl::Status ImageDecodingProcessor::process(TextGenerationRequest& request, PipelineInput& pipelineInput) {
+    if (!std::holds_alternative<ov::genai::ChatHistory>(request.input)) {
         return absl::Status(absl::StatusCode::kInternal,
             "ImageDecodingProcessor received input that is not a ChatHistory");
     }
-    auto& chatHistory = std::get<ov::genai::ChatHistory>(req.input);
+    auto& chatHistory = std::get<ov::genai::ChatHistory>(request.input);
 
     // Injection guard: reject requests that already contain image tags to
     // prevent prompt injection via pre-baked tags.
@@ -78,11 +78,11 @@ absl::Status ImageDecodingProcessor::process(InputRequest& req) {
             if (type == "image_url") {
                 const auto url = part["image_url"]["url"].as_string().value_or("");
                 auto imageResult = fetchAndDecodeImage(url, allowedLocalMediaPath, allowedMediaDomains,
-                    req.totalDecodedPixels, maxAllowedImagePixels);
+                    pipelineInput.totalDecodedPixels, maxAllowedImagePixels);
                 if (!imageResult.ok()) {
                     return imageResult.status();
                 }
-                req.inputImages.push_back(std::move(imageResult).value());
+                pipelineInput.inputImages.push_back(std::move(imageResult).value());
                 std::string tag = "<ov_genai_image_" + std::to_string(imageIndex++) + ">";
                 ov::genai::JsonContainer textEntry({{"type", "text"}, {"text", tag}});
                 content[j] = textEntry;

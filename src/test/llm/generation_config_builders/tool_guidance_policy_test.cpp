@@ -21,6 +21,32 @@
 using namespace ovms;
 using namespace ovms::test;
 
+TEST(ToolGuidancePolicyTest, TextGenerationOptionsPreserveSamplingAndToolGuidance) {
+    OpenAIRequest request;
+    request.maxTokens = 17;
+    request.temperature = 0.5f;
+    request.logprobschat = 2;
+    request.skipSpecialTokens = false;
+    request.toolChoice = ToolChoiceMode::Required;
+    request.toolNameSchemaMap.emplace("weather", ToolSchemaWrapper{nullptr, R"({"type":"object"})"});
+
+    const TextGenerationOptions options = request.toTextGenerationOptions();
+    request.toolNameSchemaMap.clear();
+    ASSERT_EQ(options.toolSchemas.size(), 1u);
+    EXPECT_EQ(options.toolSchemas.at("weather"), R"({"type":"object"})");
+    EXPECT_TRUE(options.returnLogprobs);
+    EXPECT_FALSE(options.skipSpecialTokens);
+    EXPECT_EQ(options.toolChoice, ToolChoiceMode::Required);
+
+    GenerationConfigBuilder builder{{}, "mistral", false, DecodingMethod::STANDARD};
+    builder.parseConfigFromRequest(options);
+    builder.configureStructuredGeneration(options, {}, "");
+    EXPECT_EQ(builder.getConfig().max_new_tokens, 17u);
+    EXPECT_FLOAT_EQ(builder.getConfig().temperature, 0.5f);
+    EXPECT_EQ(builder.getConfig().logprobs, 1);
+    EXPECT_TRUE(builder.getConfig().structured_output_config.has_value());
+}
+
 TEST(ToolGuidancePolicyTest, ExplicitChoicesRequireGuidanceBuilder) {
     const std::vector<ToolGuidanceInput> inputs{
         {ToolChoiceMode::Required, ServerGuidance::Disabled, PromptState::NotApplicable,
