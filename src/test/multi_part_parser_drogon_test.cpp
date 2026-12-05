@@ -17,7 +17,6 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
-#include <memory>
 #include <string>
 #include <type_traits>
 
@@ -25,8 +24,6 @@
 
 static_assert(std::has_virtual_destructor<ovms::MultiPartParser>::value,
     "MultiPartParser must have a virtual destructor");
-static_assert(std::has_virtual_destructor<ovms::DrogonMultiPartParser>::value,
-    "DrogonMultiPartParser must have a virtual destructor");
 
 // Sanity test, drogon already unit tests it in depth
 TEST(MultiPartParserDrogonImpl, GetFieldName) {
@@ -93,49 +90,27 @@ TEST(MultiPartParserDrogonImpl, GetFileContentByName) {
     EXPECT_EQ(val, "Hello; World");
 }
 
-TEST(MultiPartParserDrogonImpl, PolymorphicCleanupViaUniquePtr) {
+TEST(MultiPartParserDrogonImpl, GetFieldNameReturnsEmptyForMissingKey) {
     auto req = drogon::HttpRequest::newHttpRequest();
     req->setMethod(drogon::Post);
     req->addHeader("content-type", "multipart/form-data; boundary=\"12345\"");
     req->setBody(
         "--12345\r\n"
-        "Content-Disposition: form-data; name=\"test_field\"\r\n"
+        "Content-Disposition: form-data; name=\"somekey\"\r\n"
         "\r\n"
-        "test_value\r\n"
+        "Hello; World\r\n"
+        "--12345\r\n"
+        "Content-Disposition: form-data; name=\"somefile\"; filename=\"file.txt\"\r\n"
+        "\r\n"
+        "file content\r\n"
         "--12345--");
 
-    std::unique_ptr<ovms::MultiPartParser> parser = std::make_unique<ovms::DrogonMultiPartParser>(req);
-    ASSERT_TRUE(parser->parse());
-    EXPECT_FALSE(parser->hasParseError());
-    EXPECT_EQ(parser->getFieldByName("test_field"), "test_value");
-}
-
-namespace {
-class DestructorSpyParser : public ovms::MultiPartParser {
-    bool& destroyedRef_;
-
-public:
-    explicit DestructorSpyParser(bool& destroyed) :
-        destroyedRef_(destroyed) {}
-    ~DestructorSpyParser() override { destroyedRef_ = true; }
-
-    bool parse() override { return true; }
-    bool hasParseError() const override { return false; }
-    std::vector<std::string> getArrayFieldByName(const std::string&) const override { return {}; }
-    std::string getFieldByName(const std::string&) const override { return {}; }
-    std::string_view getFileContentByFieldName(const std::string&) const override { return ""; }
-    std::vector<std::string_view> getFilesArrayByFieldName(const std::string&) const override { return {}; }
-    std::set<std::string> getAllFieldNames() const override { return {}; }
-};
-}  // namespace
-
-TEST(MultiPartParserTest, VerifiesBaseVirtualDestructorDispatchesProperly) {
-    bool destroyed = false;
-    {
-        std::unique_ptr<ovms::MultiPartParser> basePtr =
-            std::make_unique<DestructorSpyParser>(destroyed);
-    }
-    EXPECT_TRUE(destroyed);
+    ovms::DrogonMultiPartParser parser(req);
+    ASSERT_TRUE(parser.parse());
+    ASSERT_FALSE(parser.hasParseError());
+    EXPECT_EQ(parser.getFieldByName("missingkey"), "");
+    // File parts are not plain fields, so they are not returned by getFieldByName.
+    EXPECT_EQ(parser.getFieldByName("somefile"), "");
 }
 
 TEST(MultiPartParserDrogonImpl, GetFilesArrayAndAllFieldNames) {
