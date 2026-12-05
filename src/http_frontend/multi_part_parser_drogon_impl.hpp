@@ -39,8 +39,6 @@ public:
     DrogonMultiPartParser(const drogon::HttpRequestPtr& request) :
         request(request) {}
 
-    ~DrogonMultiPartParser() override = default;
-
     bool parse() override;
 
     bool hasParseError() const override;
