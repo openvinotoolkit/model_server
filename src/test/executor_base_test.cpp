@@ -28,6 +28,13 @@
 
 #include "../executor_base.hpp"
 #include "../executor_failure.hpp"
+#include "../grpc_utils.hpp"
+#include "../http_rest_api_handler.hpp"
+#include "../status.hpp"
+#if (MEDIAPIPE_DISABLE == 0)
+#include "../audio/speech_to_text/s2t_executor.hpp"
+#include "../mediapipe_internal/mediapipegraphexecutor.hpp"
+#endif
 
 using namespace ovms;
 
@@ -84,6 +91,18 @@ struct FakeExecutor : public Executor<FakeRequest> {
         request->deltaChannel.signalComplete();
     }
 };
+
+// Failed executors are recorded process-wide for the server liveness, so a test that fails an executor
+// must not leave the record behind for the tests that follow it.
+class ClearExecutorFailureRegistry : public ::testing::EmptyTestEventListener {
+    void OnTestEnd(const ::testing::TestInfo&) override {
+        ExecutorFailureRegistry::instance().clear();
+    }
+};
+const bool clearRegistryListenerRegistered = [] {
+    ::testing::UnitTest::GetInstance()->listeners().Append(new ClearExecutorFailureRegistry);
+    return true;
+}();
 
 }  // namespace
 
@@ -217,3 +236,105 @@ TEST_F(ExecutorWrapperFailureTest, HealthyExecutorProcessesRequests) {
     EXPECT_TRUE(context->success);
     EXPECT_FALSE(wrapper.isFailed());
 }
+
+TEST(ExecutorFailureRegistryTest, FailedStateIsReportedUntilReset) {
+    auto& registry = ExecutorFailureRegistry::instance();
+    registry.clear();
+    ExecutorFailureState state;
+    EXPECT_FALSE(registry.anyFailed());
+    ASSERT_TRUE(state.markFailed("step failed"));
+    EXPECT_TRUE(registry.anyFailed());
+    ASSERT_EQ(registry.reasons().size(), 1u);
+    EXPECT_EQ(registry.reasons()[0], "step failed");
+
+    state.reset();
+    EXPECT_FALSE(state.isFailed());
+    EXPECT_FALSE(registry.anyFailed());
+    EXPECT_TRUE(state.markFailed("failed again"));
+    EXPECT_TRUE(registry.anyFailed());
+}
+
+TEST(ExecutorFailureRegistryTest, SecondMarkFailedDoesNotAddAnotherEntry) {
+    auto& registry = ExecutorFailureRegistry::instance();
+    registry.clear();
+    ExecutorFailureState state;
+    state.markFailed("first");
+    state.markFailed("second");
+    EXPECT_EQ(registry.reasons().size(), 1u);
+    state.reset();
+    EXPECT_FALSE(registry.anyFailed());
+}
+
+TEST(ExecutorFailureRegistryTest, EveryFailedExecutorIsTrackedIndependently) {
+    auto& registry = ExecutorFailureRegistry::instance();
+    registry.clear();
+    ExecutorFailureState first;
+    ExecutorFailureState second;
+    first.markFailed("a");
+    second.markFailed("b");
+    first.reset();
+    EXPECT_TRUE(registry.anyFailed());
+    second.reset();
+    EXPECT_FALSE(registry.anyFailed());
+}
+
+TEST(ExecutorFailureRegistryTest, FailureOutlivesTheDestroyedExecutorState) {
+    auto& registry = ExecutorFailureRegistry::instance();
+    registry.clear();
+    {
+        ExecutorFailureState state;
+        state.markFailed("servable was unloaded after failure");
+    }
+    EXPECT_TRUE(registry.anyFailed());
+    registry.clear();
+    EXPECT_FALSE(registry.anyFailed());
+}
+
+TEST_F(ExecutorWrapperFailureTest, ExecutorThreadFailureIsVisibleInRegistry) {
+    ExecutorFailureRegistry::instance().clear();
+    ExecutorWrapper<FakeExecutor> wrapper(logger, executor);
+    auto context = std::make_shared<FakeContext>();
+    ASSERT_TRUE(wrapper.addRequest(context).ok());
+    ASSERT_TRUE(isReady(context->finished));
+    EXPECT_TRUE(ExecutorFailureRegistry::instance().anyFailed());
+}
+
+TEST_F(ExecutorWrapperFailureTest, HealthyExecutorIsNotInRegistry) {
+    ExecutorFailureRegistry::instance().clear();
+    executor->shouldThrow = false;
+    ExecutorWrapper<FakeExecutor> wrapper(logger, executor);
+    auto context = std::make_shared<FakeContext>();
+    ASSERT_TRUE(wrapper.addRequest(context).ok());
+    ASSERT_TRUE(isReady(context->finished));
+    EXPECT_FALSE(ExecutorFailureRegistry::instance().anyFailed());
+}
+
+TEST(ExecutorFailureStatusMappingTest, FailedExecutorIsUnavailableForGrpcClients) {
+    EXPECT_EQ(ovms::grpc(Status(StatusCode::LLM_EXECUTOR_FAILED)).error_code(), ::grpc::StatusCode::UNAVAILABLE);
+}
+
+TEST(ExecutorFailureStatusMappingTest, OnlyFailedExecutorChangesHttpStatusOfStreamFailingBeforeFirstChunk) {
+    EXPECT_EQ(streamStartErrorHttpStatus(Status(StatusCode::LLM_EXECUTOR_FAILED)), HTTPStatusCode::SERVICE_UNAV);
+    EXPECT_EQ(streamStartErrorHttpStatus(Status(StatusCode::MEDIAPIPE_DEFINITION_NOT_LOADED_ANYMORE)), HTTPStatusCode::NOT_FOUND);
+    for (auto code : {StatusCode::MEDIAPIPE_EXECUTION_ERROR, StatusCode::MEDIAPIPE_PRECONDITION_FAILED, StatusCode::JSON_INVALID,
+             StatusCode::INTERNAL_ERROR, StatusCode::UNKNOWN_ERROR, StatusCode::MEDIAPIPE_DEFINITION_NOT_LOADED_YET,
+             StatusCode::SERVER_NOT_READY, StatusCode::INVALID_NO_OF_INPUTS}) {
+        EXPECT_EQ(streamStartErrorHttpStatus(Status(code)), HTTPStatusCode::BAD_REQUEST) << Status(code).string();
+    }
+}
+
+#if (MEDIAPIPE_DISABLE == 0)
+TEST(ExecutorFailureStatusMappingTest, UnavailableFromGraphBecomesExecutorFailedStatus) {
+    EXPECT_EQ(mediapipeAbslToOvmsStatus(absl::StatusCode::kUnavailable), StatusCode::LLM_EXECUTOR_FAILED);
+    EXPECT_EQ(mediapipeAbslToOvmsStatus(absl::StatusCode::kInternal), StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+    EXPECT_EQ(mediapipeAbslToOvmsStatus(absl::StatusCode::kInvalidArgument), StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+}
+
+TEST(ExecutorFailureHelperTest, FailedSttRequestCarriesExecutorFailedError) {
+    bool finishedCalled = false;
+    SttServableExecutionContext context({}, {}, nullptr, [&finishedCalled]() { finishedCalled = true; });
+    failRequest(context);
+    EXPECT_TRUE(finishedCalled);
+    EXPECT_THROW(context.finished.get(), ExecutorFailedError);
+}
+#endif

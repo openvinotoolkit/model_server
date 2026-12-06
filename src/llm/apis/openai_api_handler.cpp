@@ -106,7 +106,7 @@ std::string OpenAIApiHandler::serializeFailedEvent(const std::string& errorMessa
     return "";
 }
 
-std::string OpenAIApiHandler::serializeStreamingError(const std::string& errorMessage) {
+std::string OpenAIApiHandler::serializeStreamingError(const std::string& errorMessage, int httpStatusCode) {
     return serializeFailedEvent(errorMessage);
 }
 

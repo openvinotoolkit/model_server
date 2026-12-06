@@ -144,7 +144,16 @@ absl::Status ContinuousBatchingServable::scheduleExecution(std::shared_ptr<GenAi
         return executorFailedStatus(*properties->llmExecutorWrapper);
     }
 
-    auto status = addRequestToPipeline(cbExecutionContext);
+    absl::Status status;
+    try {
+        status = addRequestToPipeline(cbExecutionContext);
+    } catch (const std::exception&) {
+        // The pipeline may have failed between the check above and adding the request.
+        if (properties->llmExecutorWrapper && properties->llmExecutorWrapper->isFailed()) {
+            return executorFailedStatus(*properties->llmExecutorWrapper);
+        }
+        throw;
+    }
     if (!status.ok()) {
         return status;
     }

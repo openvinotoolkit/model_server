@@ -23,9 +23,11 @@
 #include <stdint.h>
 
 #include "../config.hpp"
+#include "../executor_failure.hpp"
 #include "../grpcservermodule.hpp"
 #include "../http_async_writer_interface.hpp"
 #include "../http_rest_api_handler.hpp"
+#include "../kfs_frontend/kfs_grpc_inference_service.hpp"
 #include "src/servable_management/servablemanagermodule.hpp"
 #include "../server.hpp"
 #include "src/status.hpp"
@@ -1770,6 +1772,50 @@ TEST_F(HttpRestApiHandlerTest, serverLive) {
     ovms::Status status = handler->dispatchToProcessor("", request, &response, comp, responseComponents, writer, multiPartParser);
 
     ASSERT_EQ(status, ovms::StatusCode::OK);
+}
+
+TEST_F(HttpRestApiHandlerTest, serverNotLiveWhileExecutorIsFailed) {
+    ovms::HttpRequestComponents comp;
+    comp.type = ovms::KFS_GetServerLive;
+    std::string request;
+    std::string response;
+    ovms::HttpResponseComponents responseComponents;
+    std::shared_ptr<ovms::HttpAsyncWriter> writer{nullptr};
+    std::shared_ptr<ovms::MultiPartParser> multiPartParser{nullptr};
+    ovms::ExecutorFailureState failure;
+    failure.markFailed("step failed");
+
+    ovms::Status status = handler->dispatchToProcessor("", request, &response, comp, responseComponents, writer, multiPartParser);
+    EXPECT_FALSE(status.ok()) << status.string();
+
+    // readiness is not affected by a failed executor
+    comp.type = ovms::KFS_GetServerReady;
+    status = handler->dispatchToProcessor("", request, &response, comp, responseComponents, writer, multiPartParser);
+    EXPECT_EQ(status, ovms::StatusCode::OK);
+
+    failure.reset();
+    comp.type = ovms::KFS_GetServerLive;
+    status = handler->dispatchToProcessor("", request, &response, comp, responseComponents, writer, multiPartParser);
+    EXPECT_EQ(status, ovms::StatusCode::OK);
+    ovms::ExecutorFailureRegistry::instance().clear();
+}
+
+TEST_F(HttpRestApiHandlerTest, grpcServerNotLiveWhileExecutorIsFailed) {
+    ovms::KFSInferenceServiceImpl service(*server);
+    ::inference::ServerLiveRequest request;
+    ::inference::ServerLiveResponse response;
+    ASSERT_TRUE(service.ServerLive(nullptr, &request, &response).ok());
+    ASSERT_TRUE(response.live());
+
+    ovms::ExecutorFailureState failure;
+    failure.markFailed("step failed");
+    EXPECT_TRUE(service.ServerLive(nullptr, &request, &response).ok());
+    EXPECT_FALSE(response.live());
+
+    failure.reset();
+    EXPECT_TRUE(service.ServerLive(nullptr, &request, &response).ok());
+    EXPECT_TRUE(response.live());
+    ovms::ExecutorFailureRegistry::instance().clear();
 }
 
 TEST_F(HttpRestApiHandlerTest, serverMetadata) {

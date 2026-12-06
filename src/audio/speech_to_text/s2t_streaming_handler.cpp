@@ -22,6 +22,7 @@
 #include "openvino/genai/automatic_speech_recognition/pipeline.hpp"
 #include "src/port/rapidjson_stringbuffer.hpp"
 #include "src/port/rapidjson_writer.hpp"
+#include "src/executor_failure.hpp"
 #include "src/http_payload.hpp"
 #include "src/logging.hpp"
 #include "src/sse_utils.hpp"
@@ -100,6 +101,9 @@ absl::Status S2tStreamingHandler::start(std::shared_ptr<ovms::SttServable> pipe,
     try {
         pipe->addRequest(executionContext);
         executionContext_ = std::move(executionContext);
+    } catch (const ovms::ExecutorFailedError& e) {
+        isStreaming_ = false;
+        return absl::UnavailableError(e.what());
     } catch (const std::exception& e) {
         isStreaming_ = false;
         return absl::InternalError(e.what());
@@ -129,6 +133,10 @@ absl::Status S2tStreamingHandler::processIteration(std::string& ssePayload,
                 const ov::genai::ASRDecodedResults result = executionContext_->finished.get();
                 finalText = result;
             }
+        } catch (const ovms::ExecutorFailedError& e) {
+            isStreaming_ = false;
+            executionContext_.reset();
+            return absl::UnavailableError(e.what());
         } catch (ov::AssertFailure& e) {
             isStreaming_ = false;
             executionContext_.reset();
