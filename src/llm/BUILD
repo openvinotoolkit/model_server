@@ -790,6 +790,7 @@ ovms_cc_library(
         ":chat_template_adjuster",
         ":chat_template_analyzer",
         ":chat_template_probe",
+        ":io_processing_base_output_parser",
         ":io_processing_input_processor_context",
         "//src:httppayload",
         "//src:libhttpclientconnection",
