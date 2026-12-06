@@ -22,6 +22,7 @@
 #include <limits>
 #include <optional>
 #include <regex>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -554,6 +555,74 @@ TEST_P(LLMFlowHttpTestParameterized, unaryCompletionsJson) {
         ASSERT_EQ(
             handler->dispatchToProcessor(endpointCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
             ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+    }
+}
+
+// Requests that run at the same time on a graph without a queue must each get their own answer. Every request has
+// an executor and a graph of its own; the LLM execution context the calculator reads must be the request's own too,
+// not one shared through the graph definition. The test model answers every prompt with the same sentence, so the
+// requests differ in max_tokens: request i gets the first 4 + 2 * i tokens of that sentence.
+TEST_F(LLMFlowHttpTest, concurrentUnaryCompletionsGetTheirOwnAnswers) {
+    constexpr size_t requests = 8;
+    auto requestBody = [](size_t i) {
+        return R"({"model": "lm_cb_regular", "stream": false, "seed": 1, "temperature": 0, "max_tokens": )" +
+               std::to_string(4 + 2 * i) + R"(, "prompt": "What is OpenVINO?"})";
+    };
+    auto complete = [&](size_t i, std::string& text) -> ovms::Status {
+        ovms::Server& server = ovms::Server::instance();
+        ovms::HttpRestApiHandler requestHandler(server, 5);
+        ovms::HttpRequestComponents requestComponents;
+        auto status = requestHandler.parseRequestComponents(requestComponents, "POST", endpointCompletions, headers);
+        if (!status.ok()) {
+            return status;
+        }
+        auto requestWriter = std::make_shared<MockedServerRequestInterface>();
+        auto requestMultiPartParser = std::make_shared<MockedMultiPartParser>();
+        std::string requestResponse;
+        ovms::HttpResponseComponents requestResponseComponents;
+        status = requestHandler.dispatchToProcessor(endpointCompletions, requestBody(i), &requestResponse, requestComponents,
+            requestResponseComponents, requestWriter, requestMultiPartParser);
+        if (!status.ok()) {
+            return status;
+        }
+        rapidjson::Document document;
+        document.Parse(requestResponse.c_str());
+        if (document.HasParseError() || !document.HasMember("choices") || !document["choices"].IsArray() || document["choices"].Empty()) {
+            return ovms::Status(ovms::StatusCode::INTERNAL_ERROR, "unexpected response: " + requestResponse);
+        }
+        text = document["choices"][0]["text"].GetString();
+        return ovms::StatusCode::OK;
+    };
+
+    // Answers of the requests one at a time. They must differ, or a swap could not be seen.
+    std::vector<std::string> expected(requests);
+    for (size_t i = 0; i < requests; ++i) {
+        ASSERT_EQ(complete(i, expected[i]), ovms::StatusCode::OK) << "request " << i;
+    }
+    ASSERT_EQ(std::set<std::string>(expected.begin(), expected.end()).size(), requests) << "the requests need distinct answers";
+
+    constexpr int rounds = 10;
+    for (int round = 0; round < rounds; ++round) {
+        std::vector<std::string> answers(requests);
+        std::vector<ovms::Status> statuses(requests);
+        std::atomic<size_t> ready{0};
+        std::vector<std::thread> clients;
+        for (size_t i = 0; i < requests; ++i) {
+            clients.emplace_back([&, i]() {
+                ready.fetch_add(1);
+                while (ready.load() < requests) {
+                    std::this_thread::yield();
+                }
+                statuses[i] = complete(i, answers[i]);
+            });
+        }
+        for (auto& client : clients) {
+            client.join();
+        }
+        for (size_t i = 0; i < requests; ++i) {
+            EXPECT_EQ(statuses[i], ovms::StatusCode::OK) << "round " << round << ", request " << i << ": " << statuses[i].string();
+            EXPECT_EQ(answers[i], expected[i]) << "round " << round << ", request " << i;
+        }
     }
 }
 

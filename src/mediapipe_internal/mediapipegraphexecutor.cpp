@@ -15,6 +15,7 @@
 //*****************************************************************************
 #include "mediapipegraphexecutor.hpp"
 
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -32,6 +33,17 @@
 #include "src/llm/execution_context_utils.hpp"
 
 namespace ovms {
+
+// Without a graph queue every request runs a graph of its own, but the LLM execution context holders in
+// sidePacketMaps are the ones of the graph definition, shared by every executor made from it. Two requests running
+// at the same time would set, read and reset the same holder: the calculator of one request picks up the context of
+// the other (swapped or mixed answers) or finds it reset (request failure). Each executor of this path gets holders
+// of its own. The queue path does not use these holders: every graph in the queue has its own.
+static void usePrivateLlmExecutionContextHolders(GenAiExecutionContextMap& executionContextMap) {
+    for (auto& [nodeName, holder] : executionContextMap) {
+        holder = std::make_shared<GenAiExecutionContextHolder>();
+    }
+}
 
 MediapipeGraphExecutor::MediapipeGraphExecutor(
     const std::string& name,
@@ -88,6 +100,8 @@ MediapipeGraphExecutor::MediapipeGraphExecutor(
     mediapipeServableMetricReporter(mediapipeServableMetricReporter),
     activeInferenceGuard(activeInferenceCount
                              ? std::optional<ActiveInferenceGuard>(ActiveInferenceGuard(std::move(activeInferenceCount), std::move(lastActivityTimeNs)))
-                             : std::nullopt) {}
+                             : std::nullopt) {
+    usePrivateLlmExecutionContextHolders(this->sidePacketMaps.genAiExecutionContextMap);
+}
 
 }  // namespace ovms
