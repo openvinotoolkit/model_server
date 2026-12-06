@@ -27,6 +27,8 @@ GET http://${REST_URL}:${REST_PORT}/v2/health/live
 
 The information about server liveness is provided in the response status code. If server is alive, status code is 200. Otherwise it's 4xx. Response does not have any content in the body.
 
+**Note**: After an LLM executor has failed (for example because of an exception during text generation), the server reports that it is not alive until it is restarted. Requests to the affected model get 503 in the meantime. Other models keep serving, and the readiness endpoint is not affected.
+
 **Usage Example**
 ```
 $ curl -i http://localhost:8000/v2/health/live

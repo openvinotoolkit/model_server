@@ -53,7 +53,7 @@ struct SttServableExecutionContext {
 
 inline void failRequest(SttServableExecutionContext& context) {
     try {
-        context.finishedPromise.set_exception(std::make_exception_ptr(std::runtime_error("STT executor has failed")));
+        context.finishedPromise.set_exception(std::make_exception_ptr(ExecutorFailedError("STT executor has failed")));
     } catch (const std::future_error&) {
     }
     context.onFinished();

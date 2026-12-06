@@ -239,7 +239,7 @@ public:
 
     // Endpoint-specific error payload for a streaming generation failure.
     // The default preserves lifecycle-based Responses API failure serialization.
-    virtual std::string serializeStreamingError(const std::string& errorMessage);
+    virtual std::string serializeStreamingError(const std::string& errorMessage, int httpStatusCode = 500);
 };
 
 // Free functions shared across handlers
