@@ -558,8 +558,8 @@ TEST_P(LLMFlowHttpTestParameterized, unaryCompletionsJson) {
     }
 }
 
-// Without graph queue, every executor copies GenAiExecutionContextMap from the graph definition, so concurrent
-// requests must not share LLM execution context holders. Requests differ by max_tokens to make a swap observable.
+// Without graph queue, every request runs its own graph, so concurrent requests must not share LLM execution
+// context holders. Requests differ by max_tokens to make a swap observable.
 TEST_F(LLMFlowHttpTest, concurrentUnaryCompletionsWithoutQueueGetOwnAnswers) {
     constexpr size_t REQUESTS_COUNT = 8;
     constexpr int ROUNDS = 10;

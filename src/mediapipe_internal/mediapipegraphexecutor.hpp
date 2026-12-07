@@ -188,6 +188,8 @@ private:
     const std::vector<std::string> outputNames;
 
     GraphSidePackets sidePacketMaps;
+    // Used only without graph queue; with queue the GraphHolder owns them.
+    GenAiExecutionContextMap genAiExecutionContextMap;
     PythonBackend* pythonBackend;
 
     ::mediapipe::Timestamp currentStreamTimestamp;
@@ -326,7 +328,7 @@ public:
     Status inferWithoutQueue(const RequestType* request, ResponseType* response, ExecutionContext executionContext, MetricCounterGuard& failedRequestsGuard) {
         ::mediapipe::CalculatorGraph graph;
         MP_RETURN_ON_FAIL(graph.Initialize(this->config), std::string("failed initialization of MediaPipe graph: ") + this->name, StatusCode::MEDIAPIPE_GRAPH_INITIALIZATION_ERROR);
-        auto llmContextStatus = initializeLlmExecutionContexts(this->sidePacketMaps.genAiServableMap, this->sidePacketMaps.genAiExecutionContextMap);
+        auto llmContextStatus = initializeLlmExecutionContexts(this->sidePacketMaps.genAiServableMap, this->genAiExecutionContextMap);
         if (!llmContextStatus.ok()) {
             return llmContextStatus;
         }
@@ -350,7 +352,7 @@ public:
         }
         std::map<std::string, mediapipe::Packet> inputSidePackets;
         OVMS_RETURN_ON_FAIL(deserializeInputSidePacketsFromFirstRequestImpl(inputSidePackets, *request));
-        buildInputSidePackets(inputSidePackets, this->sidePacketMaps);
+        buildInputSidePackets(inputSidePackets, this->sidePacketMaps, this->genAiExecutionContextMap);
 
         MP_RETURN_ON_FAIL(graph.StartRun(inputSidePackets), std::string("start MediaPipe graph: ") + this->name, StatusCode::MEDIAPIPE_GRAPH_START_ERROR);
 
@@ -383,7 +385,7 @@ public:
         if (!status.ok()) {
             INCREMENT_IF_ENABLED(this->mediapipeServableMetricReporter->getGraphErrorMetric(executionContext));
         }
-        resetLlmExecutionContexts(this->sidePacketMaps.genAiExecutionContextMap);
+        resetLlmExecutionContexts(this->genAiExecutionContextMap);
         MP_RETURN_ON_FAIL(status, "graph wait until idle", mediapipeAbslToOvmsStatus(status.code()));
 
         MP_RETURN_ON_FAIL(graph.CloseAllPacketSources(), "graph close all packet sources", StatusCode::MEDIAPIPE_GRAPH_CLOSE_INPUT_STREAM_ERROR);
@@ -568,7 +570,7 @@ public:
                 // Init
                 MP_RETURN_ON_FAIL(graph.Initialize(this->config), "graph initialization", StatusCode::MEDIAPIPE_GRAPH_INITIALIZATION_ERROR);
             }
-            auto llmContextStatus = initializeLlmExecutionContexts(this->sidePacketMaps.genAiServableMap, this->sidePacketMaps.genAiExecutionContextMap);
+            auto llmContextStatus = initializeLlmExecutionContexts(this->sidePacketMaps.genAiServableMap, this->genAiExecutionContextMap);
             if (!llmContextStatus.ok()) {
                 return llmContextStatus;
             }
@@ -614,7 +616,7 @@ public:
             {
                 OVMS_PROFILE_SCOPE("Mediapipe graph creating input side packets");
                 OVMS_RETURN_ON_FAIL(deserializeInputSidePacketsFromFirstRequestImpl(inputSidePackets, req));
-                buildInputSidePackets(inputSidePackets, this->sidePacketMaps);
+                buildInputSidePackets(inputSidePackets, this->sidePacketMaps, this->genAiExecutionContextMap);
             }
 
             {
@@ -691,7 +693,7 @@ public:
                 if (!status.ok()) {
                     INCREMENT_IF_ENABLED(this->mediapipeServableMetricReporter->getGraphErrorMetric(executionContext));
                 }
-                resetLlmExecutionContexts(this->sidePacketMaps.genAiExecutionContextMap);
+                resetLlmExecutionContexts(this->genAiExecutionContextMap);
                 MP_RETURN_ON_FAIL(status, "graph wait until done", mediapipeAbslToOvmsStatus(status.code()));
                 SPDLOG_DEBUG("Graph {}: Done execution", this->name);
             }

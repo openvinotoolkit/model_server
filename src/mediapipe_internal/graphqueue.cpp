@@ -102,10 +102,7 @@ absl::Status GraphHolder::initialize(const ::mediapipe::CalculatorGraphConfig& c
         }
     }
     std::map<std::string, mediapipe::Packet> inputSidePackets;
-    buildInputSidePackets(inputSidePackets, sidePacketMaps);
-    inputSidePackets[LLM_EXECUTION_CONTEXT_SESSION_SIDE_PACKET_TAG] =
-        mediapipe::MakePacket<GenAiExecutionContextMap>(this->genAiExecutionContextMap)
-            .At(::mediapipe::Timestamp(STARTING_TIMESTAMP_VALUE));
+    buildInputSidePackets(inputSidePackets, sidePacketMaps, this->genAiExecutionContextMap);
     absStatus = this->graph->StartRun(inputSidePackets);
     if (!absStatus.ok()) {
         SPDLOG_ERROR("Graph StartRun failed: {}", absStatus.ToString());

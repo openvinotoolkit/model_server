@@ -91,7 +91,7 @@ MediapipeGraphExecutor::MediapipeGraphExecutor(
                              ? std::optional<ActiveInferenceGuard>(ActiveInferenceGuard(std::move(activeInferenceCount), std::move(lastActivityTimeNs)))
                              : std::nullopt) {
     for (const auto& [nodeName, _] : this->sidePacketMaps.genAiServableMap) {
-        this->sidePacketMaps.genAiExecutionContextMap[nodeName] = std::make_shared<GenAiExecutionContextHolder>();
+        this->genAiExecutionContextMap[nodeName] = std::make_shared<GenAiExecutionContextHolder>();
     }
 }
 
