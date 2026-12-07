@@ -3324,7 +3324,7 @@ TEST_F(HttpOpenAIHandlerParsingTest, ParsingTreeDepthNonUintReturnsError) {
     EXPECT_NE(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength), absl::OkStatus());
 }
 
-TEST_F(HttpOpenAIHandlerParsingTest, ParsingAssistedDecodingParametersWithWrongTypeReturnError) {
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingAssistedDecodingParametersWithWrongTypeReturnsError) {
     const std::vector<std::pair<std::string, std::string>> invalidParameters = {
         {"num_assistant_tokens", R"("abc")"},
         {"num_assistant_tokens", "-5"},
@@ -3334,6 +3334,7 @@ TEST_F(HttpOpenAIHandlerParsingTest, ParsingAssistedDecodingParametersWithWrongT
         {"assistant_confidence_threshold", "true"},
         {"max_ngram_size", R"("x")"},
         {"max_ngram_size", "-1"},
+        {"max_ngram_size", "2.5"},
         {"max_ngram_size", "true"},
     };
     for (const auto& [param, value] : invalidParameters) {
@@ -3341,7 +3342,8 @@ TEST_F(HttpOpenAIHandlerParsingTest, ParsingAssistedDecodingParametersWithWrongT
         std::string json = R"({
     "model": "llama",
     "messages": [{"role": "user", "content": "hi"}],
-    ")" + param + R"(": )" + value + R"(
+    ")" + param + R"(": )" +
+                           value + R"(
   })";
         rapidjson::Document localDoc;
         localDoc.Parse(json.c_str());
@@ -3377,6 +3379,26 @@ TEST_F(HttpOpenAIHandlerParsingTest, ParsingAssistedDecodingParametersParsedCorr
     EXPECT_FLOAT_EQ(apiHandler->getRequest().assistantConfidenceThreshold.value(), 1.0f);
     ASSERT_TRUE(apiHandler->getRequest().maxNgramSize.has_value());
     EXPECT_EQ(apiHandler->getRequest().maxNgramSize.value(), 3);
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingAssistedDecodingParametersSetToNullAreLeftUnset) {
+    std::string json = R"({
+    "model": "llama",
+    "messages": [{"role": "user", "content": "hi"}],
+    "num_assistant_tokens": null,
+    "assistant_confidence_threshold": null,
+    "max_ngram_size": null
+  })";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    std::optional<uint32_t> maxTokensLimit;
+    uint32_t bestOfLimit = 0;
+    std::optional<uint32_t> maxModelLength;
+    std::shared_ptr<ovms::OpenAIChatCompletionsHandler> apiHandler = std::make_shared<ovms::OpenAIChatCompletionsHandler>(doc, ovms::Endpoint::CHAT_COMPLETIONS, std::chrono::system_clock::now(), *tokenizer);
+    ASSERT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength), absl::OkStatus());
+    EXPECT_FALSE(apiHandler->getRequest().numAssistantTokens.has_value());
+    EXPECT_FALSE(apiHandler->getRequest().assistantConfidenceThreshold.has_value());
+    EXPECT_FALSE(apiHandler->getRequest().maxNgramSize.has_value());
 }
 
 TEST_F(HttpOpenAIHandlerParsingTest, ParsingResponsesMaxOutputTokensSetsLimit) {
