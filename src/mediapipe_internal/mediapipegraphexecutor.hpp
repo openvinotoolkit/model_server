@@ -272,7 +272,7 @@ public:
             return Status(StatusCode::MEDIAPIPE_GRAPH_INITIALIZATION_ERROR,
                 "Input side packets are not supported for graphs with queue enabled");
         }
-        auto llmContextStatus = initializeLlmExecutionContexts(this->sidePacketMaps.genAiServableMap, this->guard->graphHelper->genAiExecutionContextMap);
+        auto llmContextStatus = initializeLlmExecutionContexts(this->sidePacketMaps.genAiServableMap, this->guard->graphHolder->genAiExecutionContextMap);
         if (!llmContextStatus.ok()) {
             return llmContextStatus;
         }
@@ -281,10 +281,10 @@ public:
                 SPDLOG_DEBUG("Creating Mediapipe graph outputs name failed for: {}", name);
                 return StatusCode::MEDIAPIPE_GRAPH_ADD_OUTPUT_STREAM_ERROR;
             }
-            guard->graphHelper->outStreamObservers.at(name)->current = std::make_shared<MyFunctor<RequestType, ResponseType>>(name, this->outputTypes.at(name), *this, *request, *response);
+            guard->graphHolder->outStreamObservers.at(name)->current = std::make_shared<MyFunctor<RequestType, ResponseType>>(name, this->outputTypes.at(name), *this, *request, *response);
         }
 
-        GraphReinitGuard reinitOnFailureGuard(*this->guard->graphHelper, this->config, this->sidePacketMaps);
+        GraphReinitGuard reinitOnFailureGuard(*this->guard->graphHolder, this->config, this->sidePacketMaps);
 
         size_t numberOfPacketsCreated = 0;
         ::mediapipe::CalculatorGraph& graph = this->guard->graph;
@@ -293,7 +293,7 @@ public:
             this->inputTypes,
             this->pythonBackend,
             graph,
-            this->guard->graphHelper->currentTimestamp,
+            this->guard->graphHolder->currentTimestamp,
             numberOfPacketsCreated);
         if (!ovms_status.ok()) {
             INCREMENT_IF_ENABLED(this->mediapipeServableMetricReporter->getGraphErrorMetric(executionContext));
@@ -313,11 +313,11 @@ public:
         if (!status.ok()) {
             INCREMENT_IF_ENABLED(this->mediapipeServableMetricReporter->getGraphErrorMetric(executionContext));
         }
-        resetLlmExecutionContexts(this->guard->graphHelper->genAiExecutionContextMap);
+        resetLlmExecutionContexts(this->guard->graphHolder->genAiExecutionContextMap);
         MP_RETURN_ON_FAIL(status, "graph wait until idle", mediapipeAbslToOvmsStatus(status.code()));
         reinitOnFailureGuard.dismiss();
         // Increment timestamp for next request reusing this graph from the queue
-        this->guard->graphHelper->currentTimestamp = ::mediapipe::Timestamp(this->guard->graphHelper->currentTimestamp.Value() + 1);
+        this->guard->graphHolder->currentTimestamp = ::mediapipe::Timestamp(this->guard->graphHolder->currentTimestamp.Value() + 1);
         SPDLOG_DEBUG("Received all output stream packets for graph: {}", this->name);
         return StatusCode::OK;
     }
@@ -452,7 +452,7 @@ public:
                     "Input side packets are not supported for graphs with queue enabled");
             }
             MetricGaugeGuard currentGraphs(this->mediapipeServableMetricReporter->currentGraphs.get());
-            auto llmContextStatus = initializeLlmExecutionContexts(this->sidePacketMaps.genAiServableMap, this->guard->graphHelper->genAiExecutionContextMap);
+            auto llmContextStatus = initializeLlmExecutionContexts(this->sidePacketMaps.genAiServableMap, this->guard->graphHolder->genAiExecutionContextMap);
             if (!llmContextStatus.ok()) {
                 return llmContextStatus;
             }
@@ -474,14 +474,14 @@ public:
                     SPDLOG_DEBUG("Creating Mediapipe graph outputs name failed for: {}", outputName);
                     return StatusCode::MEDIAPIPE_GRAPH_ADD_OUTPUT_STREAM_ERROR;
                 }
-                guard->graphHelper->outStreamObservers.at(outputName)->current = std::make_shared<StreamingFunctor<ReaderWriterType>>(
+                guard->graphHolder->outStreamObservers.at(outputName)->current = std::make_shared<StreamingFunctor<ReaderWriterType>>(
                     outputName, this->outputTypes.at(outputName),
                     this->name, this->version,
                     serverReaderWriter, sendMutex,
                     executionContext, this->mediapipeServableMetricReporter);
             }
 
-            GraphReinitGuard reinitOnFailureGuard(*this->guard->graphHelper, this->config, this->sidePacketMaps);
+            GraphReinitGuard reinitOnFailureGuard(*this->guard->graphHolder, this->config, this->sidePacketMaps);
 
             size_t numberOfPacketsCreated = 0;
             ::mediapipe::CalculatorGraph& graph = this->guard->graph;
@@ -495,7 +495,7 @@ public:
                         this->inputTypes,
                         this->pythonBackend,
                         graph,
-                        this->guard->graphHelper->currentTimestamp,
+                        this->guard->graphHolder->currentTimestamp,
                         numberOfPacketsCreated),
                     "partial deserialization of first request", isSuccess);
                 INCREMENT_IF_ENABLED(this->mediapipeServableMetricReporter->getRequestsMetric(executionContext, isSuccess));
@@ -517,7 +517,7 @@ public:
                             this->inputTypes,
                             this->pythonBackend,
                             graph,
-                            this->guard->graphHelper->currentTimestamp,
+                            this->guard->graphHolder->currentTimestamp,
                             numberOfPacketsCreated),
                         "partial deserialization of subsequent requests", isSuccess);
                 } else {
@@ -539,11 +539,11 @@ public:
             if (!status.ok()) {
                 INCREMENT_IF_ENABLED(this->mediapipeServableMetricReporter->getGraphErrorMetric(executionContext));
             }
-            resetLlmExecutionContexts(this->guard->graphHelper->genAiExecutionContextMap);
+            resetLlmExecutionContexts(this->guard->graphHolder->genAiExecutionContextMap);
             MP_RETURN_ON_FAIL(status, "graph wait until idle", mediapipeAbslToOvmsStatus(status.code()));
             reinitOnFailureGuard.dismiss();
             // Increment timestamp for next request reusing this graph from the queue
-            this->guard->graphHelper->currentTimestamp = ::mediapipe::Timestamp(this->guard->graphHelper->currentTimestamp.Value() + 1);
+            this->guard->graphHolder->currentTimestamp = ::mediapipe::Timestamp(this->guard->graphHolder->currentTimestamp.Value() + 1);
             SPDLOG_DEBUG("Graph {}: Done streaming execution (queue path)", this->name);
 
             timer.stop(PROCESS);

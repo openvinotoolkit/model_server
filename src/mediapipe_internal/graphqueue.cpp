@@ -44,7 +44,7 @@ GraphQueue::GraphQueue(const ::mediapipe::CalculatorGraphConfig& config, std::sh
     sidePacketMaps(sidePacketMaps) {
     inferRequests.reserve(streamsLength);
     for (auto i = 0; i < streamsLength; ++i) {
-        // Build observer map locally before constructing GraphHelper (const map)
+        // Build observer map locally before constructing GraphHolder (const map)
         std::unordered_map<std::string, std::shared_ptr<ObserverHolder>> observers;
         for (auto& name : config.output_stream()) {
             std::string streamName = getStreamName(name);
@@ -53,38 +53,38 @@ GraphQueue::GraphQueue(const ::mediapipe::CalculatorGraphConfig& config, std::sh
             observers[streamName] = observerHolder;
         }
 
-        auto graphHelper = std::make_shared<GraphHelper>(std::move(observers));
+        auto graphHolder = std::make_shared<GraphHolder>(std::move(observers));
         for (const auto& [nodeName, _] : this->sidePacketMaps->genAiServableMap) {
-            graphHelper->genAiExecutionContextMap[nodeName] = std::make_shared<GenAiExecutionContextHolder>();
+            graphHolder->genAiExecutionContextMap[nodeName] = std::make_shared<GenAiExecutionContextHolder>();
         }
-        auto absStatus = graphHelper->initialize(config, *(this->sidePacketMaps));
+        auto absStatus = graphHolder->initialize(config, *(this->sidePacketMaps));
         if (!absStatus.ok()) {
             SPDLOG_ERROR("Graph queue initialization failed: {}", absStatus.ToString());
             throw std::runtime_error(absStatus.ToString());
         }
-        this->inferRequests.emplace_back(std::move(graphHelper));
+        this->inferRequests.emplace_back(std::move(graphHolder));
     }
 }
-GraphHelper::~GraphHelper() {
+GraphHolder::~GraphHolder() {
     if (!graph) {
         return;
     }
     auto absStatus = graph->WaitUntilIdle();
     if (!absStatus.ok()) {
-        SPDLOG_DEBUG("GraphHelper WaitUntilIdle error: {}", absStatus.ToString());
+        SPDLOG_DEBUG("GraphHolder WaitUntilIdle error: {}", absStatus.ToString());
     }
     absStatus = graph->CloseAllPacketSources();
     if (!absStatus.ok()) {
-        SPDLOG_DEBUG("GraphHelper CloseAllPacketSources error: {}", absStatus.ToString());
+        SPDLOG_DEBUG("GraphHolder CloseAllPacketSources error: {}", absStatus.ToString());
     }
     absStatus = graph->WaitUntilDone();
     if (!absStatus.ok()) {
-        SPDLOG_DEBUG("GraphHelper WaitUntilDone error: {}", absStatus.ToString());
+        SPDLOG_DEBUG("GraphHolder WaitUntilDone error: {}", absStatus.ToString());
     }
     graph->Cancel();
 }
 
-absl::Status GraphHelper::initialize(const ::mediapipe::CalculatorGraphConfig& config, const GraphSidePackets& sidePacketMaps) {
+absl::Status GraphHolder::initialize(const ::mediapipe::CalculatorGraphConfig& config, const GraphSidePackets& sidePacketMaps) {
     this->graph = std::make_unique<::mediapipe::CalculatorGraph>();
     this->currentTimestamp = ::mediapipe::Timestamp(STARTING_TIMESTAMP_VALUE);
     auto absStatus = this->graph->Initialize(config);
@@ -114,7 +114,7 @@ absl::Status GraphHelper::initialize(const ::mediapipe::CalculatorGraphConfig& c
     return absl::OkStatus();
 }
 
-void GraphHelper::reinitialize(const ::mediapipe::CalculatorGraphConfig& config, const GraphSidePackets& sidePacketMaps) {
+void GraphHolder::reinitialize(const ::mediapipe::CalculatorGraphConfig& config, const GraphSidePackets& sidePacketMaps) {
     SPDLOG_DEBUG("Reinitializing graph after error");
     // Tear down the old graph (best-effort, errors expected since graph is in bad state)
     if (this->graph) {
