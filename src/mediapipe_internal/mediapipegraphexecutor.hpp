@@ -188,7 +188,7 @@ private:
     const std::vector<std::string> outputNames;
 
     GraphSidePackets sidePacketMaps;
-    // Used only without graph queue; with queue the GraphHolder owns them.
+    // Per-executor holders for the no-queue path; the queue path uses its GraphHolder's map, see llmExecutionContexts().
     GenAiExecutionContextMap genAiExecutionContextMap;
     PythonBackend* pythonBackend;
 
@@ -203,6 +203,13 @@ private:
     // executor goes out of scope after inference completes) the counter decrements
     // and lastActivityTimeNs is refreshed.
     std::optional<ActiveInferenceGuard> activeInferenceGuard;
+
+    GenAiExecutionContextMap& llmExecutionContexts() {
+        if (this->guard.has_value()) {
+            return this->guard->graphHolder->genAiExecutionContextMap;
+        }
+        return this->genAiExecutionContextMap;
+    }
 
 public:
     MediapipeGraphExecutor(const std::string& name,
@@ -256,6 +263,11 @@ public:
         SPDLOG_DEBUG("Start unary KServe request mediapipe graph: {} execution", this->name);
         MetricCounterGuard failedRequestsGuard(this->mediapipeServableMetricReporter->getRequestsMetric(executionContext, false));
         MetricGaugeGuard currentGraphsGuard(this->mediapipeServableMetricReporter->currentGraphs.get());
+        LlmExecutionContextsScope llmExecutionContextsScope(this->llmExecutionContexts());
+        auto llmContextStatus = llmExecutionContextsScope.initialize(this->sidePacketMaps.genAiServableMap);
+        if (!llmContextStatus.ok()) {
+            return llmContextStatus;
+        }
         if (this->guard.has_value()) {
             return inferWithQueue(request, response, executionContext, failedRequestsGuard);
         } else {
@@ -273,10 +285,6 @@ public:
                 this->name);
             return Status(StatusCode::MEDIAPIPE_GRAPH_INITIALIZATION_ERROR,
                 "Input side packets are not supported for graphs with queue enabled");
-        }
-        auto llmContextStatus = initializeLlmExecutionContexts(this->sidePacketMaps.genAiServableMap, this->guard->graphHolder->genAiExecutionContextMap);
-        if (!llmContextStatus.ok()) {
-            return llmContextStatus;
         }
         for (auto& name : this->outputNames) {
             if (name.empty()) {
@@ -315,7 +323,6 @@ public:
         if (!status.ok()) {
             INCREMENT_IF_ENABLED(this->mediapipeServableMetricReporter->getGraphErrorMetric(executionContext));
         }
-        resetLlmExecutionContexts(this->guard->graphHolder->genAiExecutionContextMap);
         MP_RETURN_ON_FAIL(status, "graph wait until idle", mediapipeAbslToOvmsStatus(status.code()));
         reinitOnFailureGuard.dismiss();
         // Increment timestamp for next request reusing this graph from the queue
@@ -328,10 +335,6 @@ public:
     Status inferWithoutQueue(const RequestType* request, ResponseType* response, ExecutionContext executionContext, MetricCounterGuard& failedRequestsGuard) {
         ::mediapipe::CalculatorGraph graph;
         MP_RETURN_ON_FAIL(graph.Initialize(this->config), std::string("failed initialization of MediaPipe graph: ") + this->name, StatusCode::MEDIAPIPE_GRAPH_INITIALIZATION_ERROR);
-        auto llmContextStatus = initializeLlmExecutionContexts(this->sidePacketMaps.genAiServableMap, this->genAiExecutionContextMap);
-        if (!llmContextStatus.ok()) {
-            return llmContextStatus;
-        }
         enum : unsigned int { PROCESS,
             TIMER_END2 };
         Timer<TIMER_END2> timer;
@@ -352,7 +355,7 @@ public:
         }
         std::map<std::string, mediapipe::Packet> inputSidePackets;
         OVMS_RETURN_ON_FAIL(deserializeInputSidePacketsFromFirstRequestImpl(inputSidePackets, *request));
-        buildInputSidePackets(inputSidePackets, this->sidePacketMaps, this->genAiExecutionContextMap);
+        buildInputSidePackets(inputSidePackets, this->sidePacketMaps, this->llmExecutionContexts());
 
         MP_RETURN_ON_FAIL(graph.StartRun(inputSidePackets), std::string("start MediaPipe graph: ") + this->name, StatusCode::MEDIAPIPE_GRAPH_START_ERROR);
 
@@ -385,7 +388,6 @@ public:
         if (!status.ok()) {
             INCREMENT_IF_ENABLED(this->mediapipeServableMetricReporter->getGraphErrorMetric(executionContext));
         }
-        resetLlmExecutionContexts(this->genAiExecutionContextMap);
         MP_RETURN_ON_FAIL(status, "graph wait until idle", mediapipeAbslToOvmsStatus(status.code()));
 
         MP_RETURN_ON_FAIL(graph.CloseAllPacketSources(), "graph close all packet sources", StatusCode::MEDIAPIPE_GRAPH_CLOSE_INPUT_STREAM_ERROR);
@@ -432,6 +434,11 @@ public:
     template <typename RequestType, typename ReaderWriterType>
     Status inferStreamTyped(const RequestType& req, ReaderWriterType& serverReaderWriter, ExecutionContext executionContext) {
         OVMS_PROFILE_FUNCTION();
+        LlmExecutionContextsScope llmExecutionContextsScope(this->llmExecutionContexts());
+        auto llmContextStatus = llmExecutionContextsScope.initialize(this->sidePacketMaps.genAiServableMap);
+        if (!llmContextStatus.ok()) {
+            return llmContextStatus;
+        }
         if (this->guard.has_value()) {
             return inferStreamWithQueue(req, serverReaderWriter, executionContext);
         } else {
@@ -454,10 +461,6 @@ public:
                     "Input side packets are not supported for graphs with queue enabled");
             }
             MetricGaugeGuard currentGraphs(this->mediapipeServableMetricReporter->currentGraphs.get());
-            auto llmContextStatus = initializeLlmExecutionContexts(this->sidePacketMaps.genAiServableMap, this->guard->graphHolder->genAiExecutionContextMap);
-            if (!llmContextStatus.ok()) {
-                return llmContextStatus;
-            }
 
             enum : unsigned int {
                 PROCESS,
@@ -541,7 +544,6 @@ public:
             if (!status.ok()) {
                 INCREMENT_IF_ENABLED(this->mediapipeServableMetricReporter->getGraphErrorMetric(executionContext));
             }
-            resetLlmExecutionContexts(this->guard->graphHolder->genAiExecutionContextMap);
             MP_RETURN_ON_FAIL(status, "graph wait until idle", mediapipeAbslToOvmsStatus(status.code()));
             reinitOnFailureGuard.dismiss();
             // Increment timestamp for next request reusing this graph from the queue
@@ -569,10 +571,6 @@ public:
                 OVMS_PROFILE_SCOPE("Mediapipe graph initialization");
                 // Init
                 MP_RETURN_ON_FAIL(graph.Initialize(this->config), "graph initialization", StatusCode::MEDIAPIPE_GRAPH_INITIALIZATION_ERROR);
-            }
-            auto llmContextStatus = initializeLlmExecutionContexts(this->sidePacketMaps.genAiServableMap, this->genAiExecutionContextMap);
-            if (!llmContextStatus.ok()) {
-                return llmContextStatus;
             }
             enum : unsigned int {
                 PROCESS,
@@ -616,7 +614,7 @@ public:
             {
                 OVMS_PROFILE_SCOPE("Mediapipe graph creating input side packets");
                 OVMS_RETURN_ON_FAIL(deserializeInputSidePacketsFromFirstRequestImpl(inputSidePackets, req));
-                buildInputSidePackets(inputSidePackets, this->sidePacketMaps, this->genAiExecutionContextMap);
+                buildInputSidePackets(inputSidePackets, this->sidePacketMaps, this->llmExecutionContexts());
             }
 
             {
@@ -693,7 +691,6 @@ public:
                 if (!status.ok()) {
                     INCREMENT_IF_ENABLED(this->mediapipeServableMetricReporter->getGraphErrorMetric(executionContext));
                 }
-                resetLlmExecutionContexts(this->genAiExecutionContextMap);
                 MP_RETURN_ON_FAIL(status, "graph wait until done", mediapipeAbslToOvmsStatus(status.code()));
                 SPDLOG_DEBUG("Graph {}: Done execution", this->name);
             }
