@@ -558,12 +558,11 @@ TEST_P(LLMFlowHttpTestParameterized, unaryCompletionsJson) {
     }
 }
 
-// Requests that run at the same time on a graph without a queue must each get their own answer. Every request has
-// an executor and a graph of its own; the LLM execution context the calculator reads must be the request's own too,
-// not one shared through the graph definition. The test model answers every prompt with the same sentence, so the
-// requests differ in max_tokens: request i gets the first 4 + 2 * i tokens of that sentence.
-TEST_F(LLMFlowHttpTest, concurrentUnaryCompletionsGetTheirOwnAnswers) {
-    constexpr size_t requests = 8;
+// Without graph queue, every executor copies GenAiExecutionContextMap from the graph definition, so concurrent
+// requests must not share LLM execution context holders. Requests differ by max_tokens to make a swap observable.
+TEST_F(LLMFlowHttpTest, concurrentUnaryCompletionsWithoutQueueGetOwnAnswers) {
+    constexpr size_t REQUESTS_COUNT = 8;
+    constexpr int ROUNDS = 10;
     auto requestBody = [](size_t i) {
         return R"({"model": "lm_cb_regular", "stream": false, "seed": 1, "temperature": 0, "max_tokens": )" +
                std::to_string(4 + 2 * i) + R"(, "prompt": "What is OpenVINO?"})";
@@ -594,23 +593,21 @@ TEST_F(LLMFlowHttpTest, concurrentUnaryCompletionsGetTheirOwnAnswers) {
         return ovms::StatusCode::OK;
     };
 
-    // Answers of the requests one at a time. They must differ, or a swap could not be seen.
-    std::vector<std::string> expected(requests);
-    for (size_t i = 0; i < requests; ++i) {
+    std::vector<std::string> expected(REQUESTS_COUNT);
+    for (size_t i = 0; i < REQUESTS_COUNT; ++i) {
         ASSERT_EQ(complete(i, expected[i]), ovms::StatusCode::OK) << "request " << i;
     }
-    ASSERT_EQ(std::set<std::string>(expected.begin(), expected.end()).size(), requests) << "the requests need distinct answers";
+    ASSERT_EQ(std::set<std::string>(expected.begin(), expected.end()).size(), REQUESTS_COUNT) << "requests need distinct answers";
 
-    constexpr int rounds = 10;
-    for (int round = 0; round < rounds; ++round) {
-        std::vector<std::string> answers(requests);
-        std::vector<ovms::Status> statuses(requests);
+    for (int round = 0; round < ROUNDS; ++round) {
+        std::vector<std::string> answers(REQUESTS_COUNT);
+        std::vector<ovms::Status> statuses(REQUESTS_COUNT);
         std::atomic<size_t> ready{0};
         std::vector<std::thread> clients;
-        for (size_t i = 0; i < requests; ++i) {
+        for (size_t i = 0; i < REQUESTS_COUNT; ++i) {
             clients.emplace_back([&, i]() {
                 ready.fetch_add(1);
-                while (ready.load() < requests) {
+                while (ready.load() < REQUESTS_COUNT) {
                     std::this_thread::yield();
                 }
                 statuses[i] = complete(i, answers[i]);
@@ -619,7 +616,7 @@ TEST_F(LLMFlowHttpTest, concurrentUnaryCompletionsGetTheirOwnAnswers) {
         for (auto& client : clients) {
             client.join();
         }
-        for (size_t i = 0; i < requests; ++i) {
+        for (size_t i = 0; i < REQUESTS_COUNT; ++i) {
             EXPECT_EQ(statuses[i], ovms::StatusCode::OK) << "round " << round << ", request " << i << ": " << statuses[i].string();
             EXPECT_EQ(answers[i], expected[i]) << "round " << round << ", request " << i;
         }
