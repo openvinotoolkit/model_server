@@ -33,12 +33,13 @@ protected:
     };
     Phase phase = Phase::AwaitingOpener;
     std::string pendingChannelHeaderText;
+    bool promptHeaderComplete = false;
 
 public:
     Gemma4ReasoningParser() = delete;
     static OutputParsingConfig getDefaultReasoningParsingConfig() {
         OutputParsingConfig cfg;
-        cfg.startTags = {"<|channel>"};
+        cfg.startTags = {"<|channel>", "<|channel>thought"};
         cfg.unknownPhaseStartTags = {"thought\n"};
         cfg.tokenIdStartTags = {"<|channel>"};
         cfg.endTags = {"<channel|>"};
@@ -50,11 +51,13 @@ public:
         std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
         Qwen3ReasoningParser(tokenizer,
             configOverride.has_value() ? std::move(*configOverride) : withDetectedSpecialTokens(getDefaultReasoningParsingConfig(), context.reasoning.tagsAreSpecialTokens), context) {
+        promptHeaderComplete = context.reasoning.begin == "<|channel>thought";
+        phase = promptHeaderComplete ? Phase::Body : Phase::AwaitingOpener;
         resolveSpecialTokenIds();
     }
 
     void resetState() override {
-        phase = Phase::AwaitingOpener;
+        phase = promptHeaderComplete ? Phase::Body : Phase::AwaitingOpener;
         pendingChannelHeaderText.clear();
     }
 
