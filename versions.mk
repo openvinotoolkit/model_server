@@ -22,7 +22,7 @@
 OV_BRANCH ?= b96fa5829c9a345da4b809a91a3428a4a9f69bb5
 OV_TOKENIZERS_BRANCH ?= f7999c4078db739a920eba72c6049892e7aabfbd
 # TEMPORARY: head of GenAI PR #4680 (KV cache offload); only used with OV_USE_BINARY=0. Was 3b877d75fd1c6e3436b547b8c5e4a0b1696cc0ab
-OV_GENAI_BRANCH ?= f07935a491885fd297c24eca6aa60fb77a73d536
+OV_GENAI_BRANCH ?= 428b1f5c566f4f6a0a76bda430f1afcf0db9d3c4
 
 # Source repositories (GitHub owner/repository)
 OV_REPO ?= openvinotoolkit/openvino
