@@ -5,23 +5,30 @@ OpenVINO Model Server supports **Qwen3-Omni** models — multimodal models that 
 ## Supported Models
 
 - Qwen3-Omni Dense (INT4/INT8/FP16/FP32)
-- Qwen3-Omni MoE (INT4/INT8/FP16/FP32) - **does not work yet**
+- Qwen3-Omni MoE (INT4/INT8/FP16/FP32)
+
+A preconverted model is available at [OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov](https://huggingface.co/OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov). Hugging Face access is required while the model repository is private.
 
 ## Quick Start
 
+Native Omni serving uses the stateful `OMNI` pipeline auto-detected from the model's talker assets. An Omni model can also be explicitly loaded as `VLM_CB` for continuous batching with text, image, and audio input, but that mode is text-only and does not load the talker for audio output.
+
 ### Model Setup
 
-The model directory must contain `openvino_talker_model.xml` — OVMS auto-detects it as an Omni pipeline.
+OVMS auto-detects the stateful Omni pipeline when the model directory contains the text embeddings model, a vision or audio encoder, and the speech generation models (`openvino_talker_model.xml` or `openvino_audio_decoder_model.xml`).
 
 ```
-models/qwen3-omni/
-├── openvino_model.xml                  # thinker (VLM)
-├── openvino_talker_model.xml           # <----- new model
-├── openvino_code_predictor_model.xml   # <----- new model
-├── openvino_code2wav_model.xml         # <----- new model
+models/OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov/
+├── openvino_language_model.xml          # thinker language model
+├── openvino_text_embeddings_model.xml
+├── openvino_vision_embeddings_model.xml
+├── openvino_audio_encoder_model.xml
+├── openvino_talker_model.xml            # speech generation
+├── openvino_code_predictor_model.xml    # speech generation
+├── openvino_code2wav_model.xml          # speech generation
 ├── config.json
 ├── generation_config.json
-├── tokenizer.xml / tokenizer.json
+├── openvino_tokenizer.xml / openvino_detokenizer.xml
 └── ...
 ```
 
@@ -74,10 +81,10 @@ Request speech generation by including `"audio"` in `modalities`.
 **Request:**
 ```json
 {
-  "model": "qwen3-omni",
+  "model": "OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov",
   "modalities": ["text", "audio"],
   "audio": {
-    "voice": "f04",
+    "voice": "Ethan",
     "format": "pcm16"
   },
   "messages": [...]
@@ -133,15 +140,15 @@ event: response.audio.done
 import base64
 from openai import OpenAI
 
-client = OpenAI(base_url="http://localhost:9000/v3", api_key="unused")
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="unused")
 
 with client.responses.stream(
-    model="qwen3-omni",
+    model="OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov",
     input=[{"role": "user", "content": [{"type": "input_text", "text": "Hello"}]}],
     max_output_tokens=256,
     extra_body={
         "modalities": ["text", "audio"],
-        "audio": {"voice": "f04", "format": "pcm16"},
+        "audio": {"voice": "Ethan", "format": "pcm16"},
     },
 ) as stream:
     for event in stream:
@@ -152,33 +159,17 @@ with client.responses.stream(
             # Play or save audio_bytes (pcm16 @ 24kHz mono)
 ```
 
-More clients are available in `demos/omni/` (see [README](../demos/omni/README.md)).
+More examples are available in the [Omni demo](../demos/omni/README.md).
 
 ## Available Voices
 
-Voices are model-dependent. Check `config.json` → `talker_config.speaker_id`.
-
-**Qwen3-Omni Dense:**
-
-| Voice | Description |
-|-------|-------------|
-| `f04` | Female |
-| `f245` | Female |
-| `f37` | Female |
-| `m02` | Male |
-| `m31` | Male |
-| `m36` | Male |
-| `br_f019` | Female (Brazilian Portuguese) |
-
-**Qwen3-Omni MoE:** `Ethan`, `Chelsie`, `Aiden`, `Cherry`
-
-When `voice` is omitted, the model's default speaker is used.
+Voices are model specific. Check `talker_config.speaker_id` in the model's `config.json` for the supported voice names. When `voice` is omitted, the model's default speaker is used.
 
 ## Current Limitations
 
 - **Speech generation starts after text generation** — not interleaved
 - **Performance** — it is still under ongoing development and may be slower than expected
 
-## Demo Clients
+## Demo
 
-Example clients are in `demos/omni/` (see [README](../demos/omni/README.md)).
+See the [Omni demo](../demos/omni/README.md) for deployment commands and cURL and Python request examples.

@@ -157,6 +157,7 @@ message LLMCalculatorOptions {
     }
 
     optional VisionInputOptions input_vision = 27;
+    optional string offload_moe_ratio = 28;
 
     message PrioritySchedulingConfig {
       enum PreemptionMode {
@@ -168,7 +169,7 @@ message LLMCalculatorOptions {
       optional uint64 max_lower_priority_tokens_per_step = 3;
     }
 
-    optional PrioritySchedulingConfig priority_scheduling_config = 28;
+    optional PrioritySchedulingConfig priority_scheduling_config = 31;
 
     optional bool share_in_flight_prefix = 29 [default = false];
 

@@ -28,6 +28,7 @@
 #include "../capi_frontend/server_settings.hpp"
 #include "../llm/io_processing/parser_config_validation.hpp"
 #include "../ovms_exit_codes.hpp"
+#include "../stringutils.hpp"
 #include "src/status.hpp"
 
 namespace ovms {
@@ -133,6 +134,10 @@ void GraphCLIParser::createOptions() {
             "INPUT_VIDEO_MAX_FRAMES");
 
     options->add_options("plugin config")
+        ("offload_moe_ratio",
+            "Percentage of MoE expert weights to offload to disk, from 0 to 100.",
+            cxxopts::value<std::string>(),
+            "OFFLOAD_MOE_RATIO")
         ("max_prompt_len",
             "Sets NPU specific property for maximum number of tokens in the prompt.",
             cxxopts::value<uint32_t>(),
@@ -290,6 +295,13 @@ void GraphCLIParser::prepare(OvmsServerMode serverMode, HFSettingsImpl& hfSettin
         }
 
         // Plugin configuration
+        if (result->count("offload_moe_ratio")) {
+            const std::string ratio = result->operator[]("offload_moe_ratio").as<std::string>();
+            if (!isValidOffloadMoeRatio(ratio)) {
+                throw std::invalid_argument("offload_moe_ratio must be between 0 and 100");
+            }
+            graphSettings.offloadMoeRatio = ratio;
+        }
         if (result->count("max_prompt_len")) {
             hfSettings.exportSettings.pluginConfig.maxPromptLength = result->operator[]("max_prompt_len").as<uint32_t>();
         }

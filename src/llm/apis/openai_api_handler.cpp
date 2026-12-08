@@ -736,7 +736,7 @@ absl::Status OpenAIApiHandler::parseCommonPart(std::optional<uint32_t> maxTokens
     // Not applicable for RESPONSES endpoint which uses max_output_tokens instead
     if (endpoint != Endpoint::RESPONSES) {
         it = doc.FindMember("max_tokens");
-        if (it != doc.MemberEnd()) {
+        if (it != doc.MemberEnd() && !it->value.IsNull()) {
             if (!it->value.IsUint()) {
                 if (it->value.IsUint64())
                     return absl::InvalidArgumentError("max_tokens value can't be greater than 4294967295");
@@ -950,12 +950,18 @@ absl::Status OpenAIApiHandler::parseCommonPart(std::optional<uint32_t> maxTokens
     bool treeDepthItHasValue = (treeDepthIt != doc.MemberEnd() && !treeDepthIt->value.IsNull());
 
     if (numAssistantTokensItHasValue) {
+        if (!numAssistantTokensIt->value.IsUint())
+            return absl::InvalidArgumentError("num_assistant_tokens is not an unsigned integer");
         request.numAssistantTokens = numAssistantTokensIt->value.GetUint();
     }
     if (assistantConfidenceThresholdItHasValue) {
+        if (!assistantConfidenceThresholdIt->value.IsNumber())
+            return absl::InvalidArgumentError("assistant_confidence_threshold is not a number");
         request.assistantConfidenceThreshold = assistantConfidenceThresholdIt->value.GetDouble();
     }
     if (maxNgramSizeItHasValue) {
+        if (!maxNgramSizeIt->value.IsUint())
+            return absl::InvalidArgumentError("max_ngram_size is not an unsigned integer");
         request.maxNgramSize = maxNgramSizeIt->value.GetUint();
     }
     if (branchingFactorItHasValue) {

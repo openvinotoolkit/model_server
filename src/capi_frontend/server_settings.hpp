@@ -137,6 +137,7 @@ struct TextGenGraphSettingsImpl {
     std::optional<std::string> linearAttentionCheckpointMode;
     std::optional<float> inputVideoFps;
     std::optional<uint32_t> inputVideoMaxFrames;
+    std::optional<std::string> offloadMoeRatio;
 };
 
 struct EmbeddingsGraphSettingsImpl {
