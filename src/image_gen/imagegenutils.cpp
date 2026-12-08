@@ -272,7 +272,7 @@ absl::Status ensureCommonValidations(ov::AnyMap& requestOptions, const ovms::Ima
     }
     it = requestOptions.find("height");
     if (it != requestOptions.end()) {
-        auto height = it->second.as<int>();
+        auto height = it->second.as<int64_t>();
         if (height <= 0) {
             return absl::InvalidArgumentError(absl::StrCat("requested height must be higher than 0, but got ", height));
         }
@@ -294,11 +294,11 @@ absl::Status ensureCommonValidations(ov::AnyMap& requestOptions, const ovms::Ima
 
     it = requestOptions.find("num_inference_steps");
     if (it != requestOptions.end()) {
-        auto numInferenceSteps = it->second.as<int>();
+        auto numInferenceSteps = it->second.as<uint64_t>();
         if (numInferenceSteps > args.maxNumInferenceSteps) {
             return absl::InvalidArgumentError(absl::StrCat("num_inference_steps is greater than maxNumInferenceSteps: ", args.maxNumInferenceSteps));
         }
-        if (numInferenceSteps <= 0) {
+        if (numInferenceSteps == 0) {
             return absl::InvalidArgumentError(absl::StrCat("num_inference_steps must be higher than 0"));
         }
     } else {

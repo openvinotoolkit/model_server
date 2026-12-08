@@ -536,6 +536,45 @@ TEST(Text2ImageTest, getImageGenerationRequestOptionsHeight0) {
     auto& err = std::get<absl::Status>(requestOptions);
     EXPECT_THAT(err.message(), ::testing::HasSubstr("height must be higher than 0"));
 }
+TEST(Text2ImageTest, getImageGenerationRequestOptionsHeightAbove32BitRangeIsRejected) {
+    // 4294967396 is 2^32 + 100 and 4294967296 is 2^32. Narrowed to int they would read as 100 and 0.
+    for (const std::string height : {"4294967396", "4294967296"}) {
+        ovms::HttpPayload payload;
+        payload.parsedJson = std::make_shared<rapidjson::Document>();
+        payload.parsedJson->Parse((R"({
+            "prompt": "test prompt",
+            "n": 1,
+            "model":"test model",
+            "width": 512,
+            "height": )" + height + "}")
+                                      .c_str());
+        ASSERT_FALSE(payload.parsedJson->HasParseError());
+
+        auto requestOptions = ovms::getImageGenerationRequestOptions(*payload.parsedJson, DEFAULTIMAGE_GEN_ARGS);
+        ASSERT_TRUE(std::holds_alternative<absl::Status>(requestOptions)) << height;
+        EXPECT_EQ(std::get<absl::Status>(requestOptions).message(), "requested height " + height + " exceeds maxResolution height: 4096");
+    }
+}
+TEST(Text2ImageTest, getImageGenerationRequestOptionsNumInferenceStepsAbove32BitRangeIsRejected) {
+    // 4294967306 is 2^32 + 10 and 4294967296 is 2^32. Narrowed to int they would read as 10 and 0.
+    ovms::ImageGenPipelineArgs args = DEFAULTIMAGE_GEN_ARGS;
+    args.maxNumInferenceSteps = 50;
+    for (const std::string steps : {"4294967306", "4294967296"}) {
+        ovms::HttpPayload payload;
+        payload.parsedJson = std::make_shared<rapidjson::Document>();
+        payload.parsedJson->Parse((R"({
+            "prompt": "test prompt",
+            "n": 1,
+            "model":"test model",
+            "num_inference_steps": )" + steps + "}")
+                                      .c_str());
+        ASSERT_FALSE(payload.parsedJson->HasParseError());
+
+        auto requestOptions = ovms::getImageGenerationRequestOptions(*payload.parsedJson, args);
+        ASSERT_TRUE(std::holds_alternative<absl::Status>(requestOptions)) << steps;
+        EXPECT_EQ(std::get<absl::Status>(requestOptions).message(), "num_inference_steps is greater than maxNumInferenceSteps: 50");
+    }
+}
 TEST(Text2ImageTest, getImageGenerationRequestOptionsN0) {
     ovms::HttpPayload payload;
     payload.parsedJson = std::make_shared<rapidjson::Document>();
@@ -1004,6 +1043,17 @@ TEST(Image2ImageTest, getImageEditRequestOptionsZeroNumInferenceSteps) {
     auto requestOptions = ovms::getImageEditRequestOptions(multipartParser, DEFAULTIMAGE_GEN_ARGS);
     ASSERT_TRUE(std::holds_alternative<absl::Status>(requestOptions));
     EXPECT_EQ(std::get<absl::Status>(requestOptions).code(), absl::StatusCode::kInvalidArgument);
+}
+
+TEST(Image2ImageTest, getImageEditRequestOptionsNumInferenceStepsAbove32BitRangeIsRejected) {
+    ovms::ImageGenPipelineArgs args = DEFAULTIMAGE_GEN_ARGS;
+    args.maxNumInferenceSteps = 50;
+    MockedMultiPartParser multipartParser;
+    ON_CALL(multipartParser, getFieldByName("prompt")).WillByDefault(Return("test prompt"));
+    ON_CALL(multipartParser, getFieldByName("num_inference_steps")).WillByDefault(Return("4294967306"));
+    auto requestOptions = ovms::getImageEditRequestOptions(multipartParser, args);
+    ASSERT_TRUE(std::holds_alternative<absl::Status>(requestOptions));
+    EXPECT_EQ(std::get<absl::Status>(requestOptions).message(), "num_inference_steps is greater than maxNumInferenceSteps: 50");
 }
 
 using mediapipe::CalculatorGraphConfig;
