@@ -125,11 +125,12 @@ absl::Status VisualLanguageModelLegacyServable::parseRequest(std::shared_ptr<Gen
         return status;
     }
 
-    auto inputRequestResult = legacyExecutionContext->apiHandler->extractInputRequest();
-    if (!inputRequestResult.ok()) {
-        return inputRequestResult.status();
+    const auto textGenerationHandler = std::static_pointer_cast<OpenAITextGenerationHandler>(legacyExecutionContext->apiHandler);
+    auto requestResult = textGenerationHandler->extractRequest();
+    if (!requestResult.ok()) {
+        return requestResult.status();
     }
-    legacyExecutionContext->inputRequest = std::move(*inputRequestResult);
+    legacyExecutionContext->request.emplace(std::move(*requestResult));
     return absl::OkStatus();
 }
 

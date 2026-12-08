@@ -49,26 +49,26 @@ namespace ovms {
 class OutputStreamObserverI;
 class NullOutputStreamObserver;
 struct ObserverHolder;
-struct GraphHelper {
+struct GraphHolder {
     std::unique_ptr<::mediapipe::CalculatorGraph> graph;
     // const after construction: keys are fixed, but observer implementations
     // can be swapped via the mutable ObserverHolder inside each shared_ptr.
     const std::unordered_map<std::string, std::shared_ptr<ObserverHolder>> outStreamObservers;
     GenAiExecutionContextMap genAiExecutionContextMap;
     ::mediapipe::Timestamp currentTimestamp;
-    GraphHelper() = default;
+    GraphHolder() = default;
     // Constructor that takes the pre-built observer map
-    GraphHelper(std::unordered_map<std::string, std::shared_ptr<ObserverHolder>>&& observers) :
+    GraphHolder(std::unordered_map<std::string, std::shared_ptr<ObserverHolder>>&& observers) :
         outStreamObservers(std::move(observers)) {}
-    GraphHelper(const GraphHelper&) = delete;
-    GraphHelper& operator=(const GraphHelper&) = delete;
-    GraphHelper(GraphHelper&& gh) :
+    GraphHolder(const GraphHolder&) = delete;
+    GraphHolder& operator=(const GraphHolder&) = delete;
+    GraphHolder(GraphHolder&& gh) :
         graph(std::move(gh.graph)),
         outStreamObservers(std::move(const_cast<std::unordered_map<std::string, std::shared_ptr<ObserverHolder>>&>(gh.outStreamObservers))),
         genAiExecutionContextMap(std::move(gh.genAiExecutionContextMap)),
         currentTimestamp(gh.currentTimestamp) {}
-    GraphHelper& operator=(GraphHelper&&) = delete;
-    ~GraphHelper();
+    GraphHolder& operator=(GraphHolder&&) = delete;
+    ~GraphHolder();
     // Creates a fresh CalculatorGraph, initializes it with the config,
     // wires up output stream observers, builds side packets and starts the run.
     absl::Status initialize(const ::mediapipe::CalculatorGraphConfig& config, const GraphSidePackets& sidePacketMaps);
@@ -83,23 +83,23 @@ struct GraphHelper {
 // on the success path. If not dismissed, the destructor rebuilds the graph
 // so the next request from the pool gets a clean graph.
 class GraphReinitGuard {
-    GraphHelper& helper;
+    GraphHolder& holder;
     const ::mediapipe::CalculatorGraphConfig& config;
     const GraphSidePackets& sidePacketMaps;
     bool dismissed = false;
 
 public:
-    GraphReinitGuard(GraphHelper& helper,
+    GraphReinitGuard(GraphHolder& holder,
         const ::mediapipe::CalculatorGraphConfig& config,
         const GraphSidePackets& sidePacketMaps) :
-        helper(helper),
+        holder(holder),
         config(config),
         sidePacketMaps(sidePacketMaps) {}
     void dismiss() { dismissed = true; }
     ~GraphReinitGuard() {
         if (!dismissed) {
             try {
-                helper.reinitialize(config, sidePacketMaps);
+                holder.reinitialize(config, sidePacketMaps);
             } catch (const std::exception& e) {
                 SPDLOG_ERROR("GraphReinitGuard: reinitialize threw: {}", e.what());
             } catch (...) {
@@ -112,7 +112,7 @@ public:
 };
 
 // we need to keep Graph alive during MP reload hence shared_ptr
-class GraphQueue : public Queue<std::shared_ptr<GraphHelper>> {
+class GraphQueue : public Queue<std::shared_ptr<GraphHolder>> {
     std::shared_ptr<GraphSidePackets> sidePacketMaps;
 
 public:
@@ -124,16 +124,16 @@ struct GraphIdGuard {
     std::weak_ptr<GraphQueue> weakQueue;
     const int id;
     // shared_ptr because GraphIdGuard (and the executor holding it) must keep
-    // the GraphHelper alive even after the GraphQueue is destroyed during
+    // the GraphHolder alive even after the GraphQueue is destroyed during
     // mediapipe graph reload/retire — the in-flight request continues using
     // the old graph until completion.
-    std::shared_ptr<GraphHelper> graphHelper;
+    std::shared_ptr<GraphHolder> graphHolder;
     ::mediapipe::CalculatorGraph& graph;
     GraphIdGuard(std::shared_ptr<GraphQueue>& queue) :
         weakQueue(queue),
         id(queue->getIdleStream().get()),
-        graphHelper((queue->getInferRequest(id))),
-        graph(*graphHelper->graph) {
+        graphHolder((queue->getInferRequest(id))),
+        graph(*graphHolder->graph) {
     }
     GraphIdGuard(GraphIdGuard&&) = default;
     GraphIdGuard(const GraphIdGuard&) = delete;

@@ -19,6 +19,7 @@
 #include <cstring>
 #include <exception>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <utility>
 #include <vector>
@@ -36,94 +37,93 @@ namespace ovms {
 
 namespace {
 
-void appendAudioTensor(InputRequest& req, const std::vector<float>& pcm) {
+void appendAudioTensor(PipelineInput& pipelineInput, const std::vector<float>& pcm) {
     ov::Tensor audioTensor(ov::element::f32, ov::Shape{pcm.size()});
     std::memcpy(audioTensor.data<float>(), pcm.data(), pcm.size() * sizeof(float));
-    req.inputAudios.push_back(std::move(audioTensor));
+    pipelineInput.inputAudios.push_back(std::move(audioTensor));
+}
+
+absl::Status decodeAudioInput(const AudioInput& input, bool resamplingRequired, PipelineInput& pipelineInput, bool detectFormat) {
+    const std::string_view data = std::visit([](const auto& value) -> std::string_view { return value; }, input.data);
+    try {
+        std::vector<float> pcm;
+        if (detectFormat && input.format.empty()) {
+            pcm = audio_utils::isWavBuffer(data) ? audio_utils::readWav(data) : audio_utils::readMp3(data);
+        } else if (!resamplingRequired) {
+            pcm = audio_utils::readWithoutResample(data, input.format);
+        } else if (input.format == "wav") {
+            pcm = audio_utils::readWav(data);
+        } else if (input.format == "mp3") {
+            pcm = audio_utils::readMp3(data);
+        } else {
+            return absl::InvalidArgumentError("Unsupported audio format: " + input.format);
+        }
+        appendAudioTensor(pipelineInput, pcm);
+    } catch (const std::exception& e) {
+        SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Audio decoding failed: {}", e.what());
+        return absl::InvalidArgumentError(std::string("Audio decoding failed: ") + e.what());
+    }
+    return absl::OkStatus();
+}
+
+std::string latestAudioTag(const PipelineInput& pipelineInput) {
+    return "<ov_genai_audio_" + std::to_string(pipelineInput.inputAudios.size() - 1) + ">";
 }
 
 }  // namespace
 
-absl::Status AudioDecodingProcessor::process(InputRequest& req) {
-    if (!req.multipartAudioInputs.empty()) {
-        for (const std::string_view input : req.multipartAudioInputs) {
-            try {
-                const std::vector<float> pcm = audio_utils::isWavBuffer(input) ? audio_utils::readWav(input) : audio_utils::readMp3(input);
-                appendAudioTensor(req, pcm);
-            } catch (const std::exception& e) {
-                SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Multipart audio decoding failed: {}", e.what());
-                return absl::InvalidArgumentError(std::string("Audio decoding failed: ") + e.what());
-            }
-        }
-        return absl::OkStatus();
+absl::Status AudioDecodingProcessor::process(const SpeechToTextRequest& request, PipelineInput& pipelineInput) {
+    auto status = decodeAudioInput(request.audio, resamplingRequired, pipelineInput, true);
+    if (!status.ok()) {
+        return status;
     }
-
-    if (!std::holds_alternative<ov::genai::ChatHistory>(req.input)) {
-        return absl::Status(absl::StatusCode::kInternal,
-            "AudioDecodingProcessor received input that is not a ChatHistory");
+    if (!pipelineInput.chatHistory.has_value()) {
+        return absl::InternalError("Speech-to-text ChatHistory was not initialized");
     }
-    auto& chatHistory = std::get<ov::genai::ChatHistory>(req.input);
-    SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "AudioDecodingProcessor: processing {} messages", chatHistory.size());
+    pipelineInput.chatHistory->push_back({{"role", "user"}, {"content", latestAudioTag(pipelineInput)}});
+    return absl::OkStatus();
+}
 
-    for (size_t i = 0; i < chatHistory.size(); i++) {
-        const auto content = chatHistory[i]["content"];
+absl::Status AudioDecodingProcessor::process(TextGenerationRequest& request, PipelineInput& pipelineInput) {
+    if (!std::holds_alternative<ov::genai::ChatHistory>(request.input)) {
+        return absl::InternalError("AudioDecodingProcessor received input that is not a ChatHistory");
+    }
+    auto& chatHistory = std::get<ov::genai::ChatHistory>(request.input);
+    for (size_t messageIndex = 0; messageIndex < chatHistory.size(); ++messageIndex) {
+        const auto content = chatHistory[messageIndex]["content"];
         if (content.as_string().value_or("").find("<ov_genai_audio_") != std::string::npos) {
             return absl::InvalidArgumentError("Message contains restricted <ov_genai_audio> tag");
         }
         if (!content.is_array()) {
             continue;
         }
-
-        for (size_t j = 0; j < content.size(); j++) {
-            const auto part = content[j];
+        for (size_t contentIndex = 0; contentIndex < content.size(); ++contentIndex) {
+            const auto part = content[contentIndex];
             const auto type = part["type"].as_string().value_or("");
             if (type == "text" && part["text"].as_string().value_or("").find("<ov_genai_audio_") != std::string::npos) {
                 return absl::InvalidArgumentError("Message contains restricted <ov_genai_audio> tag");
             }
-
-            if (type == "input_audio") {
-                const auto data = part["input_audio"]["data"].as_string().value_or("");
-                const auto format = part["input_audio"]["format"].as_string().value_or("wav");
-
-                if (data.empty()) {
-                    return absl::InvalidArgumentError("input_audio data field is empty");
-                }
-
-                std::string decoded;
-                if (!absl::Base64Unescape(data, &decoded)) {
-                    return absl::InvalidArgumentError("Invalid base64 string in input_audio data");
-                }
-
-                try {
-                    const std::string_view audioData(decoded.data(), decoded.size());
-                    std::vector<float> pcm;
-                    if (resamplingRequired) {
-                        if (format == "wav") {
-                            pcm = ovms::audio_utils::readWav(audioData);
-                        } else if (format == "mp3") {
-                            pcm = ovms::audio_utils::readMp3(audioData);
-                        } else {
-                            return absl::InvalidArgumentError("Unsupported audio format: " + format);
-                        }
-                        SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "AudioDecodingProcessor: decoded and resampled audio {} samples, format='{}'",
-                            pcm.size(), format);
-                    } else {
-                        pcm = ovms::audio_utils::readWithoutResample(audioData, format);
-                        SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "AudioDecodingProcessor: decoded audio {} samples, format='{}'",
-                            pcm.size(), format);
-                    }
-                    appendAudioTensor(req, pcm);
-                    const std::string tag = "<ov_genai_audio_" + std::to_string(req.inputAudios.size() - 1) + ">";
-                    content[j] = ov::genai::JsonContainer({{"type", "text"}, {"text", tag}});
-                } catch (const std::exception& e) {
-                    SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Audio decoding failed: {}", e.what());
-                    return absl::InvalidArgumentError(std::string("Audio decoding failed: ") + e.what());
-                }
+            if (type != "input_audio") {
+                continue;
             }
+            const auto audio = part["input_audio"];
+            const auto data = audio["data"].as_string().value_or("");
+            const std::string format = audio.contains("format") ? audio["format"].as_string().value_or("wav") : "wav";
+            if (data.empty()) {
+                return absl::InvalidArgumentError("input_audio data field is empty");
+            }
+            std::string decoded;
+            if (!absl::Base64Unescape(data, &decoded)) {
+                return absl::InvalidArgumentError("Invalid base64 string in input_audio data");
+            }
+            AudioInput audioInput{std::move(decoded), format};
+            auto status = decodeAudioInput(audioInput, resamplingRequired, pipelineInput, false);
+            if (!status.ok()) {
+                return status;
+            }
+            content[contentIndex] = ov::genai::JsonContainer({{"type", "text"}, {"text", latestAudioTag(pipelineInput)}});
         }
     }
-
-    SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "AudioDecodingProcessor: total audios collected: {}", req.inputAudios.size());
     return absl::OkStatus();
 }
 

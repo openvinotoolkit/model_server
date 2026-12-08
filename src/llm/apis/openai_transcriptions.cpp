@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -92,6 +93,17 @@ std::string serializeStreamingTranscriptionDone(const std::string& text, const C
 }
 
 }  // namespace
+
+absl::StatusOr<SpeechToTextRequest> OpenAITranscriptionsHandler::extractRequest(const HttpPayload& payload) const {
+    if (!payload.multipartParser || payload.multipartParser->hasParseError()) {
+        return absl::InvalidArgumentError("Failed to parse multipart data");
+    }
+    const std::string_view audio = payload.multipartParser->getFileContentByFieldName("file");
+    if (audio.empty()) {
+        return absl::InvalidArgumentError("file is missing");
+    }
+    return SpeechToTextRequest{{audio, ""}, request.prompt, request.temperature};
+}
 
 absl::Status OpenAITranscriptionsHandler::normalizeMultipartRequest(HttpPayload& payload) {
     if (!payload.multipartParser || payload.multipartParser->hasParseError()) {
@@ -182,15 +194,8 @@ absl::Status OpenAITranscriptionsHandler::parseRequestImpl(std::optional<uint32_
         if (!prompt->value.IsString()) {
             return absl::InvalidArgumentError("prompt must be a string");
         }
-        request.chatHistory.push_back({
-            {"role", "system"},
-            {"content", std::string(prompt->value.GetString(), prompt->value.GetStringLength())},
-        });
+        request.prompt = std::string(prompt->value.GetString(), prompt->value.GetStringLength());
     }
-    request.chatHistory.push_back({
-        {"role", "user"},
-        {"content", ov::genai::JsonContainer::from_json_string(R"([{"type":"text","text":"<ov_genai_audio_0>"}])")},
-    });
     return absl::OkStatus();
 }
 

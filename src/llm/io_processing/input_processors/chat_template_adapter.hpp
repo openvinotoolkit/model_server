@@ -44,7 +44,7 @@ class ChatTemplateAdapter : public BaseInputProcessor {
 public:
     explicit ChatTemplateAdapter(const ChatTemplateCaps& caps);
 
-    absl::Status process(InputRequest& req) override;
+    absl::Status process(TextGenerationRequest& request, PipelineInput& pipelineInput) override;
 
 private:
     const ChatTemplateCaps& caps;

@@ -109,11 +109,11 @@ void applyToHistory(const ChatTemplateCaps& caps, ov::genai::ChatHistory& chatHi
 ChatTemplateAdapter::ChatTemplateAdapter(const ChatTemplateCaps& caps) :
     caps(caps) {}
 
-absl::Status ChatTemplateAdapter::process(InputRequest& req) {
-    if (!std::holds_alternative<ov::genai::ChatHistory>(req.input)) {
+absl::Status ChatTemplateAdapter::process(TextGenerationRequest& request, PipelineInput&) {
+    if (!std::holds_alternative<ov::genai::ChatHistory>(request.input)) {
         return absl::OkStatus();
     }
-    auto& chatHistory = std::get<ov::genai::ChatHistory>(req.input);
+    auto& chatHistory = std::get<ov::genai::ChatHistory>(request.input);
     chat_template_adapter::applyToHistory(caps, chatHistory);
     return absl::OkStatus();
 }

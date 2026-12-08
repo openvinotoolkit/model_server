@@ -19,14 +19,14 @@
 
 namespace ovms {
 
-// Decodes multipart audio inputs and input_audio ChatHistory entries into ov::Tensor
-// and populates InputRequest::inputAudios.
-class AudioDecodingProcessor : public BaseInputProcessor {
+// Decodes audio inputs into backend tensors and replaces inline request media with template tags.
+class AudioDecodingProcessor : public BaseInputProcessor, public BaseSpeechToTextInputProcessor {
 public:
     explicit AudioDecodingProcessor(bool resamplingRequired = true) :
         resamplingRequired(resamplingRequired) {}
 
-    absl::Status process(InputRequest& req) override;
+    absl::Status process(TextGenerationRequest& request, PipelineInput& pipelineInput) override;
+    absl::Status process(const SpeechToTextRequest& request, PipelineInput& pipelineInput) override;
 
 private:
     bool resamplingRequired;

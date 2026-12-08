@@ -206,8 +206,6 @@ private:
     // lock) whenever mgconfig is assigned.
     std::atomic<int64_t> idleUnloadTimeoutSecondsCache{0};
 
-    // TODO FIXME (@atobiszei): revisit whether lifecycleMtx is still needed
-    // now that ServableLoadingQueue serializes task dispatch.
     // Serializes ALL per-definition lifecycle mutations (reload/retire/unload/wakeUp)
     // so they are mutually exclusive regardless of which thread runs them or which
     // outer lock (ModelManager::configMtx) is held by the caller. This is required

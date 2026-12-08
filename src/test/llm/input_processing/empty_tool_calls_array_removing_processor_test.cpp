@@ -19,15 +19,15 @@
 #include <openvino/genai/chat_history.hpp>
 
 #include "../../../llm/io_processing/input_processors/empty_tool_calls_array_removing_processor.hpp"
-#include "../../../llm/io_processing/input_request.hpp"
+#include "processor_test_utils.hpp"
 
 using namespace ovms;
 
 // Helpers ----------------------------------------------------------------
 
-static InputRequest makeChatRequest(ov::genai::ChatHistory chatHistory) {
-    InputRequest req;
-    req.input = std::move(chatHistory);
+static InputProcessorTestState makeChatRequest(ov::genai::ChatHistory chatHistory) {
+    InputProcessorTestState req;
+    req.request.input = std::move(chatHistory);
     return req;
 }
 
@@ -40,12 +40,12 @@ TEST(EmptyToolCallsArrayRemovingProcessorTest, EmptyToolCallsArrayRemoved) {
     msg["tool_calls"] = ov::genai::JsonContainer::from_json_string("[]");
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     EmptyToolCallsArrayRemovingProcessor processor;
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    const auto& result = std::get<ov::genai::ChatHistory>(req.input);
+    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
     EXPECT_FALSE(result[0].contains("tool_calls"));
     EXPECT_TRUE(result[0]["content"].is_string());
     EXPECT_EQ(result[0]["content"].as_string().value_or(""), "What is the weather in Szczecin?");
@@ -59,12 +59,12 @@ TEST(EmptyToolCallsArrayRemovingProcessorTest, NonEmptyArrayPreserved) {
 
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     EmptyToolCallsArrayRemovingProcessor processor;
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    const auto& result = std::get<ov::genai::ChatHistory>(req.input);
+    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
     ASSERT_TRUE(result[0]["tool_calls"].is_array());
     EXPECT_EQ(result[0]["tool_calls"].size(), 1u);
     EXPECT_EQ(result[0]["tool_calls"][0]["name"].as_string().value_or(""), "get_weather");

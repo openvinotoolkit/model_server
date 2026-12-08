@@ -109,11 +109,12 @@ absl::Status OmniModelLegacyServable::parseRequest(std::shared_ptr<GenAiServable
         return status;
     }
 
-    auto inputRequestResult = omniExecutionContext->apiHandler->extractInputRequest();
-    if (!inputRequestResult.ok()) {
-        return inputRequestResult.status();
+    const auto textGenerationHandler = std::static_pointer_cast<OpenAITextGenerationHandler>(omniExecutionContext->apiHandler);
+    auto requestResult = textGenerationHandler->extractRequest();
+    if (!requestResult.ok()) {
+        return requestResult.status();
     }
-    omniExecutionContext->inputRequest = std::move(*inputRequestResult);
+    omniExecutionContext->request.emplace(std::move(*requestResult));
 
     // Copy audio output config from parsed request to execution context
     const auto& req = omniExecutionContext->apiHandler->getRequest();

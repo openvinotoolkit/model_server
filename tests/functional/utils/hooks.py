@@ -194,7 +194,7 @@ def get_dldt_package_urls(delimiter=","):
             dldt_package_url_dict.update({_os: ubuntu_24_pkg})
         elif _os == OsType.Ubuntu26:
             dldt_package_url_dict.update({_os: ubuntu_26_pkg})
-        elif _os == OsType.Redhat:
+        elif _os == OsType.Redhat9:
             dldt_package_url_dict.update({_os: redhat_pkg})
 
     final_dldt_package_urls = os.environ.get("TT_DLDT_PACKAGE_URL", dldt_package_url_dict)
@@ -210,7 +210,7 @@ def get_dldt_package_urls(delimiter=","):
             elif OsType.Ubuntu26 in _url:
                 _os = OsType.Ubuntu26
             elif "rhel" in _url:
-                _os = OsType.Redhat
+                _os = OsType.Redhat9
             urls.update({_os: _url})
         final_dldt_package_urls = urls
 

@@ -689,8 +689,7 @@ private:
         return absl::OkStatus();
     }
 
-    // Append a {"type":"input_audio","input_audio":{"data":"..."}} entry to
-    // currentContentArray. Actual audio decoding is deferred to AudioDecodingProcessor.
+    // Append an input_audio entry to currentContentArray for handler extraction.
     absl::Status buildAudioEntry(const rapidjson::Value::ConstObject& contentObj) {
         auto inputAudioIt = contentObj.FindMember("input_audio");
         if (inputAudioIt == contentObj.MemberEnd() || !inputAudioIt->value.IsObject())

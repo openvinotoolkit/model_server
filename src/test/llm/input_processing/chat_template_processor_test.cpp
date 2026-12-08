@@ -42,7 +42,7 @@
 #include <openvino/genai/tokenizer.hpp>
 
 #include "../../../llm/io_processing/input_processors/chat_template_processor.hpp"
-#include "../../../llm/io_processing/input_request.hpp"
+#include "processor_test_utils.hpp"
 #include "../../../llm/runtime_chat_template_runtime_loader.hpp"
 #include "../../platform_utils.hpp"
 
@@ -54,9 +54,9 @@ namespace {
 constexpr const char* LLM_DEFAULT_SYSTEM = "<|im_start|>system\\n"
                                            "You are Dummy, a helpful AI assistant that explains what OpenVINO is to users.<|im_end|>\n";
 
-static InputRequest makeChatRequest(ov::genai::ChatHistory history) {
-    InputRequest req;
-    req.input = std::move(history);
+static InputProcessorTestState makeChatRequest(ov::genai::ChatHistory history) {
+    InputProcessorTestState req;
+    req.request.input = std::move(history);
     return req;
 }
 
@@ -94,9 +94,9 @@ TEST_F(ChatTemplateProcessorTest, TextMessage_DefaultSystemInjected_GenerationPr
     ov::genai::ChatHistory history;
     history.push_back({{"role", "user"}, {"content", "What is OpenVINO?"}});
 
-    InputRequest req = makeChatRequest(std::move(history));
+    InputProcessorTestState req = makeChatRequest(std::move(history));
     ChatTemplateProcessor processor(*sharedTokenizer);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     ASSERT_TRUE(status.ok()) << status.message();
 
@@ -104,7 +104,7 @@ TEST_F(ChatTemplateProcessorTest, TextMessage_DefaultSystemInjected_GenerationPr
         std::string(LLM_DEFAULT_SYSTEM) +
         "User: What is OpenVINO?"
         "Assistant: ";
-    EXPECT_EQ(req.promptText, expected);
+    EXPECT_EQ(req.pipelineInput.promptText, expected);
 }
 
 // An explicit 'system' message must suppress the template's default system
@@ -114,9 +114,9 @@ TEST_F(ChatTemplateProcessorTest, ExplicitSystemMessage_SuppressesDefaultSystemI
     history.push_back({{"role", "system"}, {"content", "You are a custom assistant."}});
     history.push_back({{"role", "user"}, {"content", "Hello."}});
 
-    InputRequest req = makeChatRequest(std::move(history));
+    InputProcessorTestState req = makeChatRequest(std::move(history));
     ChatTemplateProcessor processor(*sharedTokenizer);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     ASSERT_TRUE(status.ok()) << status.message();
 
@@ -125,8 +125,8 @@ TEST_F(ChatTemplateProcessorTest, ExplicitSystemMessage_SuppressesDefaultSystemI
         "System: You are a custom assistant.\n"
         "User: Hello."
         "Assistant: ";
-    EXPECT_EQ(req.promptText, expected);
-    EXPECT_EQ(req.promptText.find("SmolLM"), std::string::npos)
+    EXPECT_EQ(req.pipelineInput.promptText, expected);
+    EXPECT_EQ(req.pipelineInput.promptText.find("SmolLM"), std::string::npos)
         << "Default system injection must be absent when an explicit system message is provided";
 }
 
@@ -138,9 +138,9 @@ TEST_F(ChatTemplateProcessorTest, MultiTurnConversation_AllTurnsRendered) {
     history.push_back({{"role", "assistant"}, {"content", "First answer."}});
     history.push_back({{"role", "user"}, {"content", "Second question."}});
 
-    InputRequest req = makeChatRequest(std::move(history));
+    InputProcessorTestState req = makeChatRequest(std::move(history));
     ChatTemplateProcessor processor(*sharedTokenizer);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     ASSERT_TRUE(status.ok()) << status.message();
 
@@ -151,7 +151,7 @@ TEST_F(ChatTemplateProcessorTest, MultiTurnConversation_AllTurnsRendered) {
         "Assistant: First answer.\n"
         "User: Second question."
         "Assistant: ";
-    EXPECT_EQ(req.promptText, expected);
+    EXPECT_EQ(req.pipelineInput.promptText, expected);
 }
 
 // add_generation_prompt=false (read out of chat_template_kwargs) must omit the
@@ -161,17 +161,17 @@ TEST_F(ChatTemplateProcessorTest, AddGenerationPromptFalse_OmitsGenerationPrompt
     history.push_back({{"role", "user"}, {"content", "What is OpenVINO?"}});
     history.set_extra_context(ov::genai::JsonContainer::from_json_string(R"({"add_generation_prompt": false})"));
 
-    InputRequest req = makeChatRequest(std::move(history));
+    InputProcessorTestState req = makeChatRequest(std::move(history));
     ChatTemplateProcessor processor(*sharedTokenizer);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     ASSERT_TRUE(status.ok()) << status.message();
 
     const std::string expected =
         std::string(LLM_DEFAULT_SYSTEM) +
         "User: What is OpenVINO?";
-    EXPECT_EQ(req.promptText, expected);
-    EXPECT_EQ(req.promptText.find("Assistant: "), std::string::npos)
+    EXPECT_EQ(req.pipelineInput.promptText, expected);
+    EXPECT_EQ(req.pipelineInput.promptText.find("Assistant: "), std::string::npos)
         << "add_generation_prompt=false must omit the trailing generation prompt";
 }
 
@@ -182,28 +182,28 @@ TEST_F(ChatTemplateProcessorTest, AddGenerationPromptNonBoolean_ReturnsInvalidAr
     history.push_back({{"role", "user"}, {"content", "Hi."}});
     history.set_extra_context(ov::genai::JsonContainer::from_json_string(R"({"add_generation_prompt": "yes"})"));
 
-    InputRequest req = makeChatRequest(std::move(history));
+    InputProcessorTestState req = makeChatRequest(std::move(history));
     ChatTemplateProcessor processor(*sharedTokenizer);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     ASSERT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
     EXPECT_NE(status.message().find("add_generation_prompt"), std::string::npos) << status.message();
 }
 
-// The processor must populate req.promptText and leave the ChatHistory
-// variant in req.input intact (it does not replace the input variant).
+// The processor must populate req.pipelineInput.promptText and leave the ChatHistory
+// variant in req.request.input intact (it does not replace the input variant).
 TEST_F(ChatTemplateProcessorTest, PromptTextPopulated_ChatHistoryVariantPreserved) {
     ov::genai::ChatHistory history;
     history.push_back({{"role", "user"}, {"content", "Hi."}});
 
-    InputRequest req = makeChatRequest(std::move(history));
+    InputProcessorTestState req = makeChatRequest(std::move(history));
     ChatTemplateProcessor processor(*sharedTokenizer);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     ASSERT_TRUE(status.ok()) << status.message();
-    EXPECT_FALSE(req.promptText.empty());
-    EXPECT_TRUE(std::holds_alternative<ov::genai::ChatHistory>(req.input));
+    EXPECT_FALSE(req.pipelineInput.promptText.empty());
+    EXPECT_TRUE(std::holds_alternative<ov::genai::ChatHistory>(req.request.input));
 }
 
 // A message with empty string content must still produce a non-empty prompt —
@@ -214,12 +214,12 @@ TEST_F(ChatTemplateProcessorTest, EmptyStringContent_TemplateStillProducesOutput
     ov::genai::ChatHistory history;
     history.push_back({{"role", "user"}, {"content", ""}});
 
-    InputRequest req = makeChatRequest(std::move(history));
+    InputProcessorTestState req = makeChatRequest(std::move(history));
     ChatTemplateProcessor processor(*sharedTokenizer);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     ASSERT_TRUE(status.ok()) << status.message();
-    EXPECT_FALSE(req.promptText.empty());
+    EXPECT_FALSE(req.pipelineInput.promptText.empty());
 }
 
 // ---------------------------------------------------------------------------
@@ -236,15 +236,15 @@ TEST(ChatTemplateProcessorNoChatTemplateTest, TokenizerWithoutChatTemplate_Retur
     ov::genai::ChatHistory history;
     history.push_back({{"role", "user"}, {"content", "Hello."}});
 
-    InputRequest req = makeChatRequest(std::move(history));
+    InputProcessorTestState req = makeChatRequest(std::move(history));
     ChatTemplateProcessor processor(tokenizer);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
     EXPECT_EQ(status.message(),
         "Failed to apply chat template. The model either does not have chat template or has an invalid one.");
-    EXPECT_TRUE(req.promptText.empty());
+    EXPECT_TRUE(req.pipelineInput.promptText.empty());
 }
 
 // ---------------------------------------------------------------------------
@@ -280,15 +280,15 @@ TEST_F(ChatTemplateProcessorPyJinjaTest, TextMessage_CustomTemplate_GenerationPr
     ov::genai::ChatHistory history;
     history.push_back({{"role", "user"}, {"content", "What is OpenVINO?"}});
 
-    InputRequest req = makeChatRequest(std::move(history));
+    InputProcessorTestState req = makeChatRequest(std::move(history));
     ChatTemplateProcessor processor(*pyJinjaTokenizer, sharedPreparedChatTemplateRuntime.get());
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     ASSERT_TRUE(status.ok()) << status.message();
-    EXPECT_NE(req.promptText.find("[user]"), std::string::npos) << req.promptText;
-    EXPECT_NE(req.promptText.find("What is OpenVINO?"), std::string::npos) << req.promptText;
-    EXPECT_NE(req.promptText.find("[assistant]"), std::string::npos)
-        << "Trailing generation prompt expected in: " << req.promptText;
+    EXPECT_NE(req.pipelineInput.promptText.find("[user]"), std::string::npos) << req.pipelineInput.promptText;
+    EXPECT_NE(req.pipelineInput.promptText.find("What is OpenVINO?"), std::string::npos) << req.pipelineInput.promptText;
+    EXPECT_NE(req.pipelineInput.promptText.find("[assistant]"), std::string::npos)
+        << "Trailing generation prompt expected in: " << req.pipelineInput.promptText;
 }
 
 TEST_F(ChatTemplateProcessorPyJinjaTest, ExplicitSystemMessage_SuppressesDefaultSystemInjection) {
@@ -296,15 +296,15 @@ TEST_F(ChatTemplateProcessorPyJinjaTest, ExplicitSystemMessage_SuppressesDefault
     history.push_back({{"role", "system"}, {"content", "You are a custom assistant."}});
     history.push_back({{"role", "user"}, {"content", "Hello."}});
 
-    InputRequest req = makeChatRequest(std::move(history));
+    InputProcessorTestState req = makeChatRequest(std::move(history));
     ChatTemplateProcessor processor(*pyJinjaTokenizer, sharedPreparedChatTemplateRuntime.get());
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     ASSERT_TRUE(status.ok()) << status.message();
-    EXPECT_NE(req.promptText.find("You are a custom assistant."), std::string::npos) << req.promptText;
-    EXPECT_EQ(req.promptText.find("SmolLM"), std::string::npos)
+    EXPECT_NE(req.pipelineInput.promptText.find("You are a custom assistant."), std::string::npos) << req.pipelineInput.promptText;
+    EXPECT_EQ(req.pipelineInput.promptText.find("SmolLM"), std::string::npos)
         << "Default system injection must be absent when an explicit system message is provided: "
-        << req.promptText;
+        << req.pipelineInput.promptText;
 }
 
 TEST_F(ChatTemplateProcessorPyJinjaTest, MultiTurnConversation_AllTurnsRendered) {
@@ -314,22 +314,22 @@ TEST_F(ChatTemplateProcessorPyJinjaTest, MultiTurnConversation_AllTurnsRendered)
     history.push_back({{"role", "assistant"}, {"content", "First answer."}});
     history.push_back({{"role", "user"}, {"content", "Second question."}});
 
-    InputRequest req = makeChatRequest(std::move(history));
+    InputProcessorTestState req = makeChatRequest(std::move(history));
     ChatTemplateProcessor processor(*pyJinjaTokenizer, sharedPreparedChatTemplateRuntime.get());
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     ASSERT_TRUE(status.ok()) << status.message();
-    EXPECT_NE(req.promptText.find("Be concise."), std::string::npos) << req.promptText;
-    EXPECT_NE(req.promptText.find("First question."), std::string::npos) << req.promptText;
-    EXPECT_NE(req.promptText.find("First answer."), std::string::npos) << req.promptText;
-    EXPECT_NE(req.promptText.find("Second question."), std::string::npos) << req.promptText;
+    EXPECT_NE(req.pipelineInput.promptText.find("Be concise."), std::string::npos) << req.pipelineInput.promptText;
+    EXPECT_NE(req.pipelineInput.promptText.find("First question."), std::string::npos) << req.pipelineInput.promptText;
+    EXPECT_NE(req.pipelineInput.promptText.find("First answer."), std::string::npos) << req.pipelineInput.promptText;
+    EXPECT_NE(req.pipelineInput.promptText.find("Second question."), std::string::npos) << req.pipelineInput.promptText;
 
     // Turn order must be preserved.
-    const auto firstQ = req.promptText.find("First question.");
-    const auto firstA = req.promptText.find("First answer.");
-    const auto secondQ = req.promptText.find("Second question.");
-    EXPECT_LT(firstQ, firstA) << req.promptText;
-    EXPECT_LT(firstA, secondQ) << req.promptText;
+    const auto firstQ = req.pipelineInput.promptText.find("First question.");
+    const auto firstA = req.pipelineInput.promptText.find("First answer.");
+    const auto secondQ = req.pipelineInput.promptText.find("Second question.");
+    EXPECT_LT(firstQ, firstA) << req.pipelineInput.promptText;
+    EXPECT_LT(firstA, secondQ) << req.pipelineInput.promptText;
 }
 
 TEST_F(ChatTemplateProcessorPyJinjaTest, AddGenerationPromptFalse_OmitsGenerationPromptSuffix) {
@@ -337,26 +337,26 @@ TEST_F(ChatTemplateProcessorPyJinjaTest, AddGenerationPromptFalse_OmitsGeneratio
     history.push_back({{"role", "user"}, {"content", "What is OpenVINO?"}});
     history.set_extra_context(ov::genai::JsonContainer::from_json_string(R"({"add_generation_prompt": false})"));
 
-    InputRequest req = makeChatRequest(std::move(history));
+    InputProcessorTestState req = makeChatRequest(std::move(history));
     ChatTemplateProcessor processor(*pyJinjaTokenizer, sharedPreparedChatTemplateRuntime.get());
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     ASSERT_TRUE(status.ok()) << status.message();
-    EXPECT_NE(req.promptText.find("What is OpenVINO?"), std::string::npos) << req.promptText;
-    EXPECT_EQ(req.promptText.find("[assistant]"), std::string::npos)
-        << "add_generation_prompt=false must omit the trailing generation prompt: " << req.promptText;
+    EXPECT_NE(req.pipelineInput.promptText.find("What is OpenVINO?"), std::string::npos) << req.pipelineInput.promptText;
+    EXPECT_EQ(req.pipelineInput.promptText.find("[assistant]"), std::string::npos)
+        << "add_generation_prompt=false must omit the trailing generation prompt: " << req.pipelineInput.promptText;
 }
 
 TEST_F(ChatTemplateProcessorPyJinjaTest, EmptyStringContent_TemplateStillProducesOutput) {
     ov::genai::ChatHistory history;
     history.push_back({{"role", "user"}, {"content", ""}});
 
-    InputRequest req = makeChatRequest(std::move(history));
+    InputProcessorTestState req = makeChatRequest(std::move(history));
     ChatTemplateProcessor processor(*pyJinjaTokenizer, sharedPreparedChatTemplateRuntime.get());
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     ASSERT_TRUE(status.ok()) << status.message();
-    EXPECT_FALSE(req.promptText.empty());
+    EXPECT_FALSE(req.pipelineInput.promptText.empty());
 }
 
 }  // namespace

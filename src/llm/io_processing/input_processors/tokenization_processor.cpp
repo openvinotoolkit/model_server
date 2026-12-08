@@ -24,10 +24,18 @@ TokenizationProcessor::TokenizationProcessor(ov::genai::Tokenizer& tokenizer, bo
     tokenizer(tokenizer),
     addSpecialTokens(addSpecialTokens) {}
 
-absl::Status TokenizationProcessor::process(InputRequest& req) {
-    req.inputIds = tokenizer.encode(req.promptText,
-                                ov::genai::add_special_tokens(addSpecialTokens))
-                       .input_ids;
+absl::Status TokenizationProcessor::process(TextGenerationRequest& request, PipelineInput& pipelineInput) {
+    return fillInputIds(pipelineInput);
+}
+
+absl::Status TokenizationProcessor::process(const SpeechToTextRequest&, PipelineInput& pipelineInput) {
+    return fillInputIds(pipelineInput);
+}
+
+absl::Status TokenizationProcessor::fillInputIds(PipelineInput& pipelineInput) {
+    pipelineInput.inputIds = tokenizer.encode(pipelineInput.promptText,
+                                          ov::genai::add_special_tokens(addSpecialTokens))
+                                 .input_ids;
     return absl::OkStatus();
 }
 
