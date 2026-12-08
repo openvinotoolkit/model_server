@@ -1,245 +1,128 @@
 # NPU for Visual Language Models {#ovms_demos_vlm_npu}
 
-
-This demo shows how to deploy VLM models in the OpenVINO Model Server with NPU acceleration.
-From the client perspective it is very similar to the [generative model deployment with continuous batching](../continuous_batching/vlm/README.md)
-Likewise it exposes the models via OpenAI API `chat/completions`.
-The difference is that it doesn't support request batching. They can be sent concurrently but they are processed sequentially.
-It is targeted on client machines equipped with NPU accelerator.
-
-> **Note:** This demo was tested on MeteorLake, LunarLake, ArrowLake platforms on Windows11 and Ubuntu24.
+This demo serves [OpenVINO/LFM3-VL-2B-int4-gq-ov](https://huggingface.co/OpenVINO/LFM3-VL-2B-int4-gq-ov) on an Intel NPU with OpenVINO Model Server (OVMS), and sends a streaming image request using the OpenAI client.
 
 ## Prerequisites
 
-**OVMS 2025.1 or higher**
+- An Intel NPU with a compatible runtime and driver. Check the model's compatibility information for platform-specific requirements.
+- An OVMS build with OpenVINO and OpenVINO GenAI 2026.5.1 or higher and LFM3-VL support. If the weekly image or binary package does not include that support, use a compatible build.
+- On Windows, the [OVMS binary package](../../docs/deploying_server_baremetal.md). On Linux, Docker Engine and an NPU-enabled image.
+- Python and pip for the client.
 
-**Model Server deployment**: Installed Docker Engine or OVMS binary package according to the [baremetal deployment guide](../../docs/deploying_server_baremetal.md)
+These commands are deployment examples, not confirmation of end-to-end OVMS validation for this model.
 
-**(Optional) Client**: git and Python for using OpenAI client package and vLLM benchmark app
+## Deploy the model
 
-Note that by default, NPU sets limitation on the prompt length (which in VLM also include image tokens) to 1024 tokens. You can modify that limit by using `--max_prompt_len` parameter.
+OVMS detects the model task from the source model metadata. On first startup, it downloads the model into the model repository and loads it on the NPU.
 
-> **Note:** You can change the model used in the demo out of any topology [tested](https://openvinotoolkit.github.io/openvino.genai/docs/supported-models/#visual-language-models-vlms) with OpenVINO.
+The examples allow remote media from all domains and follow redirects. This can expose the server to server-side request forgery (SSRF). For production, restrict `--allowed_media_domains` and avoid enabling redirects unless required; see the [security considerations](../../docs/security_considerations.md).
 
-Create directory for the model:
-```console
-mkdir -p models
-```
+::::{tab-set}
+:::{tab-item} Windows
+:sync: Windows
 
-The default configuration should work in most cases but the parameters can be tuned via `export_model.py` script arguments. Run the script with `--help` argument to check available parameters and see the [LLM calculator documentation](../../docs/llm/reference.md) to learn more about configuration options.
-
-## Server Deployment
-
-:::{dropdown} **Deploying with Docker**
-
-
-Running this command starts the container with NPU enabled:
-```bash
-docker run -d --rm --device /dev/accel --group-add=$(stat -c "%g" /dev/dri/render* | head -n 1) -u $(id -u):$(id -g) -p 8000:8000 -v $(pwd)/models:/models:rw openvino/model_server:latest-gpu --rest_port 8000 --model_repository_path /models --source_model OpenVINO/Phi-3.5-vision-instruct-fp16-ov  --task text_generation --target_device NPU
-```
-:::
-
-:::{dropdown} **Deploying on Bare Metal**
-
-Assuming you have unpacked model server package, make sure to:
-
-- **On Windows**: run `setupvars` script
-- **On Linux**: set `LD_LIBRARY_PATH` and `PATH` environment variables
-
-as mentioned in [deployment guide](../../docs/deploying_server_baremetal.md), in every new shell that will start OpenVINO Model Server.
+In Windows Command Prompt, download and unpack the binary package, then run `setupvars` as described in the [bare-metal deployment guide](../../docs/deploying_server_baremetal.md):
 
 ```bat
-ovms --rest_port 8000 --model_repository_path models --source_model OpenVINO/Phi-3.5-vision-instruct-fp16-ov  --task text_generation --target_device NPU
+mkdir c:\models
+set OVMS_MEDIA_URL_ALLOW_REDIRECTS=1
+ovms.exe --rest_port 8000 --source_model OpenVINO/LFM3-VL-2B-int4-gq-ov --model_repository_path c:\models --target_device NPU --enable_prefix_caching false --cache_dir .ovcache --allowed_media_domains all ^
+--plugin_config "{\"MAX_PROMPT_LEN\": 32000, \"NPU_BYPASS_UMD_CACHING\": \"YES\", \"NPUW_LLM_PREFILL_ATTENTION_HINT\": \"HFA\", \"NPUW_ATTN_HFA_FUSED\": \"YES\", \"NPUW_LLM_ENABLE_SWA_KV_CACHE_SHRINK\": \"NO\"}"
 ```
 :::
+:::{tab-item} Linux
+:sync: Linux
 
-## Readiness Check
-
-Wait for the model to load. You can check the status with a simple command:
-```console
-curl http://localhost:8000/v3/models
-```
-```json
-{
-  "object": "list",
-  "data": [
-    {
-      "id": "OpenVINO/Phi-3.5-vision-instruct-fp16-ov",
-      "object": "model",
-      "created": 1773742559,
-      "owned_by": "OVMS",
-      "max_model_len": 131072
-    }
-  ]
-}
-```
-
-## Request Generation
-
-```console
-pip3 install requests
-curl https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/releases/2026/5/demos/common/static/images/zebra.jpeg -o zebra.jpeg
-```
-![zebra](https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/releases/2026/5/demos/common/static/images/zebra.jpeg)
-
-:::{dropdown} **Unary call with curl using image from local filesystem**
-
-Referring to local filesystem images in requests requires passing additional parameter `--allowed_local_media_path` (described in [Model Server Parameters](../../docs/parameters.md) section) when starting docker container: 
-```bash
-docker run -d --rm --device /dev/accel --group-add=$(stat -c "%g" /dev/dri/render* | head -n 1) -u $(id -u):$(id -g) -p 8000:8000 -v $(pwd)/models:/models:rw openvino/model_server:latest-gpu --rest_port 8000 --model_repository_path /models --source_model OpenVINO/Phi-3.5-vision-instruct-fp16-ov  --task text_generation --target_device NPU  --allowed_local_media_path /images
-```
+The container needs access to the host NPU and appropriate device permissions. The command passes `/dev/accel` and adds the first render node's group; depending on the host, additional permissions or device configuration may be needed. It assumes a render node exists under `/dev/dri` and that the container user can write to the model repository.
 
 ```bash
-curl http://localhost:8000/v3/chat/completions  -H "Content-Type: application/json" -d "{ \"model\": \"OpenVINO/Phi-3.5-vision-instruct-fp16-ov\", \"messages\":[{\"role\": \"user\", \"content\": [{\"type\": \"text\", \"text\": \"Describe what is one the picture.\"},{\"type\": \"image_url\", \"image_url\": {\"url\": \"/images/zebra.jpeg\"}}]}], \"max_completion_tokens\": 100}"
-```
-```json
-{
-  "choices": [
-    {
-      "finish_reason": "stop",
-      "index": 0,
-      "logprobs": null,
-      "message": {
-        "content": "The picture features a zebra standing in a grassy plain. Zebras are known for their distinctive black and white striped patterns, which help them blend in for camouflage purposes. The zebra pictured is standing on a green field with patches of grass, indicating it may be in its natural habitat. Zebras are typically social animals and are often found in savannahs and grasslands.",
-        "role": "assistant"
-      }
-    }
-  ],
-  "created": 1741731554,
-  "model": "OpenVINO/Phi-3.5-vision-instruct-fp16-ov",
-  "object": "chat.completion",
-  "usage": {
-    "prompt_tokens": 19,
-    "completion_tokens": 83,
-    "total_tokens": 102
-  }
-}
+mkdir -p "$HOME/models"
+docker run -d --device /dev/accel --group-add $(stat -c '%g' /dev/dri/render* | head -n1) -e "OVMS_MEDIA_URL_ALLOW_REDIRECTS=1" -u $(id -u):$(id -g) \
+--rm -p 8000:8000 -v "$HOME/models:/models:rw" openvino/model_server:weekly \
+--rest_port 8000 --model_repository_path /models --source_model OpenVINO/LFM3-VL-2B-int4-gq-ov --target_device NPU --allowed_media_domains all --cache_dir /models/.ovcache \
+--plugin_config '{"MAX_PROMPT_LEN": 32000, "NPU_BYPASS_UMD_CACHING": "YES", "NPUW_LLM_PREFILL_ATTENTION_HINT": "HFA", "NPUW_ATTN_HFA_FUSED": "YES", "NPUW_LLM_ENABLE_SWA_KV_CACHE_SHRINK": "NO"}'
 ```
 :::
+::::
 
-:::{dropdown} **Unary call with python requests library**
+## Check readiness
 
-```python
-import requests
-import base64
-base_url='http://127.0.0.1:8000/v3'
-model_name = "OpenVINO/Phi-3.5-vision-instruct-fp16-ov"
+Wait for the model to load, then check that it appears in the model list:
 
-def convert_image(Image):
-    with open(Image,'rb' ) as file:
-        base64_image = base64.b64encode(file.read()).decode("utf-8")
-    return base64_image
-
-import requests
-payload = {
-    "model": model_name, 
-    "messages": [
-        {
-            "role": "user",
-            "content": [
-              {"type": "text", "text": "Describe what is one the picture."},
-              {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{convert_image('zebra.jpeg')}"}}
-            ]
-        }
-        ],
-    "max_completion_tokens": 100
-}
-headers = {"Content-Type": "application/json", "Authorization": "not used"}
-response = requests.post(base_url + "/chat/completions", json=payload, headers=headers)
-print(response.text)
-```
-```json
-{
-  "choices": [
-    {
-      "finish_reason": "stop",
-      "index": 0,
-      "message": {
-        "content": "The picture features a single zebra standing in a grassy field with well-defined black and white stripes, distinctive facial markings, and a mane that is black at the base tapering into white at the tips. The zebra pays no attention to the camera, and it is likely identified as a horse due to its body size and the visible horns that resemble small antlers, which could indicate a moment of embarrassment or enduring a little pr",
-        "role": "assistant"
-      }
-    }
-  ],
-  "created": 1773738822,
-  "model": "OpenVINO/Phi-3.5-vision-instruct-fp16-ov",
-  "object": "chat.completion",
-  "usage": {
-    "prompt_tokens": 26,
-    "completion_tokens": 100,
-    "total_tokens": 126
-  }
-}
-```
-:::
-
-:::{dropdown} **Unary call with OpenAI Python package**
-
-The endpoints `chat/completions` are compatible with OpenAI client so it can be easily used to generate code also in streaming mode:
-
-Install the client library:
-The endpoints `chat/completions` are compatible with OpenAI client so it can be easily used to generate code also in streaming mode:
-
-Install the client library:
 ```console
-pip3 install openai
+curl http://localhost:8000/v1/models
 ```
+
+## Send a request
+
+Install the OpenAI client:
+
+```console
+pip install openai
+```
+
+Run the following Python client:
+
 ```python
 from openai import OpenAI
-import base64
-base_url='http://localhost:8000/v3'
-model_name = "OpenVINO/Phi-3.5-vision-instruct-fp16-ov"
 
-client = OpenAI(api_key='unused', base_url=base_url)
-
-def convert_image(Image):
-    with open(Image,'rb' ) as file:
-        base64_image = base64.b64encode(file.read()).decode("utf-8")
-    return base64_image
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="unused")
+image_url = "https://placecats.com/300/200"
 
 stream = client.chat.completions.create(
-    model=model_name,
+    model="OpenVINO/LFM3-VL-2B-int4-gq-ov",
     messages=[
         {
             "role": "user",
             "content": [
-              {"type": "text", "text": "Describe what is one the picture."},
-              {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{convert_image('zebra.jpeg')}"}}
-            ]
+                {"type": "image_url", "image_url": {"url": image_url}},
+                {"type": "text", "text": "Describe this image."},
+            ],
         }
-        ],
+    ],
     stream=True,
+    extra_body={"chat_template_kwargs": {"enable_thinking": "true"}},
+    tools=[],
 )
+
+printing_reasoning_started = False
+printing_content_started = False
 for chunk in stream:
-    if chunk.choices[0].delta.content is not None:
-        print(chunk.choices[0].delta.content, end="", flush=True)
-```
+    if not chunk.choices:
+        continue
+    delta = chunk.choices[0].delta
+    content = getattr(delta, "content", None)
+    reasoning = getattr(delta, "reasoning_content", None)
 
-Output:
+    if content:
+        if not printing_content_started:
+            printing_content_started = True
+            print("\ncontent:\n", end="", flush=True)
+        print(content, end="", flush=True)
+    if reasoning:
+        if not printing_reasoning_started:
+            printing_reasoning_started = True
+            print("reasoning_content:\n", end="", flush=True)
+        print(reasoning, end="", flush=True)
 ```
-The picture features a single zebra standing in a grassy field with well-defined black and white stripes, distinctive facial markings, and a mane that is black at the base tapering into white at the tips. The zebra pays no attention to the camera, and it is likely identified as a horse due to its body size and the visible horns that resemble small antlers, which could indicate a moment of embarrassment or enduring a little prank. Its eyes are black, and its ears are partially open, showing some interest in its surroundings. Its tail is black with a white stripe and a black tip at its end. The zebra appears to be well-fed and healthy, walking between the lush green grasses and a small patch of yellow flowers. Overall, the scene captured is both peaceful and candid, with the zebra immersed in its natural habitat.
-```
-
-:::
 
 ## Benchmarking VLM
 
-For setup instructions and usage examples for text-generation and VLM benchmarks, see [VLM Requests](../benchmark/openai/README.md#vlm-requests).
+For setup instructions and usage examples, see [VLM Requests](../benchmark/openai/README.md#vlm-requests).
 
-## Testing the model accuracy over serving API
+## Testing model accuracy
 
-Check the [guide of using lm-evaluation-harness](https://github.com/openvinotoolkit/model_server/blob/releases/2026/5/demos/continuous_batching/accuracy/README.md)
+See the [guide to using lm-evaluation-harness](../continuous_batching/accuracy/README.md).
 
 ## Limitations
 
-- requests MUST include one and only one image in the messages context. Other request will be rejected. 
-- beam_search algorithm is not supported with NPU. Greedy search and multinomial algorithms are supported.
-- models must be exported with INT4 precision and `--sym --ratio 1.0 --group-size -1` params. This is enforced in the export_model.py script when the target_device in NPU.
-- log_probs are not supported
-- finish reason is always set to "stop".
-- only a single response can be returned. Parameter `n` is not supported.
+- Request batching is not supported on NPU; concurrent requests are processed sequentially.
+- Beam search is not supported. Greedy search and multinomial sampling are supported.
+- Log probabilities are not supported.
+- Only a single response can be returned; parameter `n` is not supported.
 
 ## References
+
 - [Chat Completions API](../../docs/model_server_rest_api_chat.md)
-- [Completions API](../../docs/model_server_rest_api_completions.md)
 - [Writing client code](../../docs/clients_genai.md)
 - [LLM calculator reference](../../docs/llm/reference.md)
