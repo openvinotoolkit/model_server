@@ -16,7 +16,7 @@ Pillow==12.3.0
 protobuf==6.33.6
 psutil==7.2.2
 pylint==4.1.3
-pytest==9.2.0
+pytest==9.1.1  # 9.2.0 breaks pytest-xdist --dist loadgroup: pytest-dev/pytest-xdist#1407
 pytest-html==4.2.0
 pytest-timeout==2.4.0
 pytest-xdist==3.8.0
