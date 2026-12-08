@@ -55,7 +55,6 @@ public:
     static OutputParsingConfig defaultParsingConfig() {
         OutputParsingConfig cfg;
         cfg.startTags = {"<|tool_call>"};
-        cfg.tokenIdStartTags = {"<|tool_call>"};
         cfg.endTags = {"<tool_call|>"};
         cfg.needsSpecialTokens = true;
         return cfg;

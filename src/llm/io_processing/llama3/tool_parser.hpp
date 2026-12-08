@@ -48,12 +48,8 @@ public:
 
     static OutputParsingConfig defaultParsingConfig() {
         OutputParsingConfig cfg;
-        // <|python_tag|> is a special token. Put it in both startTags (text-based,
-        // used when the text is passed directly, e.g. in streaming tests) and
-        // tokenIdStartTags (token-ID-based, used in production where the token
-        // decodes to empty with skip_special_tokens=true).
+        // <|python_tag|> is a special token; its token ID is resolved from startTags.
         cfg.startTags = {"<|python_tag|>"};
-        cfg.tokenIdStartTags = {"<|python_tag|>"};
         cfg.unknownPhaseStartTags = {"{"};
         return cfg;
     }

@@ -70,7 +70,6 @@ public:
 
     static OutputParsingConfig defaultParsingConfig() {
         OutputParsingConfig cfg;
-        cfg.tokenIdStartTags = {"[TOOL_CALLS]"};
         cfg.startTags = {"[TOOL_CALLS]", "[{\""};  // [TOOL_CALLS] for direct text, [{" as fallback
         return cfg;
     }

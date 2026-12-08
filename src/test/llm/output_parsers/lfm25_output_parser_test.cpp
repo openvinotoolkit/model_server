@@ -23,7 +23,6 @@
 #include <cctype>
 
 #include "../../../llm/io_processing/base_output_parser.hpp"
-#include "../../../llm/io_processing/lfm2/lfm25_reasoning_parser.hpp"
 #include "../../../llm/io_processing/output_parser.hpp"
 #include "output_parser_test_utils.hpp"
 #include "../../platform_utils.hpp"
@@ -134,18 +133,6 @@ protected:
         }
     }
 };
-
-TEST_F(LFM25OutputParserTest, ReasoningParserTreatsPlainThinkTagsAsText) {
-    EXPECT_FALSE(isSingleSpecialToken(*lfm25Tokenizer, "<think>"));  // added token, but not special
-    ovms::ModelGenerationContext context;
-    context.reasoning.tagsAreSpecialTokens = hasSingleSpecialTokenTags(*lfm25Tokenizer, Lfm25ReasoningParser::getDefaultReasoningParsingConfig());
-    EXPECT_FALSE(*context.reasoning.tagsAreSpecialTokens);
-    Lfm25ReasoningParser parser(*lfm25Tokenizer, std::nullopt, context);
-    EXPECT_TRUE(parser.getParsingConfig().tokenIdStartTags.empty());
-    EXPECT_FALSE(parser.getParsingConfig().needsSpecialTokens);
-    EXPECT_TRUE(parser.getParsingConfig().defaultDecodingWithSpecialTokens);
-    EXPECT_TRUE(parser.getResolvedStartTokenToTag().empty());
-}
 
 TEST_F(LFM25OutputParserTest, ParseToolCallOutputWithSingleToolCall) {
     std::string inputWithProperClosure = "<|tool_call_start|>[example_tool(arg1=\"value1\", arg2=42)]<|tool_call_end|>";

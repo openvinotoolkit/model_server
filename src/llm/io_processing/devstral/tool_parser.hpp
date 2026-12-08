@@ -57,7 +57,6 @@ public:
         // [TOOL_CALLS] is always visible as text (needsSpecialTokens=true).
         // Put it in startTags for reliable text-based detection.
         cfg.startTags = {"[TOOL_CALLS]"};
-        cfg.tokenIdStartTags = {"[TOOL_CALLS]"};
         cfg.endTags = {"</s>"};
         cfg.needsSpecialTokens = true;
         cfg.defaultDecodingWithSpecialTokens = true;
