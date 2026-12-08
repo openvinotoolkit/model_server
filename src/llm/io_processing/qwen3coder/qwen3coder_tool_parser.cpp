@@ -268,7 +268,9 @@ Qwen3CoderToolParser::Qwen3CoderToolParser(ov::genai::Tokenizer& tokenizer, cons
     std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
     BaseOutputParser(tokenizer,
         configOverride.has_value() ? std::move(*configOverride) : defaultParsingConfig(), context, context.tool.tagsAreSpecialTokens),
-    toolSchemas(toolSchemas), toolsParametersTypes(createToolsParametersTypesMap(toolSchemas)), streamParser(this->toolsParametersTypes) {
+    toolSchemas(toolSchemas),
+    toolsParametersTypes(createToolsParametersTypesMap(toolSchemas)),
+    streamParser(this->toolsParametersTypes) {
 }
 
 OutputParsingConfig Qwen3CoderToolParser::defaultParsingConfig() {
