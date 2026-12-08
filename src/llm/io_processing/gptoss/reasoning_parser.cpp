@@ -29,7 +29,7 @@ namespace ovms {
 GptOssReasoningParser::GptOssReasoningParser(ov::genai::Tokenizer& tokenizer,
     std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
     BaseOutputParser(tokenizer,
-        configOverride.has_value() ? std::move(*configOverride) : getDefaultReasoningParsingConfig(), context) {
+        configOverride.has_value() ? std::move(*configOverride) : getDefaultReasoningParsingConfig(), context, context.reasoning.tagsAreSpecialTokens) {
     const auto promptState = GptOssGenerationContextAdapter::adapt(context);
     promptAnalysisHeaderOpen = promptState.header == GptOssGenerationContext::Header::Channel &&
                                promptState.channel == "analysis";

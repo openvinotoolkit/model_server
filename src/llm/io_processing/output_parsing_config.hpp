@@ -96,6 +96,9 @@ struct OutputParsingConfig {
 /** Returns default reasoning boundaries without constructing a parser or resolving token IDs. */
 OutputParsingConfig getDefaultReasoningParsingConfig(const std::string& parserName);
 
+/** Returns default tool-call boundaries without constructing a parser or resolving token IDs. */
+OutputParsingConfig getDefaultToolParsingConfig(const std::string& parserName);
+
 /** Determines the generation's reasoning state from parser metadata and the rendered prompt. */
 ModelGenerationContext determineModelGenerationContext(const OutputParsingConfig& config, const std::string& renderedPrompt);
 

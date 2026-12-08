@@ -307,6 +307,7 @@ absl::Status GenAiServable::prepareInputs(std::shared_ptr<GenAiServableExecution
     auto generationContext = determineModelGenerationContext(
         getDefaultReasoningParsingConfig(getProperties()->reasoningParserName), req.promptText);
     generationContext.reasoning.tagsAreSpecialTokens = getProperties()->reasoningTagsAreSpecialTokens;
+    generationContext.tool.tagsAreSpecialTokens = getProperties()->toolTagsAreSpecialTokens;
 
     GenerationConfigBuilder configBuilder(getProperties()->baseGenerationConfig,
         getProperties()->toolParserName,

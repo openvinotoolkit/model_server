@@ -58,7 +58,7 @@ public:
     explicit Lfm2ToolParser(ov::genai::Tokenizer& tokenizer,
         std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
         BaseOutputParser(tokenizer,
-            configOverride.has_value() ? std::move(*configOverride) : defaultParsingConfig(), context) {}
+            configOverride.has_value() ? std::move(*configOverride) : defaultParsingConfig(), context, context.tool.tagsAreSpecialTokens) {}
 
     void resetState() override {
         streamingContent.clear();

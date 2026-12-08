@@ -182,25 +182,25 @@ TEST_F(Qwen3OutputParserTest, DetectionOnlyAddsSpecialTokenSettings) {
 
     config.startTags = {"<think>"};
     for (const std::optional<bool> flag : {std::optional<bool>{}, std::optional<bool>{false}}) {
-        ConfigOnlyParser unchanged(*qwen3Tokenizer, config, contextWithSpecialTags(flag));
+        ConfigOnlyParser unchanged(*qwen3Tokenizer, config, ovms::ModelGenerationContext{}, flag);
         EXPECT_TRUE(unchanged.getParsingConfig().tokenIdStartTags.empty());
         EXPECT_FALSE(unchanged.getParsingConfig().needsSpecialTokens);
     }
-    ConfigOnlyParser detected(*qwen3Tokenizer, config, contextWithSpecialTags(true));
+    ConfigOnlyParser detected(*qwen3Tokenizer, config, ovms::ModelGenerationContext{}, true);
     EXPECT_EQ(detected.getParsingConfig().tokenIdStartTags, std::vector<std::string>{"<think>"});
     EXPECT_TRUE(detected.getParsingConfig().needsSpecialTokens);
 
     config.tokenIdStartTags = {"<think>"};
     config.needsSpecialTokens = true;
-    ConfigOnlyParser kept(*qwen3Tokenizer, config, contextWithSpecialTags(false));
+    ConfigOnlyParser kept(*qwen3Tokenizer, config, ovms::ModelGenerationContext{}, false);
     EXPECT_EQ(kept.getParsingConfig().tokenIdStartTags, std::vector<std::string>{"<think>"});
     EXPECT_TRUE(kept.getParsingConfig().needsSpecialTokens);
-    ConfigOnlyParser noDuplicate(*qwen3Tokenizer, config, contextWithSpecialTags(true));
+    ConfigOnlyParser noDuplicate(*qwen3Tokenizer, config, ovms::ModelGenerationContext{}, true);
     EXPECT_EQ(noDuplicate.getParsingConfig().tokenIdStartTags, std::vector<std::string>{"<think>"});
 
     config.tokenIdStartTags.clear();
     config.defaultDecodingWithSpecialTokens = true;
-    ConfigOnlyParser alreadyDecodedWithSpecialTokens(*qwen3Tokenizer, config, contextWithSpecialTags(true));
+    ConfigOnlyParser alreadyDecodedWithSpecialTokens(*qwen3Tokenizer, config, ovms::ModelGenerationContext{}, true);
     EXPECT_TRUE(alreadyDecodedWithSpecialTokens.getParsingConfig().tokenIdStartTags.empty());
 }
 

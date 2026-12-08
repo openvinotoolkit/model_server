@@ -106,11 +106,13 @@ public:
     explicit BaseOutputParser(ov::genai::Tokenizer& tokenizer, const ModelGenerationContext&) :
         tokenizer(tokenizer) {}
 
-    explicit BaseOutputParser(ov::genai::Tokenizer& tokenizer, OutputParsingConfig config, const ModelGenerationContext& context) :
+    // startTagsAreSpecialTokens is detected at pipeline initialization for the parser's role (tool or reasoning).
+    explicit BaseOutputParser(ov::genai::Tokenizer& tokenizer, OutputParsingConfig config, const ModelGenerationContext&,
+        std::optional<bool> startTagsAreSpecialTokens = std::nullopt) :
         tokenizer(tokenizer),
         parsingConfig(std::move(config)) {
         const bool alreadyDecodedWithSpecialTokens = parsingConfig.needsSpecialTokens && parsingConfig.defaultDecodingWithSpecialTokens;
-        if (context.reasoning.tagsAreSpecialTokens.value_or(false) && !alreadyDecodedWithSpecialTokens) {
+        if (startTagsAreSpecialTokens.value_or(false) && !alreadyDecodedWithSpecialTokens) {
             applySpecialTokenTags();
         }
         resolveSpecialTokenIds();

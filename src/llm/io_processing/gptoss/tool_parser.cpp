@@ -47,7 +47,7 @@ void GptOssToolParser::clearHeaderState() {
 GptOssToolParser::GptOssToolParser(ov::genai::Tokenizer& tokenizer,
     std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
     BaseOutputParser(tokenizer,
-        configOverride.has_value() ? std::move(*configOverride) : defaultParsingConfig(), context) {
+        configOverride.has_value() ? std::move(*configOverride) : defaultParsingConfig(), context, context.tool.tagsAreSpecialTokens) {
     promptState = GptOssGenerationContextAdapter::adapt(context);
     parsingConfig.startsInsidePhase = promptState.header == GptOssGenerationContext::Header::ToolRecipient;
     parsingConfig.promptContinuationStartTags.clear();

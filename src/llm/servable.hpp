@@ -210,6 +210,7 @@ struct GenAiServableProperties {
     std::string reasoningParserName;
     std::string contentParserName;
     std::optional<bool> reasoningTagsAreSpecialTokens;
+    std::optional<bool> toolTagsAreSpecialTokens;
     std::string device;
     ov::AnyMap pluginConfig;
     ov::AnyMap tokenizerPluginConfig;

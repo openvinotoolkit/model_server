@@ -399,6 +399,12 @@ void GenAiServableInitializer::selectOutputParsers(
             *properties->reasoningTagsAreSpecialTokens ? "" : "not ");
     }
 
+    if (!properties->toolParserName.empty()) {
+        properties->toolTagsAreSpecialTokens = hasSingleSpecialTokenTags(properties->tokenizer, getDefaultToolParsingConfig(properties->toolParserName));
+        SPDLOG_LOGGER_INFO(llm_calculator_logger, "Tool parser {} tags are {}special tokens", properties->toolParserName,
+            *properties->toolTagsAreSpecialTokens ? "" : "not ");
+    }
+
     detectDefaultContentParser(properties);
 }
 

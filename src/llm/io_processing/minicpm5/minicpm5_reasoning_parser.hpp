@@ -31,6 +31,7 @@ public:
         OutputParsingConfig cfg;
         cfg.startTags = {"<think>"};
         cfg.endTags = {"</think>"};
+        cfg.needsSpecialTokens = true;
         cfg.defaultDecodingWithSpecialTokens = true;
         return cfg;
     }
