@@ -23,7 +23,7 @@
 namespace ovms {
 
 // Handler for OpenAI Completions (/v3/completions) and Chat Completions (/v3/chat/completions) APIs.
-class OpenAIChatCompletionsHandler : public OpenAIApiHandler {
+class OpenAIChatCompletionsHandler : public OpenAITextGenerationHandler {
     bool toolCallsDetectedInStream = false;  // tracks whether tool calls were detected in any streaming chunk
     size_t processedTokens = 0;              // tracks overall number of tokens processed by the pipeline (echo-aware)
 
@@ -34,7 +34,7 @@ class OpenAIChatCompletionsHandler : public OpenAIApiHandler {
     static Value serializeDeltaValue(const Delta& delta, Document::AllocatorType& allocator);
 
 public:
-    using OpenAIApiHandler::OpenAIApiHandler;  // Inherit constructors
+    using OpenAITextGenerationHandler::OpenAITextGenerationHandler;  // Inherit constructors
 
     absl::Status parseRequestImpl(std::optional<uint32_t> maxTokensLimit, uint32_t bestOfLimit, std::optional<uint32_t> maxModelLength,
         std::optional<std::string> allowedLocalMediaPath, std::optional<std::vector<std::string>> allowedMediaDomains) override;

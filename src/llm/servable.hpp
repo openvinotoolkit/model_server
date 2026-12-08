@@ -139,8 +139,9 @@ struct GenAiServableExecutionContext {
     HttpPayload payload;
     Endpoint endpoint;
     std::shared_ptr<OpenAIApiHandler> apiHandler;
-    // Populated in parseRequest(); carries all GenAI inputs including the generation config.
-    InputRequest inputRequest;
+    std::optional<std::variant<TextGenerationRequest, SpeechToTextRequest>> request;
+    TextGenerationOptions taskOptions;
+    PipelineInput pipelineInput;
     // Required for generating output and handle request on the calculator side
     std::vector<ov::genai::GenerationOutput> generationOutputs;
     std::unique_ptr<ov::genai::PerfMetrics> perfMetrics;
@@ -293,7 +294,7 @@ public:
     virtual absl::Status parseRequest(std::shared_ptr<GenAiServableExecutionContext>& executionContext);
 
     /*
-    prepareInputs method implementation MUST fill executionContext inputRequest.inputIds field.
+    prepareInputs method implementation MUST fill executionContext.pipelineInput fields.
     Base implementation applies chat template to the payload body and encodes it with tokenizer.
     It then configures generation and initializes output parsing and streaming.
     */

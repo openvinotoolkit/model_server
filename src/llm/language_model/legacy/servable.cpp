@@ -120,11 +120,12 @@ absl::Status LegacyServable::parseRequest(std::shared_ptr<GenAiServableExecution
         return status;
     }
 
-    auto inputRequestResult = legacyExecutionContext->apiHandler->extractInputRequest();
-    if (!inputRequestResult.ok()) {
-        return inputRequestResult.status();
+    const auto textGenerationHandler = std::static_pointer_cast<OpenAITextGenerationHandler>(legacyExecutionContext->apiHandler);
+    auto requestResult = textGenerationHandler->extractRequest();
+    if (!requestResult.ok()) {
+        return requestResult.status();
     }
-    legacyExecutionContext->inputRequest = std::move(*inputRequestResult);
+    legacyExecutionContext->request.emplace(std::move(*requestResult));
     return absl::OkStatus();
 }
 
@@ -157,7 +158,7 @@ absl::Status LegacyServable::prepareInputs(std::shared_ptr<GenAiServableExecutio
         return status;
     }
     // Additional validation layer for NPU specific properties
-    status = validateInputComplianceWithProperties(executionContext->inputRequest.inputIds);
+    status = validateInputComplianceWithProperties(executionContext->pipelineInput.inputIds);
     return status;
 }
 

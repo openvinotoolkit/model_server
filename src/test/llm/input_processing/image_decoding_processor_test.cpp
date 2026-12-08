@@ -28,7 +28,7 @@
 
 #include "../../../llm/io_processing/input_processors/image_decoding_processor.hpp"
 #include "../../../llm/io_processing/image_utils.hpp"
-#include "../../../llm/io_processing/input_request.hpp"
+#include "processor_test_utils.hpp"
 #include "src/config.hpp"
 #include "src/test/environment.hpp"
 
@@ -58,9 +58,9 @@ private:
     ovms::ModelsSettingsImpl savedModelsSettings;
 };
 
-static InputRequest makeChatRequest(ov::genai::ChatHistory chatHistory) {
-    InputRequest req;
-    req.input = std::move(chatHistory);
+static InputProcessorTestState makeChatRequest(ov::genai::ChatHistory chatHistory) {
+    InputProcessorTestState req;
+    req.request.input = std::move(chatHistory);
     return req;
 }
 
@@ -70,14 +70,14 @@ TEST(ImageDecodingProcessorTest, NoImagesInTextOnlyMessage) {
     ov::genai::ChatHistory history;
     history.push_back({{"role", "user"}, {"content", "Hello, world!"}});
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     ImageDecodingProcessor processor(std::nullopt, std::nullopt);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    EXPECT_TRUE(req.inputImages.empty());
+    EXPECT_TRUE(req.pipelineInput.inputImages.empty());
     // Content unchanged
-    const auto& resultHistory = std::get<ov::genai::ChatHistory>(req.input);
+    const auto& resultHistory = std::get<ov::genai::ChatHistory>(req.request.input);
     EXPECT_EQ(resultHistory[0]["content"].as_string().value_or(""), "Hello, world!");
 }
 
@@ -85,9 +85,9 @@ TEST(ImageDecodingProcessorTest, InjectionGuardBlocksPreexistingTag) {
     ov::genai::ChatHistory history;
     history.push_back({{"role", "user"}, {"content", "<ov_genai_image_0>\nsome text"}});
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     ImageDecodingProcessor processor(std::nullopt, std::nullopt);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
@@ -97,9 +97,9 @@ TEST(ImageDecodingProcessorTest, InjectionGuardBlocksTagInMiddleOfContent) {
     ov::genai::ChatHistory history;
     history.push_back({{"role", "user"}, {"content", "prefix <ov_genai_image_2> suffix"}});
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     ImageDecodingProcessor processor(std::nullopt, std::nullopt);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
@@ -110,12 +110,12 @@ TEST(ImageDecodingProcessorTest, SkipsMessagesWithNonArrayContent) {
     history.push_back({{"role", "system"}, {"content", "You are helpful."}});
     history.push_back({{"role", "user"}, {"content", "What is OpenVINO?"}});
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     ImageDecodingProcessor processor(std::nullopt, std::nullopt);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    EXPECT_TRUE(req.inputImages.empty());
+    EXPECT_TRUE(req.pipelineInput.inputImages.empty());
 }
 
 TEST(ImageDecodingProcessorTest, InjectionGuardBlocksTagInArrayTextPart) {
@@ -129,9 +129,9 @@ TEST(ImageDecodingProcessorTest, InjectionGuardBlocksTagInArrayTextPart) {
     msg["content"] = contentArray;
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     ImageDecodingProcessor processor(std::nullopt, std::nullopt);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
@@ -148,13 +148,13 @@ TEST(ImageDecodingProcessorTest, TextOnlyArrayLeftUntouched) {
     msg["content"] = contentArray;
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     ImageDecodingProcessor processor(std::nullopt, std::nullopt);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     ASSERT_TRUE(status.ok());
-    EXPECT_TRUE(req.inputImages.empty());
-    const auto& resultHistory = std::get<ov::genai::ChatHistory>(req.input);
+    EXPECT_TRUE(req.pipelineInput.inputImages.empty());
+    const auto& resultHistory = std::get<ov::genai::ChatHistory>(req.request.input);
     // Content remains an array (not flattened to string)
     EXPECT_TRUE(resultHistory[0]["content"].is_array());
     EXPECT_EQ(resultHistory[0]["content"].size(), 2u);
@@ -166,7 +166,7 @@ TEST(ImageDecodingProcessorTest, TextOnlyArrayLeftUntouched) {
 
 // Helper: build a chat request whose single message has a content array with
 // one image_url part pointing at the given URL.
-static InputRequest makeImageUrlRequest(const std::string& url) {
+static InputProcessorTestState makeImageUrlRequest(const std::string& url) {
     std::string contentJson =
         R"([{"type":"image_url","image_url":{"url":")" + url + R"("}}])";
     ov::genai::ChatHistory history;
@@ -274,14 +274,14 @@ static std::string makeRgbPng() {
 
 TEST(ImageDecodingProcessorTest, Base64RgbImagePreservesVlmRgbTensorContract) {
     const std::string encoded = absl::Base64Escape(makeRgbPng());
-    InputRequest request = makeImageUrlRequest("data:image/png;base64," + encoded);
+    InputProcessorTestState request = makeImageUrlRequest("data:image/png;base64," + encoded);
     ImageDecodingProcessor processor(std::nullopt, std::nullopt);
 
-    const auto status = processor.process(request);
+    const auto status = processor.process(request.request, request.pipelineInput);
 
     ASSERT_TRUE(status.ok()) << status.message();
-    ASSERT_EQ(request.inputImages.size(), 1u);
-    const auto& image = request.inputImages.front();
+    ASSERT_EQ(request.pipelineInput.inputImages.size(), 1u);
+    const auto& image = request.pipelineInput.inputImages.front();
     EXPECT_EQ(image.get_element_type(), ov::element::u8);
     EXPECT_EQ(image.get_shape(), (ov::Shape{1, 1, 1, 3}));
     const std::array<uint8_t, 3> expected{kRgbTestPixelRed, kRgbTestPixelGreen, kRgbTestPixelBlue};
@@ -289,9 +289,9 @@ TEST(ImageDecodingProcessorTest, Base64RgbImagePreservesVlmRgbTensorContract) {
 }
 
 TEST(ImageDecodingProcessorTest, Base64InvalidDataRejected) {
-    InputRequest req = makeImageUrlRequest("data:image/jpeg;base64,NOT_VALID_BASE64!!!");
+    InputProcessorTestState req = makeImageUrlRequest("data:image/jpeg;base64,NOT_VALID_BASE64!!!");
     ImageDecodingProcessor processor(std::nullopt, std::nullopt);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
     EXPECT_EQ(status.message(), "Invalid base64 string in request");
@@ -309,32 +309,32 @@ TEST(ImageDecodingProcessorTest, Large16BitDataUrlWithRaisedBudgetIsRejected) {
     ScopedImageDecodeBudget budgetGuard(pixels, false);
 
     const std::string base64 = absl::Base64Escape(makeLarge16BitGrayPng(width, height));
-    InputRequest req = makeImageUrlRequest("data:image/png;base64," + base64);
+    InputProcessorTestState req = makeImageUrlRequest("data:image/png;base64," + base64);
     ImageDecodingProcessor processor(std::nullopt, std::nullopt);
 
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
     EXPECT_EQ(std::string(status.message()).find("Image parsing failed:"), 0u);
-    EXPECT_TRUE(req.inputImages.empty());
-    EXPECT_EQ(req.totalDecodedPixels, 0u);
+    EXPECT_TRUE(req.pipelineInput.inputImages.empty());
+    EXPECT_EQ(req.pipelineInput.totalDecodedPixels, 0u);
 }
 
 TEST(ImageDecodingProcessorTest, HttpUrlDomainNotInAllowList) {
-    InputRequest req = makeImageUrlRequest("http://evil.com/image.jpg");
+    InputProcessorTestState req = makeImageUrlRequest("http://evil.com/image.jpg");
     ImageDecodingProcessor processor(std::nullopt, std::vector<std::string>{"safe.com"});
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
     EXPECT_EQ(status.message(), "Given url does not match any allowed domain from allowed_media_domains");
 }
 
 TEST(ImageDecodingProcessorTest, HttpUrlWithNoAllowedDomainsConfiguredRejected) {
-    InputRequest req = makeImageUrlRequest("http://any.com/image.jpg");
+    InputProcessorTestState req = makeImageUrlRequest("http://any.com/image.jpg");
     // No allowed domains configured — all HTTP URLs must be rejected.
     ImageDecodingProcessor processor(std::nullopt, std::nullopt);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
     EXPECT_EQ(status.message(), "Given url does not match any allowed domain from allowed_media_domains");
@@ -374,36 +374,36 @@ TEST(ImageDecodingProcessorTest, ImageDownloadAtLimitAccepted) {
 }
 
 TEST(ImageDecodingProcessorTest, LocalFilesystemDisabledRejected) {
-    InputRequest req = makeImageUrlRequest("/some/image.png");
+    InputProcessorTestState req = makeImageUrlRequest("/some/image.png");
     // No allowedLocalMediaPath configured — local filesystem access is disabled.
     ImageDecodingProcessor processor(std::nullopt, std::nullopt);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
     EXPECT_EQ(status.message(), "Loading media from local filesystem is disabled.");
 }
 
 TEST(ImageDecodingProcessorTest, LocalPathTraversalWithDotDotRejected) {
-    InputRequest req = makeImageUrlRequest("../escape/image.png");
+    InputProcessorTestState req = makeImageUrlRequest("../escape/image.png");
     ImageDecodingProcessor processor(std::string("/allowed/path"), std::nullopt);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
 }
 
 TEST(ImageDecodingProcessorTest, LocalPathOutsideAllowedDirectoryRejected) {
-    InputRequest req = makeImageUrlRequest("/outside/image.png");
+    InputProcessorTestState req = makeImageUrlRequest("/outside/image.png");
     ImageDecodingProcessor processor(std::string("/allowed/path"), std::nullopt);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
     EXPECT_EQ(status.message(), "Given filepath is not subpath of allowed_local_media_path");
 }
 
 TEST(ImageDecodingProcessorTest, LocalPathInsideAllowedDirectoryButFileNotFound) {
-    InputRequest req = makeImageUrlRequest("/allowed/path/nonexistent.png");
+    InputProcessorTestState req = makeImageUrlRequest("/allowed/path/nonexistent.png");
     ImageDecodingProcessor processor(std::string("/allowed/path"), std::nullopt);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
     EXPECT_EQ(status.message(), "Image loading failed");
@@ -424,14 +424,14 @@ TEST(ImageDecodingProcessorTest, Base64ImageDecodedAndStoredInInputImages) {
         R"("}}])");
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     ImageDecodingProcessor processor(std::nullopt, std::nullopt);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     ASSERT_TRUE(status.ok());
-    ASSERT_EQ(req.inputImages.size(), 1u);
+    ASSERT_EQ(req.pipelineInput.inputImages.size(), 1u);
     // Content is an array with image_url replaced by text tag part
-    const auto& resultHistory = std::get<ov::genai::ChatHistory>(req.input);
+    const auto& resultHistory = std::get<ov::genai::ChatHistory>(req.request.input);
     const auto content = resultHistory[0]["content"];
     ASSERT_TRUE(content.is_array());
     ASSERT_EQ(content.size(), 1u);
@@ -458,13 +458,13 @@ TEST(ImageDecodingProcessorTest, ImageReplacedWhileOtherPartsPreserved) {
     msg["content"] = ov::genai::JsonContainer::from_json_string(contentJson);
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     ImageDecodingProcessor processor(std::nullopt, std::nullopt);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     ASSERT_TRUE(status.ok());
-    ASSERT_EQ(req.inputImages.size(), 1u);
-    const auto& resultHistory = std::get<ov::genai::ChatHistory>(req.input);
+    ASSERT_EQ(req.pipelineInput.inputImages.size(), 1u);
+    const auto& resultHistory = std::get<ov::genai::ChatHistory>(req.request.input);
     const auto content = resultHistory[0]["content"];
     ASSERT_TRUE(content.is_array());
     ASSERT_EQ(content.size(), 3u);
@@ -480,7 +480,7 @@ TEST(ImageDecodingProcessorTest, ImageReplacedWhileOtherPartsPreserved) {
 
 TEST(ImageDecodingProcessorTest, MultipleImageUrlsProduceSeparateInputImageSlots) {
     // A content array with two image_url entries should produce two entries in
-    // req.inputImages and two <ov_genai_image_N> tags — error path tested because
+    // req.pipelineInput.inputImages and two <ov_genai_image_N> tags — error path tested because
     // the URLs are invalid (not-a-real-file), but the processor must attempt both
     // and fail on the first, confirming iteration order rather than early exit
     // on array detection.
@@ -493,15 +493,15 @@ TEST(ImageDecodingProcessorTest, MultipleImageUrlsProduceSeparateInputImageSlots
     msg["content"] = contentArray;
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     // With no allowedLocalMediaPath the first image_url triggers the
     // "disabled" error immediately. The important thing is that a multi-image
     // content array is parsed without crashing and returns a deterministic error.
     ImageDecodingProcessor processor(std::nullopt, std::nullopt);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
-    EXPECT_TRUE(req.inputImages.empty());
+    EXPECT_TRUE(req.pipelineInput.inputImages.empty());
 }
 
 // Minimal 1x1 PNG data URI decoding to a single pixel; used by the per-request budget tests.
@@ -510,7 +510,7 @@ static const std::string kOnePixelPngUrl =
     "AAAAEElEQVR4nGLK27oAEAAA//8DYAHGgEvy5AAAAABJRU5ErkJggg==";
 
 // Builds a single user message whose content array holds `count` copies of the 1x1 PNG image_url.
-static InputRequest makeMultiImageRequest(size_t count) {
+static InputProcessorTestState makeMultiImageRequest(size_t count) {
     std::string contentJson = "[";
     for (size_t i = 0; i < count; i++) {
         if (i > 0) {
@@ -532,9 +532,9 @@ TEST(ImageDecodingProcessorTest, PerRequestPixelBudgetRejectsAccumulatedImages) 
     bool allowUnestimatableFormats{false};
     ScopedImageDecodeBudget budgetGuard(1, allowUnestimatableFormats);
 
-    InputRequest req = makeMultiImageRequest(2);
+    InputProcessorTestState req = makeMultiImageRequest(2);
     ImageDecodingProcessor processor(std::nullopt, std::nullopt);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
     EXPECT_EQ(status.message(), "Image exceeds maximum decoded size");
@@ -544,11 +544,11 @@ TEST(ImageDecodingProcessorTest, PerRequestPixelBudgetAcceptsImagesWithinTotal) 
     bool allowUnestimatableFormats{false};
     ScopedImageDecodeBudget budgetGuard(2, allowUnestimatableFormats);
 
-    InputRequest req = makeMultiImageRequest(2);
+    InputProcessorTestState req = makeMultiImageRequest(2);
     ImageDecodingProcessor processor(std::nullopt, std::nullopt);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
     ASSERT_TRUE(status.ok()) << status.message();
-    EXPECT_EQ(req.inputImages.size(), 2u);
+    EXPECT_EQ(req.pipelineInput.inputImages.size(), 2u);
 }
 
 TEST(ImageDecodingProcessorTest, InterleavedTextAndImageUrlInContentArray) {
@@ -564,10 +564,10 @@ TEST(ImageDecodingProcessorTest, InterleavedTextAndImageUrlInContentArray) {
     msg["content"] = contentArray;
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     // Filesystem disabled — error must originate from the image_url entry.
     ImageDecodingProcessor processor(std::nullopt, std::nullopt);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
     EXPECT_EQ(status.message(), "Loading media from local filesystem is disabled.");
@@ -605,9 +605,9 @@ TEST(ImageDecodingProcessorTest, SymlinkEscapeInsideAllowedPathRejected) {
         R"([{"type":"image_url","image_url":{"url":")" + imageUrl + R"("}}])");
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     ImageDecodingProcessor processor(allowedRoot.string(), std::nullopt);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
     std::filesystem::remove_all(allowedRoot, ec);
 
     EXPECT_FALSE(status.ok());

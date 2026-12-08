@@ -23,16 +23,16 @@
 
 namespace ovms {
 
-// Moves the raw prompt string from InputRequest::input into req.promptText.
+// Moves the raw prompt string from the consumed task input into PipelineInput::promptText.
 // Active when: input is std::string variant (COMPLETIONS endpoint).
 class RawPromptExtractor : public BaseInputProcessor {
 public:
-    absl::Status process(InputRequest& req) override {
-        if (!std::holds_alternative<std::string>(req.input)) {
+    absl::Status process(TextGenerationRequest& request, PipelineInput& pipelineInput) override {
+        if (!std::holds_alternative<std::string>(request.input)) {
             return absl::Status(absl::StatusCode::kInternal,
                 "RawPromptExtractor received input that is not a std::string");
         }
-        req.promptText = std::move(std::get<std::string>(req.input));
+        pipelineInput.promptText = std::move(std::get<std::string>(request.input));
         return absl::OkStatus();
     }
 };
