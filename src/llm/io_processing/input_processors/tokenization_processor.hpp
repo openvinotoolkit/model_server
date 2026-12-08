@@ -35,7 +35,7 @@ public:
 private:
     ov::genai::Tokenizer& tokenizer;  // non-owning; lifetime tied to InputProcessorContext
     bool addSpecialTokens;
-    absl::Status processPipelineInput(PipelineInput& pipelineInput);
+    absl::Status fillInputIds(PipelineInput& pipelineInput);
 };
 
 }  // namespace ovms
