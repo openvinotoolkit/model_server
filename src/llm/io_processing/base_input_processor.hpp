@@ -33,8 +33,15 @@ class BaseInputProcessor {
 public:
     virtual ~BaseInputProcessor() = default;
 
-    // Transform req in-place. A non-OK status aborts the chain.
-    virtual absl::Status process(InputRequest& req) = 0;
+    // Read or normalize the task request and write backend-ready values to PipelineInput.
+    virtual absl::Status process(TextGenerationRequest& request, PipelineInput& pipelineInput) = 0;
+};
+
+class BaseSpeechToTextInputProcessor {
+public:
+    virtual ~BaseSpeechToTextInputProcessor() = default;
+
+    virtual absl::Status process(const SpeechToTextRequest& request, PipelineInput& pipelineInput) = 0;
 };
 
 }  // namespace ovms
