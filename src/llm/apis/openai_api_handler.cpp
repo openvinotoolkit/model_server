@@ -652,7 +652,7 @@ absl::Status OpenAIApiHandler::parseCommonPart(std::optional<uint32_t> maxTokens
     // Not applicable for RESPONSES endpoint which uses max_output_tokens instead
     if (endpoint != Endpoint::RESPONSES) {
         it = doc.FindMember("max_tokens");
-        if (it != doc.MemberEnd()) {
+        if (it != doc.MemberEnd() && !it->value.IsNull()) {
             if (!it->value.IsUint()) {
                 if (it->value.IsUint64())
                     return absl::InvalidArgumentError("max_tokens value can't be greater than 4294967295");
