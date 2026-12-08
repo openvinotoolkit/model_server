@@ -134,6 +134,16 @@ protected:
     }
 };
 
+TEST_F(LFM25OutputParserTest, ToolParserNeedingSpecialTokensEnablesThemForReasoning) {
+    EXPECT_FALSE(isSingleSpecialToken(*lfm25Tokenizer, "<think>"));
+    EXPECT_FALSE(isSingleSpecialToken(*lfm25Tokenizer, "<|tool_call_start|>"));
+    const auto reasoningOnly = ovms::test::detectedSpecialTagsContext(*lfm25Tokenizer, "", "lfm2");
+    EXPECT_FALSE(reasoningOnly.reasoning.tagsAreSpecialTokens.value_or(true));
+    const auto withTools = ovms::test::detectedSpecialTagsContext(*lfm25Tokenizer, "lfm2", "lfm2");
+    EXPECT_FALSE(withTools.tool.tagsAreSpecialTokens.value_or(true));
+    EXPECT_TRUE(withTools.reasoning.tagsAreSpecialTokens.value_or(false));
+}
+
 TEST_F(LFM25OutputParserTest, ParseToolCallOutputWithSingleToolCall) {
     std::string inputWithProperClosure = "<|tool_call_start|>[example_tool(arg1=\"value1\", arg2=42)]<|tool_call_end|>";
 

@@ -42,7 +42,10 @@ inline ModelGenerationContext detectedSpecialTagsContext(ov::genai::Tokenizer& t
         context.tool.tagsAreSpecialTokens = hasSingleSpecialTokenTags(tokenizer, getDefaultToolParsingConfig(toolParserName));
     }
     if (!reasoningParserName.empty()) {
-        context.reasoning.tagsAreSpecialTokens = hasSingleSpecialTokenTags(tokenizer, getDefaultReasoningParsingConfig(reasoningParserName));
+        const bool toolParserNeedsSpecialTokens = !toolParserName.empty() &&
+                                                  (context.tool.tagsAreSpecialTokens.value_or(false) || getDefaultToolParsingConfig(toolParserName).needsSpecialTokens);
+        context.reasoning.tagsAreSpecialTokens = toolParserNeedsSpecialTokens ||
+                                                 hasSingleSpecialTokenTags(tokenizer, getDefaultReasoningParsingConfig(reasoningParserName));
     }
     return context;
 }
