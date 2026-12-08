@@ -9,6 +9,7 @@ This document covers the following API:
 * [Server Metadata API](#server-metadata-api)
 * [Model Ready API](#model-ready-api)
 * [Model Metadata API](#model-metadata-api)
+* [Model Configuration API](#model-configuration-api)
 * [Inference API](#inference-api)
 
 ## Server Live API
@@ -18,7 +19,7 @@ Get information about server liveness.
 
 **URL**
 
-```
+```text
 GET http://${REST_URL}:${REST_PORT}/v2/health/live
 ```
 
@@ -28,7 +29,7 @@ The information about server liveness is provided in the response status code. I
 
 **Usage Example**
 ```
-$ curl -i http://localhost:5000/v2/health/live
+$ curl -i http://localhost:8000/v2/health/live
 
 HTTP/1.1 200 OK
 Content-Type: application/json
@@ -55,7 +56,7 @@ The information about server readiness is provided in the response status code. 
 
 **Usage Example**
 ```
-$ curl -i http://localhost:5000/v2/health/ready
+$ curl -i http://localhost:8000/v2/health/ready
 
 HTTP/1.1 200 OK
 Content-Type: application/json
@@ -97,7 +98,7 @@ Else:
 
 **Usage Example**
 ```
-$ curl http://localhost:5000/v2
+$ curl http://localhost:8000/v2
 {"name":"OpenVINO Model Server","version":"2022.2.0.fd742507"}
 ```
 
@@ -122,7 +123,7 @@ The information about model readiness is provided in the response status code. I
 
 **Usage Example**
 ```
-$ curl -i http://localhost:5000/v2/models/resnet/ready
+$ curl -i http://localhost:8000/v2/models/resnet/ready
 
 HTTP/1.1 200 OK
 Content-Type: application/json
@@ -208,15 +209,66 @@ For detailed description of the response contents see [KServe API docs](https://
 
 See also [code samples](https://github.com/openvinotoolkit/model_server/tree/main/client/python/kserve-api/samples) for running getting model metadata with KServe API on HTTP Model Metadata endpoint.
 
+## Model Configuration API
+
+This read-only Triton-compatible extension provides the tensor configuration used
+by clients such as NVIDIA `perf_analyzer`. It is not part of the core KServe V2
+API and does not expose OVMS plugin configuration or allow configuration changes.
+
+**URLs**
+
+```text
+GET http://${REST_URL}:8000/v2/models/resnet/config
+GET http://${REST_URL}:8000/v2/models/resnet/versions/1/config
+```
+
+When the version is omitted, the same version selection as the Model Metadata API
+is used. Missing models, unavailable versions, and model loading errors use the
+same error handling as metadata requests.
+
+**Response Example**
+
+```json
+{
+  "name": "resnet",
+  "max_batch_size": 0,
+  "input": [
+    {"name": "image", "data_type": "TYPE_FP32", "dims": [1, 224, 224, 3]}
+  ],
+  "output": [
+    {"name": "output", "data_type": "TYPE_FP32", "dims": [1, 1000]}
+  ]
+}
+```
+
+The dimensions are the full KServe tensor shapes, including any explicit batch
+dimension. `max_batch_size` is always `0` because this configuration does not add
+Triton's implicit leading batch dimension; it does not mean the model cannot
+accept an explicit batch dimension. Dynamic dimensions remain `-1`, and scalar
+tensors have an empty `dims` array. Datatypes use Triton's `TYPE_` prefix, with
+KServe `BYTES` represented as `TYPE_STRING`.
+
+**Usage Example**
+
+```text
+curl -f http://localhost:8000/v2/models/resnet/config
+```
+
+See the [KServe benchmark demo](../demos/benchmark/kserve/README.md) for
+`perf_analyzer` REST commands and verification results. This extension is available
+over REST only; it does not implement the gRPC `ModelConfig` RPC.
+
 ## Inference API
 **Description**
 
-Endpoint for running inference with loaded models or [Mediapipes](./mediapipe.md).
+Endpoint for running inference with individual classic models or [Mediapipe pipelines](./mediapipe.md).
 
 **URL**
 ```
 POST http://${REST_URL}:${REST_PORT}/v2/models/${MODEL_NAME}[/versions/${MODEL_VERSION}]/infer
 ```
+
+### Standard JSON Input Format
 
 **Request Body Format**
 ```JSON
@@ -246,16 +298,43 @@ $request_output =
 }
 ```
 
+For example, send a `[1, 2]` FP32 tensor as JSON with `requests`:
+
+```python
+import requests
+
+request_body = {
+  "inputs": [{
+    "name": "model_input",
+    "shape": [1, 2],
+    "datatype": "FP32",
+    "data": [[1.0, 2.0]],
+  }],
+}
+response = requests.post(
+  "http://localhost:8000/v2/models/my_model/infer",
+  json=request_body,
+)
+response.raise_for_status()
+print(response.json())
+```
+
 > Note: In `tensor_data` elements may be presented in their multi-dimensional representation, or as a flattened one-dimensional representation. Before inference execution tensor data is flattened, and only elements count in `tensor_data` is validated.
 
-Besides numerical values, it is possible to pass encoded images using Binary Data extension:
 
-As a JPEG / PNG encoded images - in this case binary encoded data is loaded by OVMS using OpenCV which then converts it to OpenVINO-friendly data format for inference. Input is treated as encoded image when datatype is `BYTES` and the model has 4 shape dimensions. Every batch the BYTES input needs to be preceded by 4 bytes, little endian, that contains its size.
+
+### Binary Data Extension
+
+The binary data extension sends tensor buffers after the JSON request instead of encoding their values in JSON. Set `Inference-Header-Content-Length` to the JSON length in bytes and `Content-Length` to the entire body length. Binary buffers follow the JSON immediately in input order; an input's `parameters.binary_data_size` gives its buffer length in bytes.
+
+
+#### Encoded images
+For encoded JPEG or PNG images, use `BYTES` and prefix each image with its four-byte little-endian length. OVMS decodes these inputs for compatible models.
 
 ```JSON
 Content-Type: application/octet-stream
 Inference-Header-Content-Length: <xx>
-Content-Length: <xx+9472>
+Content-Length: <xx+9476>
 {
 "model_name" : "my_model",
 "inputs" : [
@@ -269,8 +348,42 @@ Content-Length: <xx+9472>
 <0x00250000 (9472 as four bytes little endian)><9472 bytes of data for model_input tensor>
 ```
 
+Here is a REST client example using `requests`:
 
-As a raw data - it means it won't be preprocessed by OVMS. To send raw data using Binary Data extension use other data types than `BYTES`.
+```python
+import json
+import struct
+import requests
+
+with open("image.jpg", "rb") as image_file:
+  image = image_file.read()
+
+binary_data = struct.pack("<I", len(image)) + image
+request_header = json.dumps({
+  "inputs": [{
+    "name": "image",
+    "shape": [1],
+    "datatype": "BYTES",
+    "parameters": {"binary_data_size": len(binary_data)},
+  }],
+}).encode("utf-8")
+response = requests.post(
+  "http://localhost:8000/v2/models/resnet/infer",
+  data=request_header + binary_data,
+  headers={
+    "Content-Type": "application/octet-stream",
+    "Inference-Header-Content-Length": str(len(request_header)),
+  },
+)
+response.raise_for_status()
+print(response.json())
+```
+
+`requests` sets the full `Content-Length` from the body. `Inference-Header-Content-Length` gives the JSON header length only. See the [encoded image guide](binary_input.md) for model requirements and gRPC and REST client examples.
+
+#### Raw Numeric Tensors
+
+Raw numeric tensors are different from encoded image files: the binary buffer contains the entire array in the specified numeric datatype and shape, with no per-element length prefixes or image decoding. The shape, datatype, and memory layout must match the model's effective input. Model-configured preprocessing may still apply. The buffer size is the number of elements multiplied by the datatype size; for numeric inputs OVMS can calculate it when `binary_data_size` is omitted.
 
 ```JSON
 Content-Type: application/octet-stream
@@ -290,9 +403,34 @@ Content-Length: <xx+(3 x 1080000)>
 <3240000 bytes of the whole data batch for model_input tensor>
 ```
 
-*sending strings inside binary extension also require preceding every batch by 4 bytes, little endian, that contains its size.
+For example, this sends a `[1, 2]` FP32 tensor to a model named `my_model` with input `model_input` using `requests` and `numpy`:
 
-Check [how binary data is handled in OpenVINO Model Server](./binary_input.md) for more information.
+```python
+import json
+import numpy as np
+import requests
+
+tensor = np.array([[1.0, 2.0]], dtype="<f4")
+data = tensor.tobytes(order="C")
+header = json.dumps({
+  "inputs": [{
+    "name": "model_input",
+    "shape": list(tensor.shape),
+    "datatype": "FP32",
+    "parameters": {"binary_data_size": len(data)},
+  }],
+}).encode("utf-8")
+response = requests.post(
+  "http://localhost:8000/v2/models/my_model/infer",
+  data=header + data,
+  headers={
+    "Content-Type": "application/octet-stream",
+    "Inference-Header-Content-Length": str(len(header)),
+  },
+)
+response.raise_for_status()
+print(response.json())
+```
 
 
 **Response Format**
@@ -369,7 +507,7 @@ Content-Length: <yy+16>
 
 For detailed description of request and response contents see [KServe API docs](https://github.com/kserve/kserve/blob/master/docs/predict-api/v2/required_api.md#inference).
 
-> Note: More efficient way of running inference via REST is sending data in a binary format outside of the JSON object, by using [binary data extension](./binary_input_kfs.md).
+> Note: Sending data outside the JSON object using the [binary data extension](#binary-data-extension) can reduce request size and processing overhead.
 
 > Note: Using //.. at the end of request URI results in truncated path, which might result in different response than expected.
 

@@ -17,12 +17,13 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <cstdint>
 
 namespace ovms {
 
-std::string joins(const std::vector<std::string>& listOfStrings, const std::string delimiter);
+std::string joins(const std::vector<std::string>& listOfStrings, const std::string& delimiter);
 
 /**
  * @brief Trims the string on the left side
@@ -132,5 +133,15 @@ bool stringsOverlap(const std::string& lhs, const std::string& rhs);
 bool containsEmbeddedNull(const std::string& value);
 
 void escapeSpecialCharacters(std::string& text);
+
+/**
+ * @brief Checks if the string contains only alphanumeric characters or underscores
+ *
+ * @param name
+ * @return true if the string contains only alphanumeric characters or underscores, false otherwise
+ */
+bool isAlphanumericOrUnderscore(const std::string& name);
+
+bool isValidOffloadMoeRatio(std::string_view ratio);
 
 }  // namespace ovms

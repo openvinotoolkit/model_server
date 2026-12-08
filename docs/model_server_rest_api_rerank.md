@@ -5,16 +5,16 @@ OpenVINO Model Server includes now the `rerank` endpoint based on Cohere API.
 Please see the [Cohere rerank API Reference](https://docs.cohere.com/reference/rerank) for more information on the API.
 The endpoint can be accessed via a path:
 
-<b>http://server_name:port/v3/rerank</b>
+<b>http://server_name:port/v1/rerank</b>
 
-In the cohere client library specify the `base_url=http://server_name:port/v3`.
+In the cohere client library specify the `base_url=http://server_name:port/v1`.
 
 ### Example request
 
 ```
-curl http://localhost:8000/v3/rerank \
+curl http://localhost:8000/v1/rerank \
   -H "Content-Type: application/json" \
-  -d '{"model": "BAAI/bge-reranker-large", \
+  -d '{"model": "BAAI/bge-reranker-large",
   "query": "Hello", "documents":["Welcome","Farewell"]}'
 ```
 

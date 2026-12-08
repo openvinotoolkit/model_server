@@ -9,9 +9,7 @@ This document gives an overview of various parameters that can be configured to 
 
 There are several important considerations for tuning LLM serving via the OpenAI API endpoint:
 
-- Choose a cache size that matches the model, context length and expected concurrency. A practical starting point is dynamic resizing with value `0`, then observing cache usage in server logs under normal load.
-      Dynamic allocation can minimize RAM usage when demand is low, but with unrestricted concurrency and long contexts it can still grow enough to cause out-of-memory issues.
-      Static cache sizing is safer when you need hard memory limits for KV cache usage. It can improve prompt reuse under steady load, while requests that do not fit may be preempted.
+- Choose a cache size that matches the model, context length and expected concurrency. `--cache_size 0` (the default) lets the KV cache grow dynamically as needed. A positive `--cache_size` sets the GenAI cache budget in GB; this limits the cache, not total process or system memory use. For production, size the budget for the expected workload and monitor `ovms_kv_cache_size_bytes` and `ovms_kv_cache_utilization_percent` metrics. Dynamic allocation can grow substantially under high concurrency or long contexts, so validate memory use under representative load.
 
 - The `--max_num_batched_tokens` parameter influences how prompts are divided and grouped in the prefill phase.
       The default value `256` is efficient for short contexts and high concurrency.
@@ -26,13 +24,15 @@ There are several important considerations for tuning LLM serving via the OpenAI
       Lower values can improve prefix-caching efficiency by using smaller chunks, but also increase memory consumption.
       Allowed range: `8-256`.
 
-- Set `--enable_prefix_cache true` (default) in the graph configuration to reuse KV cache for sequential requests with repeated prompt tokens (for example, chat history). This avoids duplicated prompt evaluation.
+- Set `--enable_prefix_caching true` (default) in the graph configuration to reuse KV cache for sequential requests with repeated prompt tokens (for example, chat history). This avoids duplicated prompt evaluation.
 
 - Use lower precision via model quantization and KV cache precision settings to improve throughput and reduce memory usage.
 
-- `--rest_workers` can limit the number of concurrent requests processed by the model server.
-      By default it is set to the number of vCPU cores, which is usually correct.
-      You can increase it for stress benchmarking with very high client counts, or reduce it to prevent server overload (some clients will wait for a connection).
+- For supported models, speculative decoding strategies such as MTP, DFlash, or DSpark can reduce time per output token (TPOT) and increase generated-token throughput by drafting candidate tokens for the target model to verify. Gains depend on candidate acceptance and draft overhead, so benchmark with your model and workload; this is especially worth testing at low concurrency. Tune `num_assistant_tokens` by increasing it until accepted tokens per generation step stop improving, then back off to avoid unnecessary draft work.
+
+- On Xeon CPU, use FP16 at high concurrency and INT4 at low concurrency as starting points to benchmark, not universal rules. FP16 may provide higher aggregate throughput at high concurrency, while INT4 reduces model memory and may perform better at low concurrency. Compare output-token throughput, TPOT, memory use, and output quality on the target CPU generation and model.
+
+- `--rest_workers` controls the size of the REST worker pools. By default, the value is based on available CPUs and, on Linux, is also constrained by the open-file limit; it is used for both unary and streaming worker pools. Streaming endpoints are dispatched to a bounded pool, so requests can wait when all streaming workers are busy. Tune this setting with representative client concurrency and monitor throughput, latency, CPU, and memory; increasing it does not necessarily increase model throughput.
 
 Check also a guide about [handling long context requests](../demos/continuous_batching/long_context/README.md).
 
@@ -151,8 +151,6 @@ In case of using CPU plugin to run the inference, it might be also beneficial to
 | ENABLE_CPU_PINNING | This property allows CPU threads pinning during inference. |
 
 
-> **NOTE:** For additional information about all parameters read about [OpenVINO device properties](https://docs.openvino.ai/2026/api/c_cpp_api/group__ov__runtime__cpp__prop__api.html).
-
 - Example:
 Following docker command will set `NUM_STREAMS` parameter to a value `1`:
 
@@ -231,4 +229,3 @@ It is recommended to compare accuracy results versus OpenVINO benchmark app.
 
 It is possible to enforce a specific runtime precision by using a plugin config parameter `INFERENCE_PRECISION_HINT`. For example:
  `--plugin_config "{\"INFERENCE_PRECISION_HINT\": \"f32\"}"`.
-

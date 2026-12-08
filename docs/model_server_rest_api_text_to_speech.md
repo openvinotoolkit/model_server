@@ -6,7 +6,7 @@ It is used to execute [text to speech](https://github.com/openvinotoolkit/openvi
 Please see the [OpenAI API Create Speech Reference](https://platform.openai.com/docs/api-reference/audio/createSpeech) for more information on the API.
 The endpoint is exposed via a path:
 
-<b>http://server_name:port/v3/audio/speech</b>
+<b>http://server_name:port/v1/audio/speech</b>
 
 Request body must be in JSON format, and the request must have `Content-Type: application/json` header.
 
@@ -22,7 +22,7 @@ OVMS supports the Qwen3 TTS variants that fit the OpenAI-compatible request sche
 ### Example request
 
 ```
-curl http://localhost:8000/v3/audio/speech \
+curl http://localhost:8000/v1/audio/speech \
   -H "Content-Type: application/json" \
   -d '{
     "model": "Kokoro-82M-int8-ov",
@@ -60,8 +60,8 @@ If `language` is omitted, OVMS defaults to `en-us`. For non-English text, set `l
 | voice | ✅ | ✅ | string | The voice to use when generating the audio. OVMS first checks graph-configured or model-local voice embeddings, then forwards the value as a model-native speaker name when the backend supports it. If not provided, model default voice will be used. |
 | language | ✅ | ❌ | string | Optional phonemization language passed to the OpenVINO GenAI speech generation pipeline. Supported values for Kokoro are `en-us`, `en-gb`, `es`, `fr-fr`, `it`, `pt-br`, `hi`. Defaults to `en-us`. |
 | instructions | ✅ | ✅ | string | Additional generation instructions forwarded to the OpenVINO GenAI speech generation pipeline for models that support prompt-based voice control. |
-| response_format | ❌ | ✅ | string | The format to audio in. |
-| speed | ❌ | ✅ | number | The speed of the generated audio. |
+| response_format | ✅ | ✅ | string | Output format. Supported values are `wav` (default, 16-bit PCM WAV) and `pcm` (raw signed 16-bit little-endian samples at the model's native sample rate). |
+| speed | ✅ | ✅ | number | The speed of the generated audio. |
 | stream_format | ❌ | ✅ | string | The format to stream the audio in. |
 
 ## Error handling

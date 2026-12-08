@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -29,7 +30,16 @@
 
 namespace ovms {
 
-std::string joins(const std::vector<std::string>& listOfStrings, const std::string delimiter) {
+bool isValidOffloadMoeRatio(std::string_view ratio) {
+    if (ratio.empty()) {
+        return false;
+    }
+    uint32_t numericRatio = 0;
+    const auto parsed = std::from_chars(ratio.data(), ratio.data() + ratio.size(), numericRatio);
+    return parsed.ec == std::errc{} && parsed.ptr == ratio.data() + ratio.size() && numericRatio <= 100;
+}
+
+std::string joins(const std::vector<std::string>& listOfStrings, const std::string& delimiter) {
     std::stringstream ss;
     auto it = listOfStrings.cbegin();
     if (it == listOfStrings.end()) {
@@ -316,6 +326,17 @@ void escapeSpecialCharacters(std::string& text) {
         }
     }
     text = std::move(escaped);
+}
+
+bool isAlphanumericOrUnderscore(const std::string& name) {
+    for (char c : name) {
+        const bool isAllowed = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                               (c >= '0' && c <= '9') || c == '_';
+        if (!isAllowed) {
+            return false;
+        }
+    }
+    return true;
 }
 
 }  // namespace ovms

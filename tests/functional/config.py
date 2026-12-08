@@ -22,11 +22,13 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from tests.functional.constants.os_type import OsType
+from tests.functional.constants.os_type import OsType, determine_redhat_os
 from tests.functional.constants.ovms_type import OvmsType
 from tests.functional.utils.core import TmpDir, get_token_value
+from tests.functional.utils.gpu_devices import resolve_default_gpu
 from tests.functional.utils.helpers import (
     generate_test_object_name,
+    get_base_device,
     get_bool,
     get_int,
     get_list,
@@ -132,8 +134,12 @@ start_container_command = os.environ.get("START_CONTAINER_COMMAND", "")
 """OVMS_BINARY_PATH - path to ovms binary file; when specified, tests are executed against provided binary."""
 ovms_binary_path = os.environ.get("OVMS_BINARY_PATH", None)
 
-""" TT_TARGET_DEVICE - list of devices separated by a comma "CPU,GPU,NPU" """
-target_devices = get_target_devices()
+""" TT_TARGET_DEVICE - devices separated by a comma "CPU,GPU,NPU"; GPU without index is the first discrete GPU """
+requested_target_devices = get_target_devices()
+target_devices = resolve_default_gpu(requested_target_devices)
+target_device_ids = dict(zip(target_devices, requested_target_devices))
+""" Resolved device per base device, e.g. 'HETERO:GPU,CPU' -> 'HETERO:GPU.1,CPU' """
+resolved_target_devices = {get_base_device(_td): _td for _td in target_devices}
 
 # Reservation manager values, for details study tests.functional.utils.reservation_manager
 """ TT_GRPC_OVMS_STARTING_PORT - Grpc port where ovms should be exposed"""
@@ -296,12 +302,18 @@ performance_test_timeout_minutes = get_int("TT_PERFORMANCE_TEST_TIMEOUT_MINUTES"
         Possible options (case insensitive): 
         ubuntu22 - use default Ubuntu 22.04 image
         ubuntu24 - use default Ubuntu 24.04 image
-        redhat - use UBI 9.7 based
-        ubuntu22,ubuntu24,redhat - iterate all tests both for ubuntu and redhat   
+        ubuntu26 - use default Ubuntu 26.04 image
+        redhat or redhat9 - use default Red Hat UBI 9.9 image (image tag: redhat9_*)
+        redhat10 - use default Red Hat UBI 10.3 image (image tag: redhat10_*)
+        ubuntu22,ubuntu24,ubuntu26,redhat9,redhat10 - iterate all tests both for ubuntu and redhat   
         windows - can't iterate (supports only BINARY ovms type)
 """
 __base_os = os.environ.get("BASE_OS", OsType.Ubuntu24)
 base_os = get_list("TT_BASE_OS", fallback=[__base_os])
+# "redhat" is a transparent input alias for "redhat9" (default RHEL 9.x image); normalize it here
+# so that no other code needs to special-case the "redhat" spelling.
+# There is no "redhat_<tag>" image - only "redhat9_<tag>" and "redhat10_<tag>" exist.
+base_os = [determine_redhat_os(_os) for _os in base_os]
 
 """ BASE_IMAGE - Docker image used during OVMS image creation """
 base_image = os.environ.get("BASE_IMAGE", None)

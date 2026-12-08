@@ -48,13 +48,23 @@ We are introducing a set of calculators which can bring to the graphs execution 
 
 Check their [documentation](https://github.com/openvinotoolkit/mediapipe/blob/main/mediapipe/calculators/ovms)
 
+### Optional OpenCV calculators
+
+OpenCV-dependent image calculators use an optional runtime plugin on both Linux and Windows. Their upstream calculator sources are unchanged.
+
+Install the matching calculator plugin and OpenCV dependencies from the same OVMS release. A graph that needs an OpenCV calculator fails deployment with an explicit dependency diagnostic if the plugin or its dependencies cannot be loaded. Other graphs remain usable. The plugin remains loaded for the process lifetime, even after the graph is unloaded. Numeric models and graphs that do not use OpenCV calculators do not require the plugin.
+
+When OVMS is embedded as a locally loaded shared library, the calculator loader promotes the already-loaded host library to global symbol visibility before loading the plugin. This allows the plugin to share the host's MediaPipe registries and types without requiring callers to load OVMS with `RTLD_GLOBAL`. Failure to promote the host is reported as a deployment error.
+
+On Windows, the DLL is loaded from the OVMS package directory and registers calculator factories into the host MediaPipe registries. The DLL and OpenCV libraries may be omitted when deploying only models and graphs that do not use OpenCV calculators. The stb fallback for [encoded model inputs](./binary_input.md) does not replace operations inside upstream MediaPipe calculators.
+
 ## PythonExecutorCalculator
 
 `PythonExecutorCalculator` enables Python code execution in a graph node. Learn more about [Python nodes](python_support/reference.md).
 
 ## PyTensorOvTensorConverterCalculator
 
-`PyTensorOvTensorConverterCalculator` enables conversion between nodes that are run by `PythonExecutorCalculator` and nodes that receive and/or produce [OV Tensors](https://docs.openvino.ai/2026/api/c_cpp_api/classov_1_1_tensor.html)
+`PyTensorOvTensorConverterCalculator` enables conversion between nodes that are run by `PythonExecutorCalculator` and nodes that receive and/or produce OV Tensors.
 
 ## How to create the graph for deployment in OpenVINO Model Server
 
@@ -85,7 +95,7 @@ The required data layout for the MediaPipe `IMAGE` conversion is HWC and the sup
 |UINT16|1,3,4|
 |INT16|1,3,4|
 
-> **Note**: Input serialization to MediaPipe ImageFrame format, requires the data in the KServe request to be encapsulated in `raw_input_contents` field based on [KServe API GRPC](https://github.com/kserve/kserve/blob/master/docs/predict-api/v2/grpc_predict_v2.proto) or in binary extension of based on [KServe API REST](./binary_input_kfs.md#http). That is the default behavior in the client libs like `triton-client`.
+> **Note**: Input serialization to MediaPipe ImageFrame format requires the raw pixel data in the KServe request's `raw_input_contents` field for [KServe gRPC](https://github.com/kserve/kserve/blob/master/docs/predict-api/v2/grpc_predict_v2.proto) or the [REST binary data extension](./model_server_rest_api_kfs.md#binary-data-extension). That is the default behavior in client libraries like `triton-client`.
 
 When the client is sending in the gRPC/REST request the input as an numpy array, it will be deserialized on the Model Server side to the format specified in the graph.
 For example when the graph has the input type IMAGE, the gRPC/REST client could send the input data with the shape `(300, 300, 3)` and precision INT8. It would not be allowed to send the data in the shape for example `(1,300,300,1)` as that would be incorrect layout and the number of dimensions.
@@ -282,7 +292,7 @@ Currently the graph tracing on the model server side is not supported. If you wo
 
 ### Benchmarking
 While you implemented and deployed the graph you have several options to test the performance.
-To validate the throughput for unary requests you can use the [benchmark client](../demos/benchmark/python/README.md#mediapipe-benchmarking) .
+To validate throughput for unary KServe requests, use the [KServe benchmark client](../demos/benchmark/kserve/README.md). It accepts `.npy` input files for numeric tensors and raw files for `BYTES` inputs.
 
 For streaming gRPC connections, there is available [rtsp_client](../demos/real_time_stream_analysis/python/README.md).
 It can generate the load to gRPC stream and the mediapipe graph based on the content from RTSP video stream, MPG4 file or from the local camera.

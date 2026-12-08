@@ -29,6 +29,10 @@ docker pull registry.connect.redhat.com/intel/openvino-model-server:latest
 
 > **NOTE**: You can also pull public image `openvino/model_server:weekly` with development version of the model server, which is built from the main branch. It allow you to evaluate the latest features ahead of official releases.
 
+##### Optional: Compose a Custom OVMS Image
+
+To create a smaller image from an existing OVMS image, see [Composing a Custom Model Server Image](image_composer.md).
+
 #### Step 2. Prepare Data for Serving
 
 ##### 2.1 Start the container with the model
@@ -38,7 +42,7 @@ mkdir -p ${HOME}/models
 curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.bin -o ${HOME}/models/resnet50.bin
 curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.xml -o ${HOME}/models/resnet50.xml
 docker run -u $(id -u) -v ${HOME}/models:/models -p 9000:9000 openvino/model_server:latest \
---model_name resnet --model_path /models/resnet50.xml \
+--model_name resnet --model_path /models/resnet50.xml --batch_size 1 \
 --mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" --port 9000
 ```
 

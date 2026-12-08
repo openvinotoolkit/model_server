@@ -15,10 +15,19 @@
 //*****************************************************************************
 #include <gtest/gtest.h>
 #include <openvino/genai/tokenizer.hpp>
+#include <chrono>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../../../llm/io_processing/base_output_parser.hpp"
+#include "../../../llm/apis/openai_completions.hpp"
+#include "../../../llm/io_processing/generation_config_builder.hpp"
+#include "../../../llm/io_processing/gptoss/generation_context.hpp"
+#include "../../../llm/io_processing/gptoss/content_parser.hpp"
+#include "../../../llm/io_processing/gptoss/reasoning_parser.hpp"
+#include "../../../llm/io_processing/gptoss/tool_parser.hpp"
 #include "../../../llm/io_processing/output_parser.hpp"
 #include "../../../llm/io_processing/gptoss/harmony.hpp"
 #include "output_parser_test_utils.hpp"
@@ -75,6 +84,42 @@ private:
     std::vector<int64_t> tokenIDs;
 };
 
+TEST(GptOssToolGuidanceConfigTest, PromptHeaderDetectionIgnoresCompletedMessages) {
+    const auto headerFor = [](const std::string& prompt) {
+        const auto modelContext = determineModelGenerationContext(getDefaultReasoningParsingConfig("gptoss"), prompt);
+        return GptOssGenerationContextAdapter::adapt(modelContext).header;
+    };
+    using Header = GptOssGenerationContext::Header;
+    EXPECT_EQ(headerFor("history<|end|><|start|>assistant"), Header::Assistant);
+    EXPECT_EQ(headerFor("<|start|>assistant to=functions."), Header::ToolRecipient);
+    EXPECT_EQ(headerFor("<|start|>assistant<|channel|>analysis to=functions."), Header::ToolRecipient);
+    EXPECT_EQ(headerFor(""), Header::None);
+    EXPECT_EQ(headerFor("<|start|>user<|message|>hi"), Header::None);
+    EXPECT_EQ(headerFor("<|start|>assistant<|channel|>analysis<|message|>thinking"), Header::None);
+    EXPECT_EQ(headerFor("<|start|>assistant<|message|>answer<|return|>"), Header::None);
+    const std::string partialRecipientPrompt = "<|start|>assistant to=functions.ec";
+    const auto partialRecipientContext = determineModelGenerationContext(getDefaultReasoningParsingConfig("gptoss"), partialRecipientPrompt);
+    EXPECT_EQ(GptOssGenerationContextAdapter::adapt(partialRecipientContext).partialToolName, "ec");
+    const std::string channelRecipientPrompt = "<|start|>assistant<|channel|>commentary to=functions.";
+    const auto channelRecipientContext = determineModelGenerationContext(getDefaultReasoningParsingConfig("gptoss"), channelRecipientPrompt);
+    const auto channelRecipient = GptOssGenerationContextAdapter::adapt(channelRecipientContext);
+    EXPECT_TRUE(channelRecipient.recipientAfterChannel);
+    EXPECT_EQ(channelRecipient.header, Header::ToolRecipient);
+}
+
+TEST(GptOssToolGuidanceConfigTest, CombinedContextIncludesOnlyApplicablePromptState) {
+    const std::string prompt = "<|start|>assistant<|channel|>analysis";
+    const auto harmony = determineModelGenerationContext(getDefaultReasoningParsingConfig("gptoss"), prompt);
+    const auto gptOss = GptOssGenerationContextAdapter::adapt(harmony);
+    EXPECT_EQ(gptOss.header, GptOssGenerationContext::Header::Channel);
+    EXPECT_EQ(gptOss.channel, "analysis");
+    EXPECT_EQ(harmony.reasoning.begin, "<|channel|>analysis<|message|>");
+    EXPECT_FALSE(harmony.reasoning.implicitStart);
+    const auto qwen = determineModelGenerationContext(getDefaultReasoningParsingConfig("qwen3"), prompt);
+    EXPECT_EQ(qwen.reasoning.begin, "<think>");
+    EXPECT_FALSE(qwen.reasoning.implicitStart);
+}
+
 class GptOssOutputUnaryParserTest : public ::testing::Test {
 protected:
     static void SetUpTestSuite() {
@@ -110,11 +155,176 @@ protected:
     TokenBuilder builder;
 };
 
+TEST_F(GptOssOutputUnaryParserTest, ReasoningParserDetectedConfigUnchanged) {
+    ovms::ModelGenerationContext context;
+    context.reasoning.tagsAreSpecialTokens = hasSingleSpecialTokenTags(*gptOssTokenizer, GptOssReasoningParser::getDefaultReasoningParsingConfig());
+    EXPECT_TRUE(*context.reasoning.tagsAreSpecialTokens);  // <|end|>, <|return|>
+    GptOssReasoningParser parser(*gptOssTokenizer, std::nullopt, context);
+    EXPECT_TRUE(parser.getParsingConfig().needsSpecialTokens);
+    EXPECT_TRUE(parser.getParsingConfig().defaultDecodingWithSpecialTokens);
+    EXPECT_TRUE(parser.getResolvedStartTokenToTag().empty());  // start tag is multi-token
+}
+
+TEST_F(GptOssOutputUnaryParserTest, PromptChannelContinuationDoesNotExposeToolResponseBody) {
+    const std::string prompt = "<|start|>assistant<|channel|>commentary";
+    const auto context = determineModelGenerationContext(getDefaultReasoningParsingConfig("gptoss"), prompt);
+    GptOssContentParser parser(*gptOssTokenizer, std::nullopt, context);
+
+    const auto delta = parser.parseChunk("<|start|>functions.echo<|message|>private tool result<|end|>",
+        {}, ov::genai::GenerationFinishReason::STOP);
+
+    ASSERT_TRUE(delta.has_value());
+    const auto* content = std::get_if<ContentDelta>(&*delta);
+    ASSERT_NE(content, nullptr);
+    EXPECT_TRUE(content->text.empty());
+}
+
 //
 //
 // Unary
 //
 //
+
+TEST_F(GptOssOutputUnaryParserTest, ConstructorsEstablishPromptContinuationState) {
+    const std::string prompt = "<|start|>assistant<|channel|>analysis";
+    const auto context = determineModelGenerationContext(getDefaultReasoningParsingConfig("gptoss"), prompt);
+    std::vector<std::unique_ptr<BaseOutputParser>> parsers;
+    parsers.emplace_back(std::make_unique<GptOssToolParser>(*gptOssTokenizer, std::nullopt, context));
+    parsers.emplace_back(std::make_unique<GptOssReasoningParser>(*gptOssTokenizer, std::nullopt, context));
+    parsers.emplace_back(std::make_unique<GptOssContentParser>(*gptOssTokenizer, std::nullopt, context));
+    const std::vector<std::string> toolTags{" to=functions."};
+    const std::vector<std::string> reasoningTags{"<|message|>"};
+    const std::vector<std::string> noTags;
+    for (auto& parser : parsers) {
+        const auto initialTags = parser->getParsingConfig().promptContinuationStartTags;
+        parser->resetState();
+        EXPECT_EQ(parser->getParsingConfig().promptContinuationStartTags, initialTags);
+    }
+    EXPECT_EQ(parsers[0]->getParsingConfig().promptContinuationStartTags, toolTags);
+    EXPECT_EQ(parsers[1]->getParsingConfig().promptContinuationStartTags, reasoningTags);
+    EXPECT_EQ(parsers[2]->getParsingConfig().promptContinuationStartTags, noTags);
+    parsers.clear();
+    parsers.emplace_back(std::make_unique<GptOssToolParser>(*gptOssTokenizer, std::nullopt, ModelGenerationContext{}));
+    parsers.emplace_back(std::make_unique<GptOssReasoningParser>(*gptOssTokenizer, std::nullopt, ModelGenerationContext{}));
+    parsers.emplace_back(std::make_unique<GptOssContentParser>(*gptOssTokenizer, std::nullopt, ModelGenerationContext{}));
+    for (auto& parser : parsers) {
+        EXPECT_TRUE(parser->getParsingConfig().promptContinuationStartTags.empty());
+        EXPECT_FALSE(parser->getParsingConfig().startsInsidePhase);
+    }
+}
+
+TEST_F(GptOssOutputUnaryParserTest, InitializedToolRecipientSurvivesResetWithoutPromptStorage) {
+    std::unique_ptr<BaseOutputParser> parser;
+    {
+        const std::string prompt = "<|start|>assistant to=functions.ec";
+        const auto context = determineModelGenerationContext(getDefaultReasoningParsingConfig("gptoss"), prompt);
+        parser = std::make_unique<GptOssToolParser>(*gptOssTokenizer, std::nullopt, context);
+    }
+    BaseOutputParser& baseParser = *parser;
+    ASSERT_TRUE(baseParser.getParsingConfig().startsInsidePhase);
+    for (const bool reset : {false, true}) {
+        if (reset) {
+            baseParser.resetState();
+        }
+        EXPECT_FALSE(baseParser.parseChunk("ho", {}, ov::genai::GenerationFinishReason::NONE).has_value());
+        const auto delta = baseParser.parseChunk("<|message|>", {}, ov::genai::GenerationFinishReason::NONE);
+        ASSERT_TRUE(delta.has_value());
+        const auto* call = std::get_if<ToolCallDelta>(&*delta);
+        ASSERT_NE(call, nullptr);
+        ASSERT_TRUE(call->name.has_value());
+        EXPECT_EQ(*call->name, "echo");
+        EXPECT_EQ(call->index, 0);
+    }
+}
+
+TEST_F(GptOssOutputUnaryParserTest, SplitTabDelimiterDoesNotBecomePartOfToolName) {
+    GptOssToolParser parser(*gptOssTokenizer, std::nullopt, ModelGenerationContext{});
+    EXPECT_FALSE(parser.parseChunk("<|start|>assistant to=functions.", {}, ov::genai::GenerationFinishReason::NONE).has_value());
+    EXPECT_FALSE(parser.parseChunk("echo\t", {}, ov::genai::GenerationFinishReason::NONE).has_value());
+
+    const auto delta = parser.parseChunk("<|message|>", {}, ov::genai::GenerationFinishReason::NONE);
+    ASSERT_TRUE(delta.has_value());
+    const auto* call = std::get_if<ToolCallDelta>(&*delta);
+    ASSERT_NE(call, nullptr);
+    ASSERT_TRUE(call->name.has_value());
+    EXPECT_EQ(*call->name, "echo");
+}
+
+TEST_F(GptOssOutputUnaryParserTest, ToolGuidanceHandlesPrefilledHeadersAndReasoning) {
+    for (const std::string header : {"", "<|start|>assistant", "<|start|>assistant<|channel|>analysis",
+             "<|start|>assistant<|channel|>commentary", "<|start|>assistant to=functions.",
+             "<|start|>assistant<|channel|>commentary to=functions.",
+             "<|start|>assistant<|channel|>analysis to=functions."}) {
+        for (const ToolChoiceMode choice : {ToolChoiceMode::Auto, ToolChoiceMode::Required, ToolChoiceMode::NamedFunction}) {
+            SCOPED_TRACE(header);
+            SCOPED_TRACE(static_cast<int>(choice));
+            const bool namedChoice = choice == ToolChoiceMode::NamedFunction;
+            const std::string choiceJson = namedChoice                          ? R"({"type":"function","function":{"name":"echo"}})"
+                                           : choice == ToolChoiceMode::Required ? R"("required")"
+                                                                                : R"("auto")";
+            rapidjson::Document request;
+            const std::string json = R"({"model":"gptoss","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"echo","parameters":{"type":"object","properties":{"value":{"type":"integer"}},"required":["value"],"additionalProperties":false}}}],"tool_choice":)" + choiceJson + "}";
+            request.Parse(json.c_str());
+            ASSERT_FALSE(request.HasParseError());
+            OpenAIChatCompletionsHandler handler(request, Endpoint::CHAT_COMPLETIONS,
+                std::chrono::system_clock::now(), *gptOssTokenizer, "gptoss", "gptoss");
+            ASSERT_TRUE(handler.parseRequest(std::nullopt, 0, std::nullopt).ok());
+            const auto context = determineModelGenerationContext(getDefaultReasoningParsingConfig("gptoss"), header);
+            const auto gptOssContext = GptOssGenerationContextAdapter::adapt(context);
+            GenerationConfigBuilder configBuilder{{}, "gptoss", choice == ToolChoiceMode::Auto, DecodingMethod::STANDARD};
+            configBuilder.build(handler.getRequest(), context, "gptoss", *gptOssTokenizer);
+            ASSERT_TRUE(configBuilder.getConfig().structured_output_config.has_value());
+            handler.initOutputParser(context);
+            handler.getOutputParser()->resetStreamingState();
+            const std::string fullCall = "<|start|>assistant to=functions.echo <|channel|>commentary json<|message|>{\"value\":1}<|call|>";
+            const bool toolHeader = gptOssContext.header == GptOssGenerationContext::Header::ToolRecipient;
+            const bool assistantHeaderToolCall = header == "<|start|>assistant";
+            const bool commentaryHeader = gptOssContext.header == GptOssGenerationContext::Header::Channel &&
+                                          gptOssContext.channel == "commentary";
+            std::string output;
+            if (toolHeader) {
+                output = header.find("<|channel|>") == std::string::npos
+                             ? "echo <|channel|>commentary json<|message|>{\"value\":1}<|call|>"
+                             : "echo<|message|>{\"value\":1}<|call|>";
+            } else if (commentaryHeader) {
+                output = " to=functions.echo<|message|>{\"value\":1}<|call|>";
+            } else if (assistantHeaderToolCall) {
+                output = fullCall.substr(header.size());
+            } else {
+                const std::string reasoningHeader = "<|start|>assistant<|channel|>analysis<|message|>";
+                output = reasoningHeader.substr(header.size()) + "thinking<|end|>" + fullCall;
+            }
+            if (choice == ToolChoiceMode::Required) {
+                output += fullCall;
+            }
+            const auto encoded = gptOssTokenizer->encode(output, ov::genai::add_special_tokens(false)).input_ids;
+            const std::vector<int64_t> tokens(encoded.data<int64_t>(), encoded.data<int64_t>() + encoded.get_size());
+            std::vector<Delta> deltas;
+            OVMSTextStreamer streamer(*gptOssTokenizer, handler.getOutputParser(), handler.areToolsAvailable(),
+                [&deltas](Delta delta, bool) {
+                    deltas.push_back(std::move(delta));
+                    return ov::genai::StreamingStatus::RUNNING;
+                },
+                {});
+            streamer.write(tokens);
+            streamer.end();
+            ASSERT_FALSE(streamer.hadParserError()) << streamer.parserErrorMessage();
+            rapidjson::Document response;
+            response.Parse(handler.serializeUnaryResponse(deltas, ov::genai::GenerationFinishReason::STOP).c_str());
+            ASSERT_FALSE(response.HasParseError());
+            const auto& message = response["choices"][0]["message"];
+            if (!toolHeader && !assistantHeaderToolCall && !commentaryHeader) {
+                EXPECT_STREQ(message["reasoning_content"].GetString(), "thinking");
+            }
+            const auto& calls = message["tool_calls"];
+            ASSERT_EQ(calls.Size(), choice == ToolChoiceMode::Required ? 2 : 1);
+            for (const auto& call : calls.GetArray()) {
+                EXPECT_STREQ(call["function"]["name"].GetString(), "echo");
+                EXPECT_STREQ(call["function"]["arguments"].GetString(), R"({"value":1})");
+            }
+        }
+    }
+}
 
 TEST_F(GptOssOutputUnaryParserTest, SimpleContent) {
     for (auto closureToken : std::vector<Harmony::TokenID>{
@@ -456,12 +666,12 @@ protected:
 
     void SetUp() override {
         GptOssOutputUnaryParserTest::SetUp();
-        outputParser = std::make_unique<OutputParser>(*gptOssTokenizer, "gptoss", "gptoss", EMPTY_TOOLS_SCHEMA);
+        outputParser = std::make_unique<OutputParser>(*gptOssTokenizer, "gptoss", "gptoss", EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
     }
 
     void test(const std::vector<std::tuple<std::string, ov::genai::GenerationFinishReason, std::optional<std::string>>>& chunkToDeltaVec) {
         // Need to have new output parser per case to simulate separate request processing
-        outputParser = std::make_unique<OutputParser>(*gptOssTokenizer, "gptoss", "gptoss", EMPTY_TOOLS_SCHEMA);
+        outputParser = std::make_unique<OutputParser>(*gptOssTokenizer, "gptoss", "gptoss", EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
         auto chunkToDeltaVecCopy = chunkToDeltaVec;
         int64_t chunkIteration = -1;
         for (const auto& [chunk, finishReason, expectedDelta] : chunkToDeltaVecCopy) {
