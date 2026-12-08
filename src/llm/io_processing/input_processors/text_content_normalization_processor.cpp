@@ -21,7 +21,7 @@
 
 namespace ovms {
 
-absl::Status TextContentNormalizationProcessor::process(TextGenerationRequest& request, PipelineInput& pipelineInput) {
+absl::Status TextContentNormalizationProcessor::process(TextGenerationRequest& request, PipelineInput&) {
     if (!std::holds_alternative<ov::genai::ChatHistory>(request.input)) {
         return absl::Status(absl::StatusCode::kInternal,
             "TextContentNormalizationProcessor received input that is not a ChatHistory");

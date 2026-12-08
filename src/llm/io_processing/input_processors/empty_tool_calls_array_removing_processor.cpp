@@ -20,7 +20,7 @@
 
 namespace ovms {
 
-absl::Status EmptyToolCallsArrayRemovingProcessor::process(TextGenerationRequest& request, PipelineInput& pipelineInput) {
+absl::Status EmptyToolCallsArrayRemovingProcessor::process(TextGenerationRequest& request, PipelineInput&) {
     if (!std::holds_alternative<ov::genai::ChatHistory>(request.input)) {
         return absl::Status(absl::StatusCode::kInternal,
             "EmptyToolCallsArrayRemovingProcessor received input that is not a ChatHistory");
