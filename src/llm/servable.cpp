@@ -331,7 +331,7 @@ absl::Status GenAiServable::prepareInputs(std::shared_ptr<GenAiServableExecution
     } else if (auto* speechRequest = std::get_if<SpeechToTextRequest>(&request)) {
         executionContext->taskOptions.maxTokens = getProperties()->maxTokensLimit;
         executionContext->taskOptions.maxModelLength = getProperties()->maxModelLength;
-        executionContext->taskOptions.temperature = speechRequest.temperature;
+        executionContext->taskOptions.temperature = speechRequest->temperature;
         pipelineInput = processor.process(std::move(*speechRequest));
     } else {
         return absl::UnimplementedError("Request type is not supported by GenAiServable");
