@@ -463,6 +463,10 @@ class OvmsMessages:
     GENERAL_ERROR = "[error]"
     HF_IMPORT_MODEL_DOWNLOADED = "Model: {} downloaded"
     HF_IMPORT_GRAPH_CREATED = "Graph: graph.pbtxt created"
+    GRAPH_CONFIG_CREATED_IN_MEMORY = "Graph config created in memory from model_path"
+    COULD_NOT_INFER_MODEL_TASK = "Could not infer model task - specify --task value explicitly"
+    TASK_UNSUPPORTED_VALUE = "--task parameter unsupported value: {}"
+    MEDIAPIPE_UNSUPPORTED_MODEL_SETTINGS = "Starting mediapipe graph with unsupported model settings: {}"
 
     CONFIG_MANIPULATION_ERASING_MODEL = "Erasing model from config: {}"
     CONFIG_MANIPULATION_MODEL_TO_BE_ADDED = "Model to be added to configuration file"

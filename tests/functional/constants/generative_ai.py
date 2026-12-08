@@ -15,6 +15,7 @@
 #
 
 UNSUPPORTED_PARSER_NAME = "nonexistent_parser"
+UNSUPPORTED_TASK_NAME = "nonexistent_task"
 
 
 class GenerativeAIFiles:

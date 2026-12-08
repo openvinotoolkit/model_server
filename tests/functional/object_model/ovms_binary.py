@@ -18,6 +18,7 @@ import json
 import os
 import subprocess
 import psutil
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -120,7 +121,19 @@ def start_binary_ovms(
         if context.port_manager_rest is not None and parameters.rest_port is None:
             parameters.rest_port = context.port_manager_rest.get_port()
 
-    if parameters.check_version:
+    if parameters.custom_command is not None:
+        custom_command = parameters.custom_command
+        cmd = replace(
+            custom_command,
+            ovms_type=OvmsType.BINARY,
+            base_os=context.base_os,
+            model_path=custom_command.model_path.replace(
+                Paths.MODELS_PATH_INTERNAL, f"{resources_dir}{Paths.MODELS_PATH_INTERNAL}"
+            ) if custom_command.model_path is not None else None,
+            grpc_port=custom_command.grpc_port if custom_command.grpc_port is not None else parameters.grpc_port,
+            rest_port=custom_command.rest_port if custom_command.rest_port is not None else parameters.rest_port,
+        )
+    elif parameters.check_version:
         cmd = create_ovms_command(
             config_path=None,
             model_path=None,
