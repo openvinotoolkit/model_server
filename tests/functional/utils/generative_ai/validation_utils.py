@@ -19,16 +19,18 @@
 # pylint: disable=unused-argument
 
 import base64
+import functools
 import inspect
 import os
 import shutil
 import sys
 from io import BytesIO
 
+import jiwer
 import numpy as np
 import soundfile as sf
-from jiwer import wer, wer_standardize, Compose, RemovePunctuation
 from PIL import Image
+from py3langid.langid import MODEL_FILE, LanguageIdentifier
 
 from tests.functional.utils.logger import get_logger, step
 from tests.functional.utils.inference.serving.openai import OpenAIWrapper, OpenAIFinishReason
@@ -37,6 +39,27 @@ from tests.functional.config import artifacts_dir, pipeline_type
 from tests.functional.models.models_datasets import FeatureExtractionModelDataset
 
 logger = get_logger(__name__)
+
+# ISO 639-1 codes of languages written without spaces between words, scored with CER instead of WER.
+_CER_LANGUAGES = ("zh",)
+# Apostrophes are dropped ("wizard's"), other punctuation becomes a space so "rabbit-hole" matches "rabbit hole".
+_PUNCTUATION_TO_SPACE = jiwer.SubstituteRegexes({r"['’]": "", r"[^\w\s]": " "})
+_WER_TRANSFORM = jiwer.Compose([
+    jiwer.ToLowerCase(), _PUNCTUATION_TO_SPACE, jiwer.RemoveMultipleSpaces(), jiwer.Strip(),
+    jiwer.ReduceToListOfListOfWords(),
+])
+_CER_TRANSFORM = jiwer.Compose([
+    jiwer.ToLowerCase(), _PUNCTUATION_TO_SPACE, jiwer.RemoveWhiteSpace(replace_by_space=False), jiwer.Strip(),
+    jiwer.ReduceToListOfListOfChars(),
+])
+
+
+@functools.cache
+def _language_identifier(languages):
+    identifier = LanguageIdentifier.from_model_file(MODEL_FILE)
+    # Unrestricted py3langid takes unaccented Spanish for Aragonese, so it is limited to the candidate languages.
+    identifier.set_languages(list(languages))
+    return identifier
 
 
 class GenerativeAIValidationUtils:
@@ -524,19 +547,32 @@ class GenerativeAIValidationUtils:
         return outputs
 
     @staticmethod
-    def validate_wer(reference, hypothesis, threshold=0.4):
-        """Calculate Word Error Rate (WER) and assert it is below the threshold."""
-        normalize_text = Compose([
-            RemovePunctuation(),
-            wer_standardize
-        ])
-        error_rate = wer(reference, hypothesis, reference_transform=normalize_text, hypothesis_transform=normalize_text)
-        assert error_rate < threshold, (
-            f"Output WER is too high. "
-            f"threshold={threshold}, error_rate={error_rate:.4f}. "
-            f"Reference: '{str(reference)[:100]}'. "
-            f"Hypothesis: '{str(hypothesis)[:100]}'."
+    def validate_asr_error_rate(reference_text, hypothesis_texts, language, max_wer=0.25, max_cer=0.1):
+        """Assert that WER of every hypothesis, or CER for languages written without spaces, is within the limit."""
+        if language in _CER_LANGUAGES:
+            metric, measure, transform, limit = "CER", jiwer.cer, _CER_TRANSFORM, max_cer
+        else:
+            metric, measure, transform, limit = "WER", jiwer.wer, _WER_TRANSFORM, max_wer
+        failures = []
+        for text in hypothesis_texts:
+            assert text.strip(), "Empty transcription"
+            rate = measure(reference_text, text, reference_transform=transform, hypothesis_transform=transform)
+            logger.info(f"{metric}={rate:.3f} (limit {limit}) for {text[:100]!r}")
+            if rate > limit:
+                failures.append(f"{metric}={rate:.3f}: {text!r}")
+        assert not failures, (
+            f"{len(failures)}/{len(hypothesis_texts)} transcriptions above {metric} limit {limit}, "
+            f"reference: {reference_text!r}, failed: {failures}"
         )
+
+    @staticmethod
+    def validate_text_language(texts, language, candidate_languages):
+        """Assert that every text is detected as written in the expected language."""
+        identifier = _language_identifier(tuple(candidate_languages))
+        detected = [identifier.classify(text)[0] if text.strip() else None for text in texts]
+        logger.info(f"Detected languages: {detected}")
+        wrong = [(lang, text) for lang, text in zip(detected, texts) if lang != language]
+        assert not wrong, f"Expected text in '{language}', got (language, text): {wrong}"
 
     @staticmethod
     def compute_cosine_similarity(embedding_a, embedding_b):

@@ -1149,11 +1149,9 @@ def run_audio_inference(
         endpoint,
         dataset=None,
         validate_outputs=True,
-        validate_output_wer=False,
         allow_empty_response=False,
         timeout=None,
         log_request=True,
-        wer_threshold=0.4,
         return_response=False,
         **kwargs,
 ):
@@ -1201,8 +1199,6 @@ def run_audio_inference(
                     outputs=output_text,
                     allow_empty_response=allow_empty_response,
                 )
-                if validate_output_wer and reference_text:
-                    GenerativeAIValidationUtils.validate_wer(reference_text, output_text, threshold=wer_threshold)
         else:
             raise NotImplementedError
 
