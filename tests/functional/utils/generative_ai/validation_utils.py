@@ -24,6 +24,7 @@ import inspect
 import os
 import shutil
 import sys
+import unicodedata
 from io import BytesIO
 
 import jiwer
@@ -42,14 +43,24 @@ logger = get_logger(__name__)
 
 # ISO 639-1 codes of languages written without spaces between words, scored with CER instead of WER.
 _CER_LANGUAGES = ("zh",)
-# Apostrophes are dropped ("wizard's"), other punctuation becomes a space so "rabbit-hole" matches "rabbit hole".
-_PUNCTUATION_TO_SPACE = jiwer.SubstituteRegexes({r"['’]": "", r"[^\w\s]": " "})
+
+
+class _PunctuationToSpace(jiwer.AbstractTransform):
+    """Drop apostrophes ("wizard's"), turn other punctuation, symbols and whitespace into a space ("rabbit-hole")."""
+
+    def process_string(self, s):
+        # Unicode categories keep combining marks, so "है" and "हूँ" stay different words.
+        return "".join(
+            "" if c in "'’" else " " if c.isspace() or unicodedata.category(c)[0] in "PS" else c for c in s
+        )
+
+
 _WER_TRANSFORM = jiwer.Compose([
-    jiwer.ToLowerCase(), _PUNCTUATION_TO_SPACE, jiwer.RemoveMultipleSpaces(), jiwer.Strip(),
+    jiwer.ToLowerCase(), _PunctuationToSpace(), jiwer.RemoveMultipleSpaces(), jiwer.Strip(),
     jiwer.ReduceToListOfListOfWords(),
 ])
 _CER_TRANSFORM = jiwer.Compose([
-    jiwer.ToLowerCase(), _PUNCTUATION_TO_SPACE, jiwer.RemoveWhiteSpace(replace_by_space=False), jiwer.Strip(),
+    jiwer.ToLowerCase(), _PunctuationToSpace(), jiwer.RemoveWhiteSpace(replace_by_space=False), jiwer.Strip(),
     jiwer.ReduceToListOfListOfChars(),
 ])
 
