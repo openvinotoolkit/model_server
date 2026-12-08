@@ -1149,6 +1149,7 @@ def run_audio_inference(
         endpoint,
         dataset=None,
         validate_outputs=True,
+        validate_output_text=False,
         allow_empty_response=False,
         timeout=None,
         log_request=True,
@@ -1199,6 +1200,17 @@ def run_audio_inference(
                     outputs=output_text,
                     allow_empty_response=allow_empty_response,
                 )
+                if validate_output_text and endpoint == OpenAIWrapper.AUDIO_TRANSCRIPTIONS:
+                    GenerativeAIValidationUtils.validate_asr_error_rate(
+                        dataset.reference_text, [output_text], dataset.output_language,
+                    )
+                if validate_output_text and endpoint == OpenAIWrapper.AUDIO_TRANSLATIONS:
+                    GenerativeAIValidationUtils.validate_text_language(
+                        [output_text], dataset.output_language, dataset.candidate_languages,
+                    )
+                    GenerativeAIValidationUtils.validate_text_length_and_repetition(
+                        dataset.reference_text, [output_text], dataset.output_language,
+                    )
         else:
             raise NotImplementedError
 

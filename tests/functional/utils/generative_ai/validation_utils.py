@@ -25,6 +25,7 @@ import os
 import shutil
 import sys
 import unicodedata
+import zlib
 from io import BytesIO
 
 import jiwer
@@ -43,6 +44,14 @@ logger = get_logger(__name__)
 
 # ISO 639-1 codes of languages written without spaces between words, scored with CER instead of WER.
 _CER_LANGUAGES = ("zh",)
+# Highest measured on the test samples: WER 0.17 (Qwen3-ASR es on GPU), CER 0.075 (whisper-large-v3 zh).
+_MAX_WER = 0.25
+_MAX_CER = 0.1
+# Measured translations are 0.96-1.43 of the reference length, halved outputs of a GPU defect are 0.48-0.58.
+_MIN_LENGTH_RATIO = 0.5
+_MAX_LENGTH_RATIO = 2.0
+# Measured outputs compress up to 1.09x better than the reference, a "na na na" loop 2.29x.
+_MAX_COMPRESSION_GAIN = 1.5
 
 
 class _PunctuationToSpace(jiwer.AbstractTransform):
@@ -558,7 +567,7 @@ class GenerativeAIValidationUtils:
         return outputs
 
     @staticmethod
-    def validate_asr_error_rate(reference_text, hypothesis_texts, language, max_wer=0.25, max_cer=0.1):
+    def validate_asr_error_rate(reference_text, hypothesis_texts, language, max_wer=_MAX_WER, max_cer=_MAX_CER):
         """Assert that WER of every hypothesis, or CER for languages written without spaces, is within the limit."""
         if language in _CER_LANGUAGES:
             metric, measure, transform, limit = "CER", jiwer.cer, _CER_TRANSFORM, max_cer
@@ -584,6 +593,31 @@ class GenerativeAIValidationUtils:
         logger.info(f"Detected languages: {detected}")
         wrong = [(lang, text) for lang, text in zip(detected, texts) if lang != language]
         assert not wrong, f"Expected text in '{language}', got (language, text): {wrong}"
+
+    @staticmethod
+    def validate_text_length_and_repetition(
+            reference_text, texts, language, min_length_ratio=_MIN_LENGTH_RATIO, max_length_ratio=_MAX_LENGTH_RATIO,
+            max_compression_gain=_MAX_COMPRESSION_GAIN):
+        """Assert that every text is about as long as the reference and not as compressible as looped text."""
+        def length(text):
+            return len("".join(text.split())) if language in _CER_LANGUAGES else len(text.split())
+
+        def compression_ratio(text):
+            data = text.encode("utf-8")
+            return len(data) / len(zlib.compress(data))
+
+        failures = []
+        for text in texts:
+            length_ratio = length(text) / length(reference_text)
+            compression_gain = compression_ratio(text) / compression_ratio(reference_text)
+            logger.info(f"Length ratio={length_ratio:.2f}, compression gain={compression_gain:.2f} for {text[:100]!r}")
+            if not min_length_ratio <= length_ratio <= max_length_ratio or compression_gain > max_compression_gain:
+                failures.append(f"length ratio={length_ratio:.2f}, compression gain={compression_gain:.2f}: {text!r}")
+        assert not failures, (
+            f"{len(failures)}/{len(texts)} texts outside length ratio [{min_length_ratio}, {max_length_ratio}] "
+            f"or above compression gain {max_compression_gain} of the reference {reference_text!r}, "
+            f"failed: {failures}"
+        )
 
     @staticmethod
     def compute_cosine_similarity(embedding_a, embedding_b):
