@@ -132,6 +132,7 @@ struct TextGenGraphSettingsImpl {
     std::optional<uint64_t> cacheIntervalMultiplier;
     std::optional<float> inputVideoFps;
     std::optional<uint32_t> inputVideoMaxFrames;
+    std::optional<std::string> offloadMoeRatio;
     std::optional<std::string> kvCacheOffloadDir;
     std::optional<double> kvCacheOffloadSsdCapacityGb;
     std::optional<double> kvCacheOffloadDramCapacityGb;

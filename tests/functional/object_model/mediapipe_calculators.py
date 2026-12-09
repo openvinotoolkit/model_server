@@ -746,6 +746,7 @@ class ImageGenCalculator(LLMCalculator):
     max_tokens_limit: int = None
     device: str = None
     resolution: str = None
+    max_resolution: str = None
 
     def __post_init__(self):
         self.input_streams = 'input_stream: "HTTP_REQUEST_PAYLOAD:input"'
@@ -753,6 +754,7 @@ class ImageGenCalculator(LLMCalculator):
 
     def create_node_content(self, header, input_streams, output_streams):
         resolution = f'resolution: "{self.resolution}"' if self.resolution is not None else ""
+        max_resolution = f'max_resolution: "{self.max_resolution}",' if self.max_resolution is not None else ""
         device = f'device: "{self.device if self.device is not None else TargetDevice.CPU}",'
 
         content = f"""{header}
@@ -765,6 +767,7 @@ node: {{
         [type.googleapis.com / mediapipe.ImageGenCalculatorOptions]: {{
             models_path: "{self.models_path_internal}",
             {device}
+            {max_resolution}
             {resolution}
         }}
     }}

@@ -419,33 +419,29 @@ ov::genai::ChatHistory& OpenAIApiHandler::getChatHistory() {
     return request.chatHistory;
 }
 
-absl::StatusOr<InputRequest> OpenAIApiHandler::extractInputRequest() {
-    InputRequest req;
+absl::StatusOr<TextGenerationRequest> OpenAITextGenerationHandler::extractRequest() {
+    TextGenerationRequest textRequest;
+    textRequest.options = request.toTextGenerationOptions();
     if (endpoint == Endpoint::COMPLETIONS) {
-        req.input = request.prompt.value_or("");
+        textRequest.input = request.prompt.value_or("");
     } else {
-        // CHAT_COMPLETIONS and RESPONSES both use ChatHistory.
-        // Copied (not moved) so the handler retains its own copy for response serialization.
-        req.input = request.chatHistory;
-        // Populate tools and chat_template_kwargs on the copied ChatHistory so
-        // ChatTemplateProcessor can access them via get_tools()/get_extra_context().
-        auto& chatHistory = std::get<ov::genai::ChatHistory>(req.input);
         auto toolsResult = parseToolsToJsonContainer();
         if (!toolsResult.ok()) {
             return toolsResult.status();
         }
         if (toolsResult.value().has_value()) {
-            chatHistory.set_tools(toolsResult.value().value());
+            request.chatHistory.set_tools(toolsResult.value().value());
         }
         auto kwargsResult = parseChatTemplateKwargsToJsonContainer();
         if (!kwargsResult.ok()) {
             return kwargsResult.status();
         }
         if (kwargsResult.value().has_value()) {
-            chatHistory.set_extra_context(kwargsResult.value().value());
+            request.chatHistory.set_extra_context(kwargsResult.value().value());
         }
+        textRequest.input = std::move(request.chatHistory);
     }
-    return req;
+    return std::move(textRequest);
 }
 
 std::optional<int> OpenAIApiHandler::getMaxTokens() const {
@@ -492,6 +488,10 @@ void OpenAIApiHandler::setCachedPromptTokensUsage(size_t cachedPromptTokens) {
 
 void OpenAIApiHandler::incrementProcessedTokens(size_t numTokens) {
     usage.completionTokens += numTokens;
+}
+
+std::string OpenAIApiHandler::serializeUnaryResponse(const TextGenerationResponse& response) {
+    return serializeUnaryResponse(response.choices, response.finishReasons, response.logprobs);
 }
 
 std::string OpenAIApiHandler::serializeUnaryResponse(
@@ -652,7 +652,7 @@ absl::Status OpenAIApiHandler::parseCommonPart(std::optional<uint32_t> maxTokens
     // Not applicable for RESPONSES endpoint which uses max_output_tokens instead
     if (endpoint != Endpoint::RESPONSES) {
         it = doc.FindMember("max_tokens");
-        if (it != doc.MemberEnd()) {
+        if (it != doc.MemberEnd() && !it->value.IsNull()) {
             if (!it->value.IsUint()) {
                 if (it->value.IsUint64())
                     return absl::InvalidArgumentError("max_tokens value can't be greater than 4294967295");
@@ -866,12 +866,18 @@ absl::Status OpenAIApiHandler::parseCommonPart(std::optional<uint32_t> maxTokens
     bool treeDepthItHasValue = (treeDepthIt != doc.MemberEnd() && !treeDepthIt->value.IsNull());
 
     if (numAssistantTokensItHasValue) {
+        if (!numAssistantTokensIt->value.IsUint())
+            return absl::InvalidArgumentError("num_assistant_tokens is not an unsigned integer");
         request.numAssistantTokens = numAssistantTokensIt->value.GetUint();
     }
     if (assistantConfidenceThresholdItHasValue) {
+        if (!assistantConfidenceThresholdIt->value.IsNumber())
+            return absl::InvalidArgumentError("assistant_confidence_threshold is not a number");
         request.assistantConfidenceThreshold = assistantConfidenceThresholdIt->value.GetDouble();
     }
     if (maxNgramSizeItHasValue) {
+        if (!maxNgramSizeIt->value.IsUint())
+            return absl::InvalidArgumentError("max_ngram_size is not an unsigned integer");
         request.maxNgramSize = maxNgramSizeIt->value.GetUint();
     }
     if (branchingFactorItHasValue) {

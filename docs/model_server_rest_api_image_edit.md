@@ -6,13 +6,13 @@ It is used to execute [image2image](https://github.com/openvinotoolkit/openvino.
 Please see the [OpenAI API Reference](https://platform.openai.com/docs/api-reference/images/createEdit) for more information on the API.
 The endpoint is exposed via a path:
 
-<b>http://server_name:port/v3/images/edits</b>
+<b>http://server_name:port/v1/images/edits</b>
 
 Request body must be in `multipart/form-data` format.
 
 ### Example request
 ```
-curl -X POST http://localhost:8000/v3/images/edits \
+curl -X POST http://localhost:8000/v1/images/edits \
   -F "model=OpenVINO/stable-diffusion-v1-5-fp16-ov" \
   -F "image=@three_cats.png" \
   -F "strength=0.7" \
@@ -22,7 +22,7 @@ curl -X POST http://localhost:8000/v3/images/edits \
 
 ### Generate 4 variations of the edit
 ```
-curl -X POST http://localhost:8000/v3/images/edits \
+curl -X POST http://localhost:8000/v1/images/edits \
   -F "model=OpenVINO/stable-diffusion-v1-5-fp16-ov" \
   -F "image=@three_cats.png" \
   -F "strength=0.7" \

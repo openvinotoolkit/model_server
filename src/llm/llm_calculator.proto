@@ -157,6 +157,7 @@ message LLMCalculatorOptions {
     }
 
     optional VisionInputOptions input_vision = 27;
+    optional string offload_moe_ratio = 28;
 
     // Presence enables KV cache offload; supported only by LM_CB and VLM_CB pipelines
     message CacheOffloadConfig {
@@ -176,5 +177,5 @@ message LLMCalculatorOptions {
       optional string plugin_config = 7;
     }
 
-    optional CacheOffloadConfig cache_offload_config = 28;
+    optional CacheOffloadConfig cache_offload_config = 29;
 }

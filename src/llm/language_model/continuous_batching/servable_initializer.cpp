@@ -237,7 +237,7 @@ ov::genai::SchedulerConfig ContinuousBatchingServableInitializer::prepareDraftPi
 ContinuousBatchingServableInitializer::ContinuousBatchingServableInitializer(std::optional<LLMMetricReporterFactory> createMetricReporter) :
     createMetricReporter(std::move(createMetricReporter)) {}
 
-Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiServable>& servable, const mediapipe::LLMCalculatorOptions& nodeOptions, std::string graphPath) {
+Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiServable>& servable, const mediapipe::LLMCalculatorOptions& nodeOptions, std::string graphPath, const ModelsFormat& modelsFormat) {
     std::string parsedModelsPath;
     auto status = parseModelsPath(parsedModelsPath, nodeOptions.models_path(), graphPath);
     if (!status.ok()) {
@@ -367,7 +367,16 @@ Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiSe
         return status;
     }
 
+    if (modelsFormat == ModelsFormat::GGUF) {
+        applyDefaultGGUFReader(properties);
+    }
     applyGlobalCacheDir(properties);
+    if (nodeOptions.has_offload_moe_ratio()) {
+        status = applyMoeOffloading(*properties, nodeOptions);
+        if (!status.ok()) {
+            return status;
+        }
+    }
 
     if (properties->device == "CPU") {
         status = applyDefaultCpuProperties(properties->pluginConfig);

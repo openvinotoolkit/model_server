@@ -7,12 +7,12 @@ OpenVINO Model Server includes now the `responses` endpoint using OpenAI API.
 Please see the [OpenAI API Reference](https://developers.openai.com/api/reference/resources/responses/methods/create) for more information on the API.
 The endpoint is exposed via a path:
 
-<b>http://server_name:port/v3/responses</b>
+<b>http://server_name:port/v1/responses</b>
 
 ### Example request
 
 ```
-curl http://localhost/v3/responses \
+curl http://localhost:8000/v1/responses \
   -H "Content-Type: application/json" \
   -d '{
     "model": "llama3",
@@ -66,7 +66,7 @@ curl http://localhost/v3/responses \
 
 In case of VLM models, the request can include images:
 ```
-curl http://localhost/v3/responses \
+curl http://localhost:8000/v1/responses \
   -H "Content-Type: application/json" \
   -d '{
     "model": "llava",
@@ -89,6 +89,45 @@ curl http://localhost/v3/responses \
 }'
 ```
 
+Models with audio input capabilities, for example Qwen3-Omni or Gemma 4, can also accept base64-encoded `wav` or `mp3` files. Add an `input_audio` content part to the same message array:
+
+```json
+{
+  "type": "input_audio",
+  "input_audio": {
+    "data": "<base64-encoded-audio>",
+    "format": "wav"
+  }
+}
+```
+
+Audio parts can be combined with `input_text` and `input_image`. Generated Responses API output remains text-only for VLMs; use the native Omni pipeline to request speech output.
+
+In case of VLM models that support video understanding (e.g. Qwen3-VL), a video can be sent as an `input_video` content part. This is an OVMS extension: the OpenAI Responses API does not define a video content type. `video_url` accepts single encoded H.264/AVC MP4 source (HTTP(S) URL or local path) or an array of already-decoded image frames in temporal order. Both a plain value and an object with a `url` field are accepted. Frame-array length, sampling and decode limits are the same as for chat completions.
+```
+curl http://localhost:8000/v1/responses \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "qwen3-vl",
+    "input": [
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "input_text",
+                    "text": "Describe this video."
+                },
+                {
+                    "type": "input_video",
+                    "video_url": "https://media.example.com/video.mp4"
+                }
+            ]
+        }
+    ],
+    "max_output_tokens": 128
+}'
+```
+
 ### Request
 
 #### Generic
@@ -96,7 +135,7 @@ curl http://localhost/v3/responses \
 | Param | OpenVINO Model Server | OpenAI /responses API | Type | Description |
 |-----|----------|----------|---------|-----|
 | model | ✅ | ✅ | string (required) | Name of the model to use. From administrator point of view it is the name assigned to a MediaPipe graph configured to schedule generation using desired model. |
-| input | ✅ | ✅ | string or array (required) | The input to generate a response for. Accepts a plain string or an array of message items with `input_text` / `input_image` types. |
+| input | ✅ | ✅ | string or array (required) | The input to generate a response for. Accepts a plain string or an array of message items with `input_text`, `input_image`, and `input_audio` types. OVMS additionally accepts the `input_video` content part. |
 | stream | ✅ | ✅ | bool (optional, default: `false`) | If set to true, partial message deltas will be sent to the client as [server-sent events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events#event_stream_format) as they become available, with the stream terminated by a `data: [DONE]` message. See [Streaming events](#streaming-events) section for details. |
 | max_output_tokens | ✅ | ✅ | integer (optional) | An upper bound for the number of tokens that can be generated. If not set, the generation will stop once `EOS` token is generated. If `max_tokens_limit` is set in `graph.pbtxt` it will be the default value. |
 | stop | ✅ | ❌ | string/array of strings (optional) | Up to 4 sequences where the API will stop generating further tokens. If `stream` is set to `false` matched stop string **is not** included in the output by default. If `stream` is set to `true` matched stop string **is** included in the output by default. It can be changed with `include_stop_str_in_output` parameter, but for `stream=true` setting `include_stop_str_in_output=false` is invalid. |
@@ -265,7 +304,7 @@ The stream is terminated by a `data: [DONE]` message.
 OpenAI python client supports a limited list of parameters. Those native to OpenVINO Model Server, can be passed inside a generic container parameter `extra_body`. Below is an example how to encapsulate `top_k` value.
 ```{code} python
 from openai import OpenAI
-client = OpenAI(base_url="http://localhost:8000/v3", api_key="unused")
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="unused")
 response = client.responses.create(
     model="llama3",
     input="What is OpenVINO?",

@@ -25,7 +25,7 @@ namespace ovms {
 // see a null content instead of an empty array.
 class EmptyContentArrayNormalizationProcessor : public BaseInputProcessor {
 public:
-    absl::Status process(InputRequest& req) override;
+    absl::Status process(TextGenerationRequest& request, PipelineInput& pipelineInput) override;
 };
 
 }  // namespace ovms

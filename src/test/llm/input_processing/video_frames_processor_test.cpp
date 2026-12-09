@@ -22,7 +22,7 @@
 #include <openvino/genai/chat_history.hpp>
 
 #include "../../../llm/io_processing/input_processors/video_frames_processor.hpp"
-#include "../../../llm/io_processing/input_request.hpp"
+#include "processor_test_utils.hpp"
 #include "../../../llm/io_processing/video_utils.hpp"
 #include "src/config.hpp"
 
@@ -92,9 +92,9 @@ public:
     const std::filesystem::path path;
 };
 
-static InputRequest makeChatRequest(ov::genai::ChatHistory chatHistory) {
-    InputRequest req;
-    req.input = std::move(chatHistory);
+static InputProcessorTestState makeChatRequest(ov::genai::ChatHistory chatHistory) {
+    InputProcessorTestState req;
+    req.request.input = std::move(chatHistory);
     return req;
 }
 
@@ -128,13 +128,13 @@ TEST(VideoFramesProcessorTest, NoVideoInTextOnlyMessage) {
     ov::genai::ChatHistory history;
     history.push_back({{"role", "user"}, {"content", "Hello, world!"}});
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, 32);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    EXPECT_TRUE(req.inputVideos.empty());
-    const auto& resultHistory = std::get<ov::genai::ChatHistory>(req.input);
+    EXPECT_TRUE(req.pipelineInput.inputVideos.empty());
+    const auto& resultHistory = std::get<ov::genai::ChatHistory>(req.request.input);
     EXPECT_EQ(resultHistory[0]["content"].as_string().value_or(""), "Hello, world!");
 }
 
@@ -143,12 +143,12 @@ TEST(VideoFramesProcessorTest, EncodedVideoWithoutAllowedLocalPathIsRejected) {
     history.push_back({{"role", "user"}, {"content", ov::genai::JsonContainer::from_json_string(
                                                          R"([{"type":"video_url","video_url":{"url":"/tmp/video.mp4"}}])")}});
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, 32);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_EQ(status, absl::InvalidArgumentError("Loading media from local filesystem is disabled."));
-    EXPECT_TRUE(req.inputVideos.empty());
+    EXPECT_TRUE(req.pipelineInput.inputVideos.empty());
 }
 
 TEST(VideoFramesProcessorTest, EncodedVideoRemoteSourceRequiresAllowedDomain) {
@@ -156,21 +156,21 @@ TEST(VideoFramesProcessorTest, EncodedVideoRemoteSourceRequiresAllowedDomain) {
     history.push_back({{"role", "user"}, {"content", ov::genai::JsonContainer::from_json_string(
                                                          R"([{"type":"video_url","video_url":{"url":"ftp://media.example.com/video.mp4"}}])")}});
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, 32);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_EQ(status, absl::InvalidArgumentError("Given url does not match any allowed domain from allowed_media_domains"));
-    EXPECT_TRUE(req.inputVideos.empty());
+    EXPECT_TRUE(req.pipelineInput.inputVideos.empty());
 }
 
 TEST(VideoFramesProcessorTest, InjectionGuardBlocksPreexistingTag) {
     ov::genai::ChatHistory history;
     history.push_back({{"role", "user"}, {"content", "<ov_genai_video_0>\nsome text"}});
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, 32);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
@@ -184,9 +184,9 @@ TEST(VideoFramesProcessorTest, InjectionGuardBlocksTagInArrayTextPart) {
         R"([{"type":"text","text":"look at this <ov_genai_video_0> tag"}])");
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, 32);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
@@ -204,9 +204,9 @@ TEST(VideoFramesProcessorTest, InjectionGuardBlocksTagInToolCallArguments) {
         R"([{"type":"function","function":{"name":"f","arguments":"{\"x\":\"<ov_genai_video_0>\"}"}}])");
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, 32);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
@@ -222,9 +222,9 @@ TEST(VideoFramesProcessorTest, InjectionGuardBlocksTagInReasoningContent) {
     msg["reasoning_content"] = std::string("thinking about <ov_genai_video_0>");
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, 32);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
@@ -238,9 +238,9 @@ TEST(VideoFramesProcessorTest, InjectionGuardBlocksTagInTools) {
     history.set_tools(ov::genai::JsonContainer::from_json_string(
         R"([{"type":"function","function":{"name":"f","description":"<ov_genai_video_0>"}}])"));
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, 32);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
@@ -254,9 +254,9 @@ TEST(VideoFramesProcessorTest, InjectionGuardBlocksTagInExtraContext) {
     history.set_extra_context(ov::genai::JsonContainer::from_json_string(
         R"({"custom_instruction":"<ov_genai_video_0>"})"));
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, 32);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
@@ -266,12 +266,12 @@ TEST(VideoFramesProcessorTest, SkipsMessagesWithNonArrayContent) {
     ov::genai::ChatHistory history;
     history.push_back({{"role", "system"}, {"content", "You are helpful."}});
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, 32);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    EXPECT_TRUE(req.inputVideos.empty());
+    EXPECT_TRUE(req.pipelineInput.inputVideos.empty());
 }
 
 TEST(VideoFramesProcessorTest, SingleFrameVideoDecodedAndTagged) {
@@ -284,18 +284,18 @@ TEST(VideoFramesProcessorTest, SingleFrameVideoDecodedAndTagged) {
         FRAME_BASE64 + R"("]}}])");
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, 32);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     ASSERT_TRUE(status.ok());
-    ASSERT_EQ(req.inputVideos.size(), 1u);
+    ASSERT_EQ(req.pipelineInput.inputVideos.size(), 1u);
     // Video tensor must be [N, H, W, C] with N == number of frames.
-    const auto shape = req.inputVideos[0].get_shape();
+    const auto shape = req.pipelineInput.inputVideos[0].get_shape();
     ASSERT_EQ(shape.size(), 4u);
     EXPECT_EQ(shape[0], 1u);
     // The video_url part was rewritten into a text part carrying the video tag.
-    const auto& resultHistory = std::get<ov::genai::ChatHistory>(req.input);
+    const auto& resultHistory = std::get<ov::genai::ChatHistory>(req.request.input);
     const auto content = resultHistory[0]["content"];
     ASSERT_TRUE(content.is_array());
     bool foundTag = false;
@@ -316,13 +316,13 @@ TEST(VideoFramesProcessorTest, MultiFrameVideoStacksFrames) {
         FRAME_BASE64 + R"(",")" + FRAME_BASE64 + R"("]}}])");
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, 3);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     ASSERT_TRUE(status.ok());
-    ASSERT_EQ(req.inputVideos.size(), 1u);
-    EXPECT_EQ(req.inputVideos[0].get_shape()[0], 3u);
+    ASSERT_EQ(req.pipelineInput.inputVideos.size(), 1u);
+    EXPECT_EQ(req.pipelineInput.inputVideos[0].get_shape()[0], 3u);
 }
 
 TEST(VideoFramesProcessorTest, ConfiguredFrameArrayLimitRejectedBeforeDecoding) {
@@ -333,13 +333,13 @@ TEST(VideoFramesProcessorTest, ConfiguredFrameArrayLimitRejectedBeforeDecoding) 
         R"([{"type":"video_url","video_url":{"url":["x","x","x"]}}])");
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     constexpr size_t MAX_FRAMES = 2;
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, MAX_FRAMES);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_EQ(status, absl::InvalidArgumentError("Number of video frames exceeds the allowed maximum of " + std::to_string(MAX_FRAMES)));
-    EXPECT_TRUE(req.inputVideos.empty());
+    EXPECT_TRUE(req.pipelineInput.inputVideos.empty());
 }
 
 TEST(VideoFramesProcessorTest, EmptyFrameArrayRejected) {
@@ -350,9 +350,9 @@ TEST(VideoFramesProcessorTest, EmptyFrameArrayRejected) {
         R"([{"type":"video_url","video_url":{"url":[]}}])");
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, 32);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
@@ -366,13 +366,13 @@ TEST(VideoFramesProcessorTest, InvalidBase64FrameRejected) {
         R"([{"type":"video_url","video_url":{"url":["data:image/png;base64,NOT_VALID!!!"]}}])");
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, 32);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
-    EXPECT_TRUE(req.inputVideos.empty());
+    EXPECT_TRUE(req.pipelineInput.inputVideos.empty());
 }
 
 TEST(VideoFrameSelectionTest, AppliesAdminFpsMaxFramesAndClientSampleCount) {
@@ -481,13 +481,13 @@ TEST(VideoFramesProcessorTest, MismatchingFrameResolutionRejected) {
         FRAME_BASE64_2X2 + R"("]}}])");
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, 32);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
-    EXPECT_TRUE(req.inputVideos.empty());
+    EXPECT_TRUE(req.pipelineInput.inputVideos.empty());
 }
 
 TEST(VideoFramesProcessorTest, PerRequestPixelBudgetRejectsAccumulatedFrames) {
@@ -504,14 +504,14 @@ TEST(VideoFramesProcessorTest, PerRequestPixelBudgetRejectsAccumulatedFrames) {
         FRAME_BASE64 + R"("]}}])");
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, 32);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
     EXPECT_EQ(status.message(), "Image exceeds maximum decoded size");
-    EXPECT_TRUE(req.inputVideos.empty());
+    EXPECT_TRUE(req.pipelineInput.inputVideos.empty());
 }
 
 TEST(VideoFramesProcessorTest, PerRequestPixelBudgetAcceptsFramesWithinTotal) {
@@ -527,13 +527,13 @@ TEST(VideoFramesProcessorTest, PerRequestPixelBudgetAcceptsFramesWithinTotal) {
         FRAME_BASE64 + R"("]}}])");
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, 32);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     ASSERT_TRUE(status.ok()) << status.message();
-    ASSERT_EQ(req.inputVideos.size(), 1u);
-    EXPECT_EQ(req.inputVideos[0].get_shape()[0], 2u);
+    ASSERT_EQ(req.pipelineInput.inputVideos.size(), 1u);
+    EXPECT_EQ(req.pipelineInput.inputVideos[0].get_shape()[0], 2u);
 }
 
 TEST(VideoFramesProcessorTest, PerRequestPixelBudgetRejectsManyFramesBeforeAllocation) {
@@ -553,14 +553,14 @@ TEST(VideoFramesProcessorTest, PerRequestPixelBudgetRejectsManyFramesBeforeAlloc
         R"([{"type":"video_url","video_url":{"url":[)" + urls + R"(]}}])");
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, 32);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_FALSE(status.ok());
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
     EXPECT_EQ(status.message(), "Image exceeds maximum decoded size");
-    EXPECT_TRUE(req.inputVideos.empty());
+    EXPECT_TRUE(req.pipelineInput.inputVideos.empty());
 }
 
 TEST(VideoFramesProcessorTest, LargeConfiguredFrameArrayAccepted) {
@@ -576,13 +576,13 @@ TEST(VideoFramesProcessorTest, LargeConfiguredFrameArrayAccepted) {
         R"([{"type":"video_url","video_url":{"url":[)" + urls + R"(]}}])");
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     VideoFramesProcessor processor(std::nullopt, std::nullopt, std::nullopt, MAX_FRAMES);
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     ASSERT_TRUE(status.ok()) << status.message();
-    ASSERT_EQ(req.inputVideos.size(), 1u);
-    EXPECT_EQ(req.inputVideos[0].get_shape()[0], MAX_FRAMES);
+    ASSERT_EQ(req.pipelineInput.inputVideos.size(), 1u);
+    EXPECT_EQ(req.pipelineInput.inputVideos[0].get_shape()[0], MAX_FRAMES);
 }
 
 TEST(VideoFramesProcessorTest, FileSizeIsRejectedBeforeMp4Parsing) {

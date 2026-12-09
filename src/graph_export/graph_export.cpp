@@ -226,6 +226,10 @@ static Status createTextGenerationGraphTemplate(const std::string& directoryPath
         oss << R"(
             pipeline_type: )" << graphSettings.pipelineType.value() << R"(,)";
     }
+    if (graphSettings.offloadMoeRatio.has_value()) {
+        oss << R"(
+            offload_moe_ratio: )" << std::quoted(graphSettings.offloadMoeRatio.value()) << R"(,)";
+    }
     if (graphSettings.maxNumBatchedTokens.has_value()) {
         oss << R"(
             max_num_batched_tokens: )" << graphSettings.maxNumBatchedTokens.value() << R"(,)";

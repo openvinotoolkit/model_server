@@ -21,6 +21,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -138,8 +139,9 @@ struct GenAiServableExecutionContext {
     HttpPayload payload;
     Endpoint endpoint;
     std::shared_ptr<OpenAIApiHandler> apiHandler;
-    // Populated in parseRequest(); carries all GenAI inputs including the generation config.
-    InputRequest inputRequest;
+    std::optional<std::variant<TextGenerationRequest, SpeechToTextRequest>> request;
+    TextGenerationOptions taskOptions;
+    PipelineInput pipelineInput;
     // Required for generating output and handle request on the calculator side
     std::vector<ov::genai::GenerationOutput> generationOutputs;
     std::unique_ptr<ov::genai::PerfMetrics> perfMetrics;
@@ -195,6 +197,12 @@ enum class ChatTemplateSource {
     GENAI_TOKENIZER,
 };
 
+enum class ModelsFormat {
+    NONE,
+    IR,
+    GGUF
+};
+
 struct GenAiServableProperties {
     // General configuration
     std::string modelsPath;
@@ -202,10 +210,12 @@ struct GenAiServableProperties {
     std::string toolParserName;
     std::string reasoningParserName;
     std::string contentParserName;
+    std::optional<bool> reasoningTagsAreSpecialTokens;
     std::string device;
     ov::AnyMap pluginConfig;
     ov::AnyMap tokenizerPluginConfig;
     bool enableToolGuidedGeneration = false;
+    ModelsFormat modelsFormat = ModelsFormat::NONE;
     ChatTemplateEngine chatTemplateEngine = ChatTemplateEngine::NONE;
     ChatTemplateStatus chatTemplateStatus = ChatTemplateStatus::NOT_CHECKED;
     ChatTemplateSource chatTemplateSource = ChatTemplateSource::NONE;
@@ -283,7 +293,7 @@ public:
     virtual absl::Status parseRequest(std::shared_ptr<GenAiServableExecutionContext>& executionContext);
 
     /*
-    prepareInputs method implementation MUST fill executionContext inputRequest.inputIds field.
+    prepareInputs method implementation MUST fill executionContext.pipelineInput fields.
     Base implementation applies chat template to the payload body and encodes it with tokenizer.
     It then configures generation and initializes output parsing and streaming.
     */
