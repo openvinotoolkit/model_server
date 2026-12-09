@@ -137,14 +137,25 @@ struct TextGenGraphSettingsImpl {
     std::optional<double> kvCacheOffloadDramCapacityGb;
     std::optional<std::string> kvCacheOffloadReuseSsdCache;
     std::optional<std::string> kvCacheOffloadWritePolicy;
-    std::optional<std::string> kvCacheOffloadDebugLogPath;
+    std::optional<std::string> kvCacheOffloadPluginConfig;
+    std::optional<std::string> kvCacheOffloadPluginPath;
+    std::optional<std::string> kvCacheOffloadPluginProvider;
+    std::optional<uint32_t> kvCacheOffloadPluginTimeoutMs;
+    std::optional<std::string> kvCacheOffloadPluginDebugLogPath;
+    bool hasKvCacheOffloadPlugin() const {
+        return kvCacheOffloadPluginConfig.has_value() ||
+               kvCacheOffloadPluginPath.has_value() ||
+               kvCacheOffloadPluginProvider.has_value() ||
+               kvCacheOffloadPluginTimeoutMs.has_value() ||
+               kvCacheOffloadPluginDebugLogPath.has_value();
+    }
     bool hasKvCacheOffload() const {
         return kvCacheOffloadDir.has_value() ||
                kvCacheOffloadSsdCapacityGb.has_value() ||
                kvCacheOffloadDramCapacityGb.has_value() ||
                kvCacheOffloadReuseSsdCache.has_value() ||
                kvCacheOffloadWritePolicy.has_value() ||
-               kvCacheOffloadDebugLogPath.has_value();
+               hasKvCacheOffloadPlugin();
     }
 };
 

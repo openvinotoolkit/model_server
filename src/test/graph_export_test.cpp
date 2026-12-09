@@ -1027,7 +1027,6 @@ TEST_F(GraphCreationTest, cacheOffloadConfigIsEmittedOnlyWhenExplicit) {
     graphSettings.kvCacheOffloadDir = "kv_cache";
     graphSettings.kvCacheOffloadReuseSsdCache = "false";
     graphSettings.kvCacheOffloadWritePolicy = "WRITE_THROUGH";
-    graphSettings.kvCacheOffloadDebugLogPath = "offload.log";
     const std::string contents = createGraphAndReadContents(hfSettings);
     EXPECT_NE(contents.find("cache_offload_config: {"), std::string::npos);
     EXPECT_NE(contents.find("ssd_cache_capacity_gb: 1.5,"), std::string::npos);
@@ -1035,7 +1034,7 @@ TEST_F(GraphCreationTest, cacheOffloadConfigIsEmittedOnlyWhenExplicit) {
     EXPECT_NE(contents.find("kv_cache_dir: \"kv_cache\","), std::string::npos);
     EXPECT_NE(contents.find("reuse_ssd_cache: false,"), std::string::npos);
     EXPECT_NE(contents.find("write_policy: WRITE_THROUGH,"), std::string::npos);
-    EXPECT_NE(contents.find("debug_log_path: \"offload.log\","), std::string::npos);
+    EXPECT_EQ(contents.find("plugin_config: \""), std::string::npos);
 }
 
 TEST_F(GraphCreationTest, cacheOffloadConfigEmitsOnlyGivenFields) {
@@ -1051,7 +1050,58 @@ TEST_F(GraphCreationTest, cacheOffloadConfigEmitsOnlyGivenFields) {
     EXPECT_EQ(contents.find("dram_cache_capacity_gb:"), std::string::npos);
     EXPECT_EQ(contents.find("reuse_ssd_cache:"), std::string::npos);
     EXPECT_EQ(contents.find("write_policy:"), std::string::npos);
-    EXPECT_EQ(contents.find("debug_log_path:"), std::string::npos);
+    EXPECT_EQ(contents.find("plugin_config: \""), std::string::npos);
+}
+
+TEST_F(GraphCreationTest, cacheOffloadPluginConfigFromSeparateOptions) {
+    ovms::HFSettingsImpl hfSettings;
+    hfSettings.task = ovms::TEXT_GENERATION_GRAPH;
+    ovms::TextGenGraphSettingsImpl graphSettings;
+    graphSettings.kvCacheOffloadSsdCapacityGb = 2;
+    graphSettings.kvCacheOffloadDir = "kv_cache";
+    graphSettings.kvCacheOffloadPluginPath = "/opt/plugins/libstore.so";
+    graphSettings.kvCacheOffloadPluginProvider = "provider";
+    graphSettings.kvCacheOffloadPluginTimeoutMs = 500;
+    graphSettings.kvCacheOffloadPluginDebugLogPath = "plugin_logs";
+    hfSettings.graphSettings = std::move(graphSettings);
+    const std::string contents = createGraphAndReadContents(hfSettings);
+    EXPECT_NE(contents.find(R"(plugin_config: "{\"library_path\":\"/opt/plugins/libstore.so\",\"provider_name\":\"provider\",\"timeout_ms\":500,\"debug_log_path\":\"plugin_logs\"}",)"), std::string::npos) << contents;
+}
+
+TEST_F(GraphCreationTest, cacheOffloadPluginConfigFromJsonMergedWithSeparateOptions) {
+    ovms::HFSettingsImpl hfSettings;
+    hfSettings.task = ovms::TEXT_GENERATION_GRAPH;
+    ovms::TextGenGraphSettingsImpl graphSettings;
+    graphSettings.kvCacheOffloadSsdCapacityGb = 2;
+    graphSettings.kvCacheOffloadDir = "kv_cache";
+    graphSettings.kvCacheOffloadPluginConfig = R"({"library_path": "C:/plugins/store.dll", "properties": {"key": "value"}})";
+    graphSettings.kvCacheOffloadPluginProvider = "provider";
+    hfSettings.graphSettings = std::move(graphSettings);
+    const std::string contents = createGraphAndReadContents(hfSettings);
+    EXPECT_NE(contents.find(R"(plugin_config: "{\"library_path\":\"C:/plugins/store.dll\",\"properties\":{\"key\":\"value\"},\"provider_name\":\"provider\"}",)"), std::string::npos) << contents;
+}
+
+TEST_F(GraphCreationTest, cacheOffloadPluginConfigConflictingOptionRejected) {
+    ovms::HFSettingsImpl hfSettings;
+    hfSettings.task = ovms::TEXT_GENERATION_GRAPH;
+    ovms::TextGenGraphSettingsImpl graphSettings;
+    graphSettings.kvCacheOffloadPluginConfig = R"({"library_path": "/opt/plugins/libstore.so"})";
+    graphSettings.kvCacheOffloadPluginPath = "/opt/plugins/other.so";
+    hfSettings.graphSettings = std::move(graphSettings);
+    std::unique_ptr<ovms::GraphExport> graphExporter = std::make_unique<ovms::GraphExport>();
+    auto status = graphExporter->createServableConfig(this->directoryPath, hfSettings);
+    EXPECT_EQ(status, ovms::StatusCode::PLUGIN_CONFIG_CONFLICTING_PARAMETERS) << status.string();
+}
+
+TEST_F(GraphCreationTest, cacheOffloadPluginConfigNotJsonObjectRejected) {
+    ovms::HFSettingsImpl hfSettings;
+    hfSettings.task = ovms::TEXT_GENERATION_GRAPH;
+    ovms::TextGenGraphSettingsImpl graphSettings;
+    graphSettings.kvCacheOffloadPluginConfig = "[1]";
+    hfSettings.graphSettings = std::move(graphSettings);
+    std::unique_ptr<ovms::GraphExport> graphExporter = std::make_unique<ovms::GraphExport>();
+    auto status = graphExporter->createServableConfig(this->directoryPath, hfSettings);
+    EXPECT_EQ(status, ovms::StatusCode::PLUGIN_CONFIG_WRONG_FORMAT) << status.string();
 }
 
 TEST_F(GraphCreationTest, positivePluginConfigOne) {

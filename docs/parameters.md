@@ -176,10 +176,14 @@ Task specific parameters for different tasks (text generation/image generation/e
 | `--input_video_max_frames`            | `integer`    | Maximum number of frames retained from one encoded video or supplied in a frame array. Must be greater than zero. Default: 32. Encoded-video output is also subject to the request-wide [`--max_video_decode_pixels`](#input-media-decode-protection) budget. |
 | `--kv_cache_offload_ssd_capacity_gb`  | `float`      | Capacity of the SSD tier of [KV cache offload](./llm/reference.md#kv-cache-offload) in GB. Setting any `--kv_cache_offload_` option enables KV cache offload, which requires prefix caching and the `LM_CB` or `VLM_CB` pipeline type. Requires `--kv_cache_offload_dir`. |
 | `--kv_cache_offload_dir`              | `string`     | Directory of the SSD tier of KV cache offload. Relative paths are resolved against the graph directory. Created if it does not exist. |
-| `--kv_cache_offload_dram_capacity_gb` | `float`      | Capacity of the DRAM tier of KV cache offload in GB. Not supported on its own; ignored when the SSD tier is set. |
+| `--kv_cache_offload_dram_capacity_gb` | `float`      | Capacity of the DRAM tier of KV cache offload in GB. Used only by a cache store plugin that provides a DRAM tier; otherwise not supported on its own and ignored when the SSD tier is set. |
 | `--kv_cache_offload_reuse_ssd_cache`  | `bool`       | Reuse KV cache blocks stored in `--kv_cache_offload_dir` by a previous run. Default: true. |
 | `--kv_cache_offload_write_policy`     | `string`     | When KV cache blocks are stored: `on_evict` or `write_through`. Default: `on_evict`. |
-| `--kv_cache_offload_debug_log_path`   | `string`     | Currently has no effect. |
+| `--kv_cache_offload_plugin_config`    | `json/string` | **Experimental**, may move to a server-wide setting. [KV cache store plugin](./llm/reference.md#kv-cache-store-plugin) settings as a JSON object. Keys must not repeat the options below. |
+| `--kv_cache_offload_plugin_path`      | `string`     | **Experimental**. Path to the KV cache store plugin library. Relative paths are resolved against the graph directory. |
+| `--kv_cache_offload_plugin_provider`  | `string`     | **Experimental**. Provider to select from the plugin. Default: the first provider of the plugin. |
+| `--kv_cache_offload_plugin_timeout_ms` | `integer`   | **Experimental**. Longest wait for one batch of the plugin in milliseconds. Default: 10000. |
+| `--kv_cache_offload_plugin_debug_log_path` | `string` | **Experimental**. Directory for the debug logs of the plugin. Relative paths are resolved against the graph directory. |
 
 ### Image generation
 | option                            | Value format | Description                                                                                                         |

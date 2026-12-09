@@ -131,10 +131,26 @@ void GraphCLIParser::createOptions() {
             "When KV cache blocks are offloaded: on_evict or write_through. Default: on_evict.",
             cxxopts::value<std::string>(),
             "KV_CACHE_OFFLOAD_WRITE_POLICY")
-        ("kv_cache_offload_debug_log_path",
-            "Debug log path for KV cache offload. Currently has no effect.",
+        ("kv_cache_offload_plugin_config",
+            "EXPERIMENTAL, may move to a server-wide setting. JSON object with KV cache store plugin settings: library_path, provider_name, debug_log_path, timeout_ms, properties. Keys must not repeat the kv_cache_offload_plugin_ options.",
             cxxopts::value<std::string>(),
-            "KV_CACHE_OFFLOAD_DEBUG_LOG_PATH");
+            "KV_CACHE_OFFLOAD_PLUGIN_CONFIG")
+        ("kv_cache_offload_plugin_path",
+            "EXPERIMENTAL. Path to the KV cache store plugin library; loading it runs its native code in the server. Relative paths are resolved against the graph directory.",
+            cxxopts::value<std::string>(),
+            "KV_CACHE_OFFLOAD_PLUGIN_PATH")
+        ("kv_cache_offload_plugin_provider",
+            "EXPERIMENTAL. Provider to select from the KV cache store plugin. Default: the first provider of the plugin.",
+            cxxopts::value<std::string>(),
+            "KV_CACHE_OFFLOAD_PLUGIN_PROVIDER")
+        ("kv_cache_offload_plugin_timeout_ms",
+            "EXPERIMENTAL. Longest wait for one batch of the KV cache store plugin in milliseconds. Default: 10000.",
+            cxxopts::value<uint32_t>(),
+            "KV_CACHE_OFFLOAD_PLUGIN_TIMEOUT_MS")
+        ("kv_cache_offload_plugin_debug_log_path",
+            "EXPERIMENTAL. Directory for the debug logs of the KV cache store plugin. Relative paths are resolved against the graph directory.",
+            cxxopts::value<std::string>(),
+            "KV_CACHE_OFFLOAD_PLUGIN_DEBUG_LOG_PATH");
 
     options->add_options("plugin config")
         ("max_prompt_len",
@@ -276,8 +292,24 @@ void GraphCLIParser::prepare(OvmsServerMode serverMode, HFSettingsImpl& hfSettin
             }
             graphSettings.kvCacheOffloadWritePolicy = std::move(policy);
         }
-        if (result->count("kv_cache_offload_debug_log_path")) {
-            graphSettings.kvCacheOffloadDebugLogPath = result->operator[]("kv_cache_offload_debug_log_path").as<std::string>();
+        if (result->count("kv_cache_offload_plugin_config")) {
+            graphSettings.kvCacheOffloadPluginConfig = result->operator[]("kv_cache_offload_plugin_config").as<std::string>();
+        }
+        if (result->count("kv_cache_offload_plugin_path")) {
+            graphSettings.kvCacheOffloadPluginPath = result->operator[]("kv_cache_offload_plugin_path").as<std::string>();
+        }
+        if (result->count("kv_cache_offload_plugin_provider")) {
+            graphSettings.kvCacheOffloadPluginProvider = result->operator[]("kv_cache_offload_plugin_provider").as<std::string>();
+        }
+        if (result->count("kv_cache_offload_plugin_timeout_ms")) {
+            const uint32_t timeoutMs = result->operator[]("kv_cache_offload_plugin_timeout_ms").as<uint32_t>();
+            if (timeoutMs == 0) {
+                throw std::invalid_argument("kv_cache_offload_plugin_timeout_ms must be greater than zero");
+            }
+            graphSettings.kvCacheOffloadPluginTimeoutMs = timeoutMs;
+        }
+        if (result->count("kv_cache_offload_plugin_debug_log_path")) {
+            graphSettings.kvCacheOffloadPluginDebugLogPath = result->operator[]("kv_cache_offload_plugin_debug_log_path").as<std::string>();
         }
 
         // Plugin configuration

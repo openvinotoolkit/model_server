@@ -5743,7 +5743,7 @@ static std::string ssdCacheOffloadConfig(const std::string& kvCacheDir) {
 TEST_F(LLMCacheOffloadConfigTest, AllFieldsMapped) {
     const std::string kvCacheDir = directoryPath + "/kv_cache";
     const std::string options = "enable_prefix_caching: true cache_offload_config: { ssd_cache_capacity_gb: 0.01 dram_cache_capacity_gb: 0.5 kv_cache_dir: \"" + kvCacheDir +
-                                "\" reuse_ssd_cache: false debug_log_path: \"offload_debug.log\" write_policy: WRITE_THROUGH }";
+                                "\" reuse_ssd_cache: false write_policy: WRITE_THROUGH }";
     std::shared_ptr<GenAiServable> servable;
     ASSERT_EQ(initializeWithOptions(servable, options, ""), StatusCode::OK);
     auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
@@ -5816,6 +5816,75 @@ TEST_F(LLMCacheOffloadConfigTest, FailsWithCacheEviction) {
                                 ssdCacheOffloadConfig(directoryPath + "/kv_cache");
     std::shared_ptr<GenAiServable> servable;
     EXPECT_EQ(initializeWithOptions(servable, options, ""), StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
+}
+
+class LLMCacheOffloadPluginConfigTest : public LLMCacheOffloadConfigTest {
+protected:
+    std::string pluginOffloadOptions(const std::string& pluginConfigJson) {
+        return "enable_prefix_caching: true cache_offload_config: { ssd_cache_capacity_gb: 0.01 kv_cache_dir: \"" +
+               std::filesystem::path(directoryPath + "/kv_cache").generic_string() + "\" plugin_config: '" + pluginConfigJson + "' }";
+    }
+    std::string expectedPath(const std::filesystem::path& path) {
+        return std::filesystem::path(path).make_preferred().string();
+    }
+};
+
+TEST_F(LLMCacheOffloadPluginConfigTest, AllPluginFieldsMappedWithAbsoluteLibraryPath) {
+    const std::string libraryPath = std::filesystem::path(directoryPath + "/missing_kv_cache_store_plugin").generic_string();
+    const std::string pluginConfigJson = R"({"library_path": ")" + libraryPath +
+                                         R"(", "provider_name": "test_provider", "timeout_ms": 500, "debug_log_path": "plugin_logs", "properties": {"key": "value"}})";
+    std::shared_ptr<GenAiServable> servable;
+    // The library does not exist, so creating the pipeline fails after the config is mapped
+    EXPECT_EQ(initializeWithOptions(servable, pluginOffloadOptions(pluginConfigJson), "/some/other/graph/dir"), StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
+    auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
+    ASSERT_TRUE(properties->schedulerConfig.cache_offload.has_value());
+    ASSERT_TRUE(properties->schedulerConfig.cache_offload->plugin.has_value());
+    const auto& plugin = properties->schedulerConfig.cache_offload->plugin.value();
+    EXPECT_EQ(plugin.library_path, expectedPath(libraryPath));
+    EXPECT_EQ(plugin.provider_name, "test_provider");
+    EXPECT_EQ(plugin.timeout_ms, 500u);
+    EXPECT_EQ(plugin.debug_log_path, expectedPath(std::filesystem::path("/some/other/graph/dir") / "plugin_logs"));
+    EXPECT_EQ(plugin.properties, (std::map<std::string, std::string>{{"key", "value"}}));
+}
+
+TEST_F(LLMCacheOffloadPluginConfigTest, RelativeLibraryPathResolvedAgainstGraphPathAndDefaultsKept) {
+    std::shared_ptr<GenAiServable> servable;
+    EXPECT_EQ(initializeWithOptions(servable, pluginOffloadOptions(R"({"library_path": "plugins/missing_kv_cache_store_plugin"})"), directoryPath),
+        StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
+    auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
+    ASSERT_TRUE(properties->schedulerConfig.cache_offload.has_value());
+    ASSERT_TRUE(properties->schedulerConfig.cache_offload->plugin.has_value());
+    const auto& plugin = properties->schedulerConfig.cache_offload->plugin.value();
+    EXPECT_EQ(plugin.library_path, expectedPath(std::filesystem::path(directoryPath) / "plugins/missing_kv_cache_store_plugin"));
+    EXPECT_TRUE(plugin.provider_name.empty());
+    EXPECT_TRUE(plugin.debug_log_path.empty());
+    EXPECT_EQ(plugin.timeout_ms, ov::genai::CacheStorePluginConfig::DEFAULT_TIMEOUT_MS);
+    EXPECT_TRUE(plugin.properties.empty());
+}
+
+TEST_F(LLMCacheOffloadPluginConfigTest, InvalidPluginConfigRejectedBeforeMapping) {
+    const std::vector<std::string> invalidConfigs = {
+        "not a json",
+        R"(["library_path"])",
+        R"({})",
+        R"({"library_path": ""})",
+        R"({"library_path": 5})",
+        R"({"library_path": "lib", "unknown": "x"})",
+        R"({"library_path": "lib", "provider_name": 1})",
+        R"({"library_path": "lib", "timeout_ms": 0})",
+        R"({"library_path": "lib", "timeout_ms": -1})",
+        R"({"library_path": "lib", "timeout_ms": "100"})",
+        R"({"library_path": "lib", "properties": "x"})",
+        R"({"library_path": "lib", "properties": {"key": 1}})",
+    };
+    for (const auto& pluginConfigJson : invalidConfigs) {
+        std::shared_ptr<GenAiServable> servable;
+        EXPECT_EQ(initializeWithOptions(servable, pluginOffloadOptions(pluginConfigJson), directoryPath),
+            StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED)
+            << pluginConfigJson;
+        auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
+        EXPECT_FALSE(properties->schedulerConfig.cache_offload.has_value()) << pluginConfigJson;
+    }
 }
 
 void LLMNodeOptionsCheckDefaultSparseAttentionConfig(std::string& modelsPath) {

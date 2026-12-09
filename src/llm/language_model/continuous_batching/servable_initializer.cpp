@@ -136,6 +136,61 @@ static std::string resolveAgainstGraphPath(const std::string& path, const std::s
     return fsPath.string();
 }
 
+// LoadLibraryA on Windows requires native separators
+static std::string resolvePluginPath(const std::string& path, const std::string& graphPath) {
+    return std::filesystem::path(resolveAgainstGraphPath(path, graphPath)).make_preferred().string();
+}
+
+static Status parseCacheStorePluginConfig(const std::string& pluginConfigJson, const std::string& graphPath, ov::genai::CacheStorePluginConfig& pluginConfig) {
+    auto fail = [](const std::string& message) {
+        SPDLOG_ERROR("Invalid cache_offload_config plugin_config: {}", message);
+        return Status(StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED, message);
+    };
+    rapidjson::Document document;
+    document.Parse(pluginConfigJson.c_str());
+    if (document.HasParseError() || !document.IsObject()) {
+        return fail("expected a JSON object, got: " + pluginConfigJson);
+    }
+    for (auto member = document.MemberBegin(); member != document.MemberEnd(); ++member) {
+        const std::string key = member->name.GetString();
+        const auto& value = member->value;
+        if (key == "library_path" || key == "provider_name" || key == "debug_log_path") {
+            if (!value.IsString()) {
+                return fail(key + " must be a string");
+            }
+            const std::string text = value.GetString();
+            if (key == "library_path") {
+                pluginConfig.library_path = text.empty() ? text : resolvePluginPath(text, graphPath);
+            } else if (key == "provider_name") {
+                pluginConfig.provider_name = text;
+            } else {
+                pluginConfig.debug_log_path = text.empty() ? text : resolvePluginPath(text, graphPath);
+            }
+        } else if (key == "timeout_ms") {
+            if (!value.IsUint() || value.GetUint() == 0) {
+                return fail("timeout_ms must be an integer greater than 0");
+            }
+            pluginConfig.timeout_ms = value.GetUint();
+        } else if (key == "properties") {
+            if (!value.IsObject()) {
+                return fail("properties must be a JSON object");
+            }
+            for (auto property = value.MemberBegin(); property != value.MemberEnd(); ++property) {
+                if (!property->value.IsString()) {
+                    return fail(std::string("properties value of ") + property->name.GetString() + " must be a string");
+                }
+                pluginConfig.properties[property->name.GetString()] = property->value.GetString();
+            }
+        } else {
+            return fail("unknown key: " + key + "; supported keys: library_path, provider_name, debug_log_path, timeout_ms, properties");
+        }
+    }
+    if (pluginConfig.library_path.empty()) {
+        return fail("library_path is required");
+    }
+    return StatusCode::OK;
+}
+
 static Status prepareCacheOffloadConfig(const mediapipe::LLMCalculatorOptions& nodeOptions, const std::string& graphPath, ov::genai::CacheOffloadConfig& cacheOffloadConfig) {
     const auto& options = nodeOptions.cache_offload_config();
     cacheOffloadConfig.ssd_cache_capacity_gb = options.ssd_cache_capacity_gb();
@@ -157,9 +212,14 @@ static Status prepareCacheOffloadConfig(const mediapipe::LLMCalculatorOptions& n
         }
         cacheOffloadConfig.kv_cache_dir = kvCacheDir;
     }
-    if (options.has_debug_log_path()) {
-        SPDLOG_WARN("cache_offload_config debug_log_path: {} is ignored; it has no effect without a cache store plugin",
-            resolveAgainstGraphPath(options.debug_log_path(), graphPath));
+    if (options.has_plugin_config()) {
+        SPDLOG_WARN("cache_offload_config plugin_config is experimental; its location may move to a server-wide setting");
+        ov::genai::CacheStorePluginConfig pluginConfig;
+        auto status = parseCacheStorePluginConfig(options.plugin_config(), graphPath, pluginConfig);
+        if (!status.ok()) {
+            return status;
+        }
+        cacheOffloadConfig.plugin = std::move(pluginConfig);
     }
     return StatusCode::OK;
 }

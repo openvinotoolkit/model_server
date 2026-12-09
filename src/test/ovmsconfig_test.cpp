@@ -3280,10 +3280,15 @@ TEST(OvmsGraphCliParserTest, kvCacheOffloadOptions) {
         "--kv_cache_offload_dram_capacity_gb", "0.5",
         "--kv_cache_offload_reuse_ssd_cache", "false",
         "--kv_cache_offload_write_policy", "write_through",
-        "--kv_cache_offload_debug_log_path", "offload.log"});
+        "--kv_cache_offload_plugin_config", R"({"properties": {"key": "value"}})",
+        "--kv_cache_offload_plugin_path", "C:\\plugins\\store.dll",
+        "--kv_cache_offload_plugin_provider", "provider",
+        "--kv_cache_offload_plugin_timeout_ms", "500",
+        "--kv_cache_offload_plugin_debug_log_path", "plugin_logs"});
     parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model");
     const auto& graphSettings = std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings);
     EXPECT_TRUE(graphSettings.hasKvCacheOffload());
+    EXPECT_TRUE(graphSettings.hasKvCacheOffloadPlugin());
     EXPECT_EQ(graphSettings.kvCacheOffloadDir, "/tmp/kv");
     ASSERT_TRUE(graphSettings.kvCacheOffloadSsdCapacityGb.has_value());
     EXPECT_DOUBLE_EQ(graphSettings.kvCacheOffloadSsdCapacityGb.value(), 1.5);
@@ -3291,7 +3296,26 @@ TEST(OvmsGraphCliParserTest, kvCacheOffloadOptions) {
     EXPECT_DOUBLE_EQ(graphSettings.kvCacheOffloadDramCapacityGb.value(), 0.5);
     EXPECT_EQ(graphSettings.kvCacheOffloadReuseSsdCache, "false");
     EXPECT_EQ(graphSettings.kvCacheOffloadWritePolicy, "WRITE_THROUGH");
-    EXPECT_EQ(graphSettings.kvCacheOffloadDebugLogPath, "offload.log");
+    EXPECT_EQ(graphSettings.kvCacheOffloadPluginConfig, R"({"properties": {"key": "value"}})");
+    EXPECT_EQ(graphSettings.kvCacheOffloadPluginPath, "C:\\plugins\\store.dll");
+    EXPECT_EQ(graphSettings.kvCacheOffloadPluginProvider, "provider");
+    EXPECT_EQ(graphSettings.kvCacheOffloadPluginTimeoutMs, 500u);
+    EXPECT_EQ(graphSettings.kvCacheOffloadPluginDebugLogPath, "plugin_logs");
+}
+
+TEST(OvmsGraphCliParserTest, kvCacheOffloadPluginOptionAloneEnablesOffload) {
+    ovms::HFSettingsImpl hfSettings;
+    ovms::GraphCLIParser parser;
+    parser.parse({"--kv_cache_offload_plugin_path", "libstore.so"});
+    parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model");
+    EXPECT_TRUE(std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings).hasKvCacheOffload());
+}
+
+TEST(OvmsGraphCliParserTest, zeroKvCacheOffloadPluginTimeoutIsRejected) {
+    ovms::HFSettingsImpl hfSettings;
+    ovms::GraphCLIParser parser;
+    parser.parse({"--kv_cache_offload_plugin_timeout_ms", "0"});
+    EXPECT_THROW(parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model"), std::invalid_argument);
 }
 
 TEST(OvmsGraphCliParserTest, kvCacheOffloadUnsetByDefault) {

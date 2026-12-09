@@ -169,9 +169,11 @@ message LLMCalculatorOptions {
       // Relative paths are resolved against the graph directory
       optional string kv_cache_dir = 3;
       optional bool reuse_ssd_cache = 4 [default = true];
-      // Has no effect until a cache store plugin can be configured
-      optional string debug_log_path = 5;
+      reserved 5;
+      reserved "debug_log_path";
       optional WritePolicy write_policy = 6 [default = ON_EVICT];
+      // EXPERIMENTAL: JSON object with the cache store plugin settings; may move to a server-wide setting
+      optional string plugin_config = 7;
     }
 
     optional CacheOffloadConfig cache_offload_config = 28;
