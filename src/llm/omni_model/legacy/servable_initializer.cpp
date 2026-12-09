@@ -98,6 +98,9 @@ Status OmniModelLegacyServableInitializer::initialize(std::shared_ptr<GenAiServa
         }
     }
     try {
+        properties->executionPriority = getDeviceExecutionRegistry().getPriority(
+            "", parsedModelsPath, properties->device);
+
         properties->pipeline = std::make_shared<ov::genai::OmniPipeline>(
             parsedModelsPath, properties->device, properties->pluginConfig);
         properties->tokenizer = ov::genai::Tokenizer(parsedModelsPath);

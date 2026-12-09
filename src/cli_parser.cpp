@@ -243,7 +243,11 @@ std::variant<bool, std::pair<int, std::string>> CLIParser::parse(int argc, const
             ("group_name",
                 "Optional group name for idle model group management. Used with --add_to_config.",
                 cxxopts::value<std::string>(),
-                "GROUP_NAME");
+                "GROUP_NAME")
+            ("execution_priority",
+                "Optional execution priority. Larger values are higher priority. Default is 5.",
+                cxxopts::value<int32_t>(),
+                "EXECUTION_PRIORITY");
 
         // Set default value for model_repository_path from environment variable if it exists and is not empty
         std::string defaultModelRepoPath = "";
@@ -385,6 +389,10 @@ std::variant<bool, std::pair<int, std::string>> CLIParser::parse(int argc, const
                 "Optional group name for idle model group management",
                 cxxopts::value<std::string>(),
                 "GROUP_NAME")
+            ("execution_priority",
+                "Optional execution priority. Larger values are higher priority. Default is 5.",
+                cxxopts::value<int32_t>(),
+                "EXECUTION_PRIORITY")
             ("config_path",
                 "Path to json configuration file",
                 cxxopts::value<std::string>()->default_value(defaultConfigPath),
@@ -984,6 +992,10 @@ void CLIParser::prepareConfigExport(ModelsSettingsImpl& modelsSettings) {
     if (result->count("group_name")) {
         modelsSettings.groupName = result->operator[]("group_name").as<std::string>();
         modelsSettings.userSetSingleModelArguments.push_back("group_name");
+    }
+    if (result->count("execution_priority")) {
+        modelsSettings.executionPriority = result->operator[]("execution_priority").as<int32_t>();
+        modelsSettings.userSetSingleModelArguments.push_back("execution_priority");
     }
     std::string defaultConfigPath = "";
     const char* envModelRepoPath = std::getenv("OVMS_MODEL_REPOSITORY_PATH");

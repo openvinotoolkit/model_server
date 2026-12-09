@@ -26,6 +26,7 @@
 #include <utility>
 
 #include "executingstreamidguard.hpp"
+#include "device_execution_registry.hpp"
 #include "logging.hpp"
 #include "modelinstance.hpp"
 #include "modelinstanceunloadguard.hpp"
@@ -73,6 +74,9 @@ Status modelInferAsync(ModelInstance& instance, const RequestType* request,
     }
     if (!status.ok())
         return status;
+
+    auto executionAdmission = getDeviceExecutionRegistry().acquire(
+        instance.getTargetDevice(), instance.getModelConfig().getExecutionPriority());
     /* status = requestProcessor->prepare();
     if (!status.ok())
         return status;
@@ -130,9 +134,12 @@ Status modelInferAsync(ModelInstance& instance, const RequestType* request,
     void* userCallbackData = request->getResponseCompleteCallbackData();
     // here pass by copy into callback
     {
+        // std::function requires callbacks to be copy-constructible. Keep the move-only
+        // admission guard alive through shared ownership for the async lifetime.
+        auto executionAdmissionPtr = std::make_shared<DeviceExecutionRegistry::AdmissionGuard>(std::move(executionAdmission));
         // order is important here - destructors are called in order from right to left
         inferRequest.set_callback(
-            [&instance, request, &inferRequest, userCallback, userCallbackData, modelUnloadGuardPtrMoved = std::shared_ptr<ModelInstanceUnloadGuard>(std::move(modelUnloadGuardPtr)), streamIdGuardMoved = std::move(executingStreamIdGuard), movedOutputKeeper = std::move(outKeeper)](std::exception_ptr exception) mutable {
+            [&instance, request, &inferRequest, userCallback, userCallbackData, modelUnloadGuardPtrMoved = std::shared_ptr<ModelInstanceUnloadGuard>(std::move(modelUnloadGuardPtr)), streamIdGuardMoved = std::move(executingStreamIdGuard), movedOutputKeeper = std::move(outKeeper), admissionGuardMoved = executionAdmissionPtr](std::exception_ptr exception) mutable {
                 struct CallbackGuard {
                     OVMS_InferenceRequestCompletionCallback_t userCallback{nullptr};
                     void* userCallbackData{nullptr};
@@ -237,6 +244,9 @@ Status infer(ModelInstance& instance, const RequestType* requestProto,
     }
     if (!status.ok())
         return status;
+
+    auto executionAdmission = getDeviceExecutionRegistry().acquire(
+        instance.getTargetDevice(), instance.getModelConfig().getExecutionPriority());
     status = requestProcessor->prepare();
     if (!status.ok())
         return status;
@@ -284,6 +294,7 @@ Status infer(ModelInstance& instance, const RequestType* requestProto,
     timer.start(PREDICTION);
     status = instance.performInference(inferRequest);
     timer.stop(PREDICTION);
+    executionAdmission.release();
     if (!status.ok())
         return status;
     SPDLOG_DEBUG("Prediction duration in model {}, version {}, nireq {}: {:.3f} ms",

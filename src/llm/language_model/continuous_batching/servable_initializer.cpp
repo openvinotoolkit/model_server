@@ -290,6 +290,9 @@ Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiSe
     }
     properties->tokenizerPluginConfig = tokenProperties;
 
+    properties->executionPriority = getDeviceExecutionRegistry().getPriority(
+        "", parsedModelsPath, properties->device);
+
     try {
         properties->pipeline = std::make_shared<ov::genai::ContinuousBatchingPipeline>(parsedModelsPath,
             properties->schedulerConfig, properties->device,
@@ -325,7 +328,11 @@ Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiSe
         properties->metricReporter = createMetricReporter.value()();
     }
     properties->llmExecutorWrapper = std::make_shared<LLMExecutorWrapper>(
-        properties->pipeline, properties->schedulerConfig.cache_size == 0, properties->metricReporter);
+        properties->pipeline,
+        properties->schedulerConfig.cache_size == 0,
+        properties->metricReporter,
+        properties->device,
+        properties->executionPriority);
 
     return StatusCode::OK;
 }

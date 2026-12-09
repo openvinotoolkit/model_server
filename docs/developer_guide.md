@@ -66,14 +66,14 @@ Install client Python dependencies separately in the environment used to run the
 Run on the Linux host, from the repository root:
 
 ```text
-docker run -dit --cap-add=SYS_PTRACE --security-opt seccomp=unconfined \
-    -p 9178:9178 -p 9179:9179 -v "${PWD}":/ovms -w /ovms \
-    --entrypoint bash openvino/model_server-build:latest
+docker run -it -p 8000:8000 -p 9000:9000 -v "${PWD}":/ovms \
+    --device /dev/dri --cap-add=SYS_PTRACE --security-opt seccomp=unconfined \
+    openvino/model_server-build:latest
 ```
 
-The repository is mounted at `/ovms`. Docker assigns the container name automatically. The debugging permissions allow GDB to inspect processes; use this container for development, not production. The published ports expose gRPC on `9178` and REST on `9179` when OVMS is started with those ports.
+The repository is mounted at `/ovms`. Docker assigns the container name automatically. The debugging permissions allow GDB to inspect processes; use this container for development, not production. The published ports which can be used to expose gRPC and REST from OVMS.
 
-On a shared host, choose unused host ports and update client endpoints accordingly. Publish ports when creating the container; an existing container without these mappings must be recreated to add them. Do not start another server on the same host ports while this container is running.
+Options `--device /dev/dri` should be used when GPU is present. Options `--cap-add=SYS_PTRACE --security-opt seccomp=unconfined` are only needed when debuging and system tracing is to be used.
 
 ## Remote Development With VS Code
 
@@ -81,7 +81,7 @@ In the Remote - SSH window connected to the Linux host, run **Dev Containers: At
 
 Edit features from the VSCode while running Bazel builds, tests, and GDB in the attached container's terminal. Edits persist in the Linux host repository through the bind mount; no Windows source synchronization is needed. Docker and Make commands still run in a separate Linux-host terminal, not in the attached container.
 
-It is recommended to run git commands outside of the running container or start it with own security context --user $(id -u).
+It is recommended to run git commands outside of the running container to git prevent ownership problems. Aletrnatively start the container with own security context --user $(id -u).
 
 ## Build and Test
 

@@ -166,6 +166,13 @@ ovms_cc_library(
 )
 
 ovms_cc_library(
+    name = "device_execution_registry",
+    hdrs = ["device_execution_registry.hpp"],
+    srcs = ["device_execution_registry.cpp"],
+    visibility = ["//visibility:public"],
+)
+
+ovms_cc_library(
     name = "libovms_ovinferrequestsqueue",
     hdrs = ["ovinferrequestsqueue.hpp"],
     srcs = ["ovinferrequestsqueue.cpp"],
@@ -262,6 +269,7 @@ ovms_cc_library(
     name = "inference_executor",
     hdrs = ["inference_executor.hpp"],
     deps = ["libovms_outputkeeper",
+            "device_execution_registry",
             "modelinstance_h",
             "modelinstanceunloadguard",
             "prediction_service_utils",
@@ -2012,6 +2020,7 @@ cc_test(
         "test/modelmanager_test.cpp",
         "test/modelversionstatus_test.cpp",
         "test/ov_utils_test.cpp",
+        "test/device_execution_registry_test.cpp",
         "test/ovinferrequestqueue_test.cpp",
         "test/ovmsconfig_test.cpp",
         "test/pipelinedefinitionstatus_test.cpp",
@@ -2211,6 +2220,7 @@ cc_test(
     }),
     deps = [
             "optimum-cli",
+            "//src:device_execution_registry",
             "//src/image_utils:image_decoder",
             "//src/image_utils:image_decoder_test_lib",
             "//src:ovms_lib",

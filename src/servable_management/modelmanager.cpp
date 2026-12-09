@@ -50,6 +50,7 @@
 #include "src/customloaderconfig.hpp"
 #include "src/customloaderinterface.hpp"
 #include "src/customloaders.hpp"
+#include "src/device_execution_registry.hpp"
 #include "src/filesystem/filesystem.hpp"
 #include "src/filesystem/filesystemfactory.hpp"
 #include "src/logging.hpp"
@@ -814,6 +815,21 @@ Status ModelManager::ConfigLoader::loadModels(ModelManager& modelManager, const 
         modelConfig.setCacheDir(modelManager.modelCacheDirectory);
 
         const auto& modelName = modelConfig.getName();
+        getDeviceExecutionRegistry().registerModel(
+            modelName,
+            modelConfig.getLocalPath(),
+            modelConfig.getTargetDevice().empty() ? recommendTargetDevice() : modelConfig.getTargetDevice(),
+            modelConfig.getExecutionPriority());
+        getDeviceExecutionRegistry().registerModel(
+            modelName,
+            modelConfig.getBasePath(),
+            modelConfig.getTargetDevice().empty() ? recommendTargetDevice() : modelConfig.getTargetDevice(),
+            modelConfig.getExecutionPriority());
+        getDeviceExecutionRegistry().registerModel(
+            modelName,
+            modelConfig.getPath(),
+            modelConfig.getTargetDevice().empty() ? recommendTargetDevice() : modelConfig.getTargetDevice(),
+            modelConfig.getExecutionPriority());
         if (modelManager.servableExists(modelName, ServableQueryType::Mediapipe)) {
             IF_ERROR_NOT_OCCURRED_EARLIER_THEN_SET_FIRST_ERROR(StatusCode::MODEL_NAME_OCCUPIED);
             SPDLOG_LOGGER_ERROR(modelmanager_logger, "Model name: {} is already occupied by a mediapipe graph definition.", modelName);

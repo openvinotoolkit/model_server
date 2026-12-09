@@ -194,6 +194,7 @@ void OmniModelLegacyServable::initializeTextStreamer(std::shared_ptr<GenAiServab
 
 absl::Status OmniModelLegacyServable::scheduleExecution(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto omniExecutionContext = std::static_pointer_cast<OmniModelLegacyServableExecutionContext>(executionContext);
+    executionContext->executionAdmission = getDeviceExecutionRegistry().acquire(properties->device, properties->executionPriority);
     std::weak_ptr<OmniModelLegacyServableExecutionContext> weakContext = omniExecutionContext;
     omniExecutionContext->payload.client->registerDisconnectionCallback([weakContext]() {
         if (auto context = weakContext.lock()) {
@@ -202,6 +203,7 @@ absl::Status OmniModelLegacyServable::scheduleExecution(std::shared_ptr<GenAiSer
     });
     if (omniExecutionContext->payload.client->isDisconnected()) {
         omniExecutionContext->signalDisconnection();
+        executionContext->executionAdmission.release();
         return absl::CancelledError();
     }
     properties->legacyExecutor->addRequest(omniExecutionContext);

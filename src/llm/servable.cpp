@@ -429,6 +429,7 @@ absl::Status GenAiServable::prepareCompleteResponse(std::shared_ptr<GenAiServabl
             allDeltas, finishReasons);
     }
     SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Complete unary response: {}", executionContext->response);
+    executionContext->executionAdmission.release();
     return absl::OkStatus();
 }
 
@@ -464,6 +465,7 @@ absl::Status GenAiServable::preparePartialResponse(std::shared_ptr<GenAiServable
     }
 
     if (isFinishing) {
+        executionContext->executionAdmission.release();
         OVMS_PROFILE_SCOPE("Generation of last streaming response");
         // end() flushes held-back tokens and calls parseChunk(STOP). Any resulting
         // Document is pushed into deltaChannel by the callback.

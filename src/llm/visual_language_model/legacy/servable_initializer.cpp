@@ -97,6 +97,9 @@ Status VisualLanguageModelLegacyServableInitializer::initialize(std::shared_ptr<
         return status;
     }
 
+    properties->executionPriority = getDeviceExecutionRegistry().getPriority(
+        "", parsedModelsPath, properties->device);
+
     applyGlobalCacheDir(properties);
     if (nodeOptions.has_offload_moe_ratio()) {
         status = applyMoeOffloading(*properties, nodeOptions);

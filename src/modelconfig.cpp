@@ -739,6 +739,14 @@ Status ModelConfig::parseNode(const rapidjson::Value& v) {
     } else {
         setGroupName(getName());
     }
+    if (v.HasMember("execution_priority")) {
+        if (!v["execution_priority"].IsInt()) {
+            return StatusCode::JSON_INVALID;
+        }
+        setExecutionPriority(v["execution_priority"].GetInt());
+    } else {
+        setExecutionPriority(5);
+    }
     SPDLOG_DEBUG("group_name: {}", getGroupName());
 
     // if the config has models which require custom loader to be used, then load the same here

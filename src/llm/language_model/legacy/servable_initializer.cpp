@@ -150,6 +150,9 @@ Status LegacyServableInitializer::initialize(std::shared_ptr<GenAiServable>& ser
     }
 
     // Max prompt len is NPU specific property
+    properties->executionPriority = getDeviceExecutionRegistry().getPriority(
+        "", parsedModelsPath, properties->device);
+
     if (properties->device == "NPU") {
         auto it = properties->pluginConfig.find("MAX_PROMPT_LEN");
         if (it != properties->pluginConfig.end()) {
