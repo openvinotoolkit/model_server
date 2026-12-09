@@ -104,4 +104,24 @@ inline OpenAIRequest makeToolGuidanceRequest(const ToolGuidanceInput& input) {
     return request;
 }
 
+inline ConversationRequest makeToolGuidanceConversation(const ToolGuidanceInput& input) {
+    ConversationRequest request;
+    request.options.toolCalling.choice = input.toolChoice;
+    if (!input.selectedFunctionName.empty()) {
+        request.options.toolCalling.functionName = std::string(input.selectedFunctionName);
+    }
+    auto tools = ov::genai::JsonContainer::array();
+    for (const auto& tool : input.tools) {
+        auto function = ov::genai::JsonContainer::object();
+        function["name"] = std::string(tool.name);
+        function["parameters"] = ov::genai::JsonContainer::from_json_string(std::string(tool.parametersSchema));
+        auto definition = ov::genai::JsonContainer::object();
+        definition["type"] = "function";
+        definition["function"] = function;
+        tools.push_back(definition);
+    }
+    request.chatHistory.set_tools(tools);
+    return request;
+}
+
 }  // namespace ovms::test

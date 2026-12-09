@@ -33,7 +33,7 @@ public:
     ChatTemplateProcessor(ov::genai::Tokenizer& tokenizer,
         PreparedChatTemplateRuntime* templateProcessor = nullptr);
 
-    absl::Status process(TextGenerationRequest& request, PipelineInput& pipelineInput) override;
+    absl::Status process(ConversationRequest& request, PipelineInput& pipelineInput) override;
     absl::Status process(const SpeechToTextRequest& request, PipelineInput& pipelineInput) override;
 
 private:

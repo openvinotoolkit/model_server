@@ -26,7 +26,7 @@
 
 namespace ovms {
 
-void Phi4GenerationConfigBuilder::applyToolGuidance(const TextGenerationOptions& requestOptions, const ModelGenerationContext& generationContext) {
+void Phi4GenerationConfigBuilder::applyToolGuidance(const PreparedToolInputs& requestOptions, const ModelGenerationContext& generationContext) {
     // Set tool guided generation config specific to Phi-4 model as described in template from:
     // https://github.com/vllm-project/vllm/blob/v0.9.2/examples/tool_chat_template_phi4_mini.jinja
 
@@ -39,14 +39,14 @@ void Phi4GenerationConfigBuilder::applyToolGuidance(const TextGenerationOptions&
     rapidjson::Document schema(rapidjson::kObjectType);
     auto& allocator = schema.GetAllocator();
     schema.AddMember("type", "array", allocator);
-    if (requestOptions.toolChoice == ToolChoiceMode::Required || requiresNamedToolCall(requestOptions)) {
+    if (requestOptions.choice == ToolChoiceMode::Required || requiresNamedToolCall(requestOptions)) {
         schema.AddMember("minItems", 1, allocator);
     }
     if (requiresNamedToolCall(requestOptions)) {
         schema.AddMember("maxItems", 1, allocator);
     }
     rapidjson::Value alternatives(rapidjson::kArrayType);
-    for (const auto& [toolName, toolSchema] : requestOptions.toolSchemas) {
+    for (const auto& [toolName, toolSchema] : requestOptions.schemas) {
         rapidjson::Value functionSchema(rapidjson::kObjectType);
         functionSchema.AddMember("type", "object", allocator);
         rapidjson::Value properties(rapidjson::kObjectType);

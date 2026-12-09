@@ -102,7 +102,7 @@ absl::StatusOr<SpeechToTextRequest> OpenAITranscriptionsHandler::extractRequest(
     if (audio.empty()) {
         return absl::InvalidArgumentError("file is missing");
     }
-    return SpeechToTextRequest{{audio, ""}, request.prompt, request.temperature};
+    return SpeechToTextRequest{{audio, ""}, request.prompt, {request.temperature}};
 }
 
 absl::Status OpenAITranscriptionsHandler::normalizeMultipartRequest(HttpPayload& payload) {

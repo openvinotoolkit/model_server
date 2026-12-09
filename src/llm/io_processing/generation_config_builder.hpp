@@ -15,9 +15,11 @@
 //*****************************************************************************
 
 #pragma once
+#include <cstdint>
 #include <exception>
-#include <memory>
 #include <iostream>
+#include <memory>
+#include <optional>
 #include <string>
 #include <openvino/genai/generation_config.hpp>
 #include <openvino/genai/tokenizer.hpp>
@@ -36,11 +38,17 @@
 namespace ovms {
 class GenerationConfigBuilder {
     std::unique_ptr<BaseGenerationConfigBuilder> builder_impl;
+    std::optional<uint32_t> maxTokensLimit;
+    std::optional<uint32_t> maxModelLength;
+    std::optional<int> requestedMaxTokens;
 
 public:
     GenerationConfigBuilder() = delete;
     // Using tool parser name to select appropriate builder implementation to avoid introducing additional parameters. Might be insufficient in the future.
-    explicit GenerationConfigBuilder(const ov::genai::GenerationConfig& baseConfig, const std::string& toolParserName, bool enableToolGuidedGeneration, DecodingMethod decodingMethod) {
+    explicit GenerationConfigBuilder(const ov::genai::GenerationConfig& baseConfig, const std::string& toolParserName, bool enableToolGuidedGeneration, DecodingMethod decodingMethod,
+        std::optional<uint32_t> maxTokensLimit = std::nullopt, std::optional<uint32_t> maxModelLength = std::nullopt) :
+        maxTokensLimit(maxTokensLimit),
+        maxModelLength(maxModelLength) {
         if (toolParserName == "llama3") {
             builder_impl = std::make_unique<Llama3GenerationConfigBuilder>(baseConfig, enableToolGuidedGeneration, decodingMethod);
         } else if (toolParserName == "qwen3") {
@@ -70,6 +78,10 @@ public:
         return builder_impl->getConfig();
     }
 
+    std::optional<int> getRequestedMaxTokens() const {
+        return requestedMaxTokens;
+    }
+
     void adjustConfigForDecodingMethod() {
         builder_impl->adjustConfigForDecodingMethod();
     }
@@ -82,27 +94,32 @@ public:
         builder_impl->unsetStructuredOutputConfig();
     }
 
-    void parseConfigFromRequest(const TextGenerationOptions& requestOptions) {
-        builder_impl->parseConfigFromRequest(requestOptions);
+    void parseConfigFromRequest(const TokenGenerationOptions& requestOptions, bool echo = false) {
+        builder_impl->parseConfigFromRequest(requestOptions, echo);
     }
-    // Interim overloads retain compatibility with callers using OpenAIRequest.
+    // TODO: Remove this OpenAI overload after migrating compatibility callers in the next refactor PR.
     void parseConfigFromRequest(const OpenAIRequest& request) {
-        parseConfigFromRequest(request.toTextGenerationOptions());
+        parseConfigFromRequest(request.toTokenGenerationOptions(), request.echo);
     }
 
-    void configureStructuredGeneration(const TextGenerationOptions& requestOptions, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
-        builder_impl->configureStructuredGeneration(requestOptions, generationContext, reasoningParserName);
+    void configureStructuredGeneration(const ConversationRequest::Options::Guidance& guidance, std::optional<bool> enableThinking, const PreparedToolInputs& tools, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
+        builder_impl->configureStructuredGeneration(guidance, enableThinking, tools, generationContext, reasoningParserName);
     }
+    void configureStructuredGeneration(const ConversationRequest::Options& requestOptions, std::optional<bool> enableThinking, const PreparedToolInputs& tools, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
+        configureStructuredGeneration(requestOptions.guidance, enableThinking, tools, generationContext, reasoningParserName);
+    }
+    // TODO: Remove this OpenAI overload after migrating compatibility callers in the next refactor PR.
     void configureStructuredGeneration(const OpenAIRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
-        configureStructuredGeneration(request.toTextGenerationOptions(), generationContext, reasoningParserName);
+        configureStructuredGeneration(request.toConversationOptions(), request.enableThinking, PreparedToolInputs::fromOpenAIRequest(request), generationContext, reasoningParserName);
     }
 
     /** Builds sampling and structured-output parameters; automatic guidance retains fallback, explicit tool choices do not. */
-    void build(const TextGenerationOptions& requestOptions, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer) {
-        parseConfigFromRequest(requestOptions);
+    void build(const TokenGenerationOptions& requestOptions, bool echo, const ConversationRequest::Options::Guidance& guidance, std::optional<bool> enableThinking, const PreparedToolInputs& tools, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer) {
+        requestedMaxTokens = requestOptions.stopping.maxTokens;
+        parseConfigFromRequest(requestOptions, echo);
         adjustConfigForDecodingMethod();
         try {
-            configureStructuredGeneration(requestOptions, generationContext, reasoningParserName);
+            configureStructuredGeneration(guidance, enableThinking, tools, generationContext, reasoningParserName);
             validateStructuredOutputConfig(tokenizer);
         } catch (const ResponseFormatInvariantError& e) {
             SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Response format invariant failed during structured generation setup: {}", e.what());
@@ -110,7 +127,7 @@ public:
         } catch (const ToolGuidanceRequestError&) {
             throw;
         } catch (const std::exception& e) {
-            if (requestOptions.toolChoice == ToolChoiceMode::Required || requestOptions.toolChoice == ToolChoiceMode::NamedFunction) {
+            if (tools.choice == ToolChoiceMode::Required || tools.choice == ToolChoiceMode::NamedFunction) {
                 throw std::invalid_argument("Unable to enforce the explicitly requested tool_choice: " + std::string(e.what()));
             }
             SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Structured output will not be applied due to grammar validation failure: {}", e.what());
@@ -118,8 +135,25 @@ public:
         }
     }
 
-    void build(const OpenAIRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer) {
-        build(request.toTextGenerationOptions(), generationContext, reasoningParserName, tokenizer);
+    void build(const ConversationRequest::Options& requestOptions, std::optional<bool> enableThinking, const PreparedToolInputs& tools, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer) {
+        build(requestOptions.generation, false, requestOptions.guidance, enableThinking, tools, generationContext, reasoningParserName, tokenizer);
+    }
+
+    void build(const CompletionRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer) {
+        build(request.options.generation, request.options.echo, {}, std::nullopt, {}, generationContext, reasoningParserName, tokenizer);
+    }
+
+    void build(const ConversationRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer) {
+        const auto tools = PreparedToolInputs::fromChatHistory(request.chatHistory, request.options.toolCalling);
+        build(request.options, getChatTemplateEnableThinking(request.chatHistory), tools, generationContext, reasoningParserName, tokenizer);
+    }
+
+    void build(const SpeechToTextRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer) {
+        TokenGenerationOptions options;
+        options.stopping.maxTokens = maxTokensLimit;
+        options.maxModelLength = maxModelLength;
+        options.sampling.temperature = request.options.temperature;
+        build(options, false, {}, std::nullopt, {}, generationContext, reasoningParserName, tokenizer);
     }
 
     void addStopString(const std::string& decodedStopString) {

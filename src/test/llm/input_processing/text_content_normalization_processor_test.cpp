@@ -27,7 +27,7 @@ using namespace ovms;
 
 static InputProcessorTestState makeChatRequest(ov::genai::ChatHistory chatHistory) {
     InputProcessorTestState req;
-    req.request.input = std::move(chatHistory);
+    req.request.chatHistory = std::move(chatHistory);
     return req;
 }
 
@@ -42,7 +42,7 @@ TEST(TextContentNormalizationProcessorTest, StringContentPassedThrough) {
     const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& result = req.request.chatHistory;
     EXPECT_EQ(result[0]["content"].as_string().value_or(""), "Hello, world!");
 }
 
@@ -59,7 +59,7 @@ TEST(TextContentNormalizationProcessorTest, SingleTextPartFlattened) {
     const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& result = req.request.chatHistory;
     EXPECT_EQ(result[0]["content"].as_string().value_or(""), "hello");
 }
 
@@ -76,7 +76,7 @@ TEST(TextContentNormalizationProcessorTest, MultipleTextPartsJoinedWithNewline) 
     const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& result = req.request.chatHistory;
     EXPECT_EQ(result[0]["content"].as_string().value_or(""), "first\nsecond");
 }
 
@@ -95,7 +95,7 @@ TEST(TextContentNormalizationProcessorTest, MixedContentArrayLeftUntouched) {
     const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& result = req.request.chatHistory;
     ASSERT_TRUE(result[0]["content"].is_array());
     EXPECT_EQ(result[0]["content"].size(), 2u);
 }

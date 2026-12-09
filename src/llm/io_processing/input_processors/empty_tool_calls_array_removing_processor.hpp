@@ -24,7 +24,7 @@ namespace ovms {
 // so downstream processors and chat templates do not render an empty tool_calls list.
 class EmptyToolCallsArrayRemovingProcessor : public BaseInputProcessor {
 public:
-    absl::Status process(TextGenerationRequest& request, PipelineInput& pipelineInput) override;
+    absl::Status process(ConversationRequest& request, PipelineInput& pipelineInput) override;
 };
 
 }  // namespace ovms

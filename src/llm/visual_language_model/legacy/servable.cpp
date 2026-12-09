@@ -20,6 +20,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "../../../logging.hpp"
@@ -130,14 +131,15 @@ absl::Status VisualLanguageModelLegacyServable::parseRequest(std::shared_ptr<Gen
     if (!requestResult.ok()) {
         return requestResult.status();
     }
-    legacyExecutionContext->request.emplace(std::move(*requestResult));
+    std::visit([&](auto& task) { legacyExecutionContext->request.emplace(std::move(task)); }, *requestResult);
     return absl::OkStatus();
 }
 
 void VisualLanguageModelLegacyServable::initializeTextStreamer(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto legacyExecutionContext = std::static_pointer_cast<VisualLanguageModelLegacyServableExecutionContext>(executionContext);
     ov::AnyMap streamerConfig;
-    if (!legacyExecutionContext->apiHandler->getRequest().skipSpecialTokens) {
+    const auto* generationOptions = legacyExecutionContext->getTokenGenerationOptions();
+    if (generationOptions != nullptr && !generationOptions->skipSpecialTokens) {
         streamerConfig.insert(ov::genai::skip_special_tokens(false));
     }
     auto ovmsCallback = [&ctx = *legacyExecutionContext](Delta delta, bool isLast) -> ov::genai::StreamingStatus {

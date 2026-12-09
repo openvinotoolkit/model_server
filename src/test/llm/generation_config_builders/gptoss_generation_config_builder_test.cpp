@@ -287,7 +287,7 @@ TEST_P(GptOssToolGuidanceConfigTest, BuildsExpectedGrammarForInput) {
 TEST(GptOssGrammarFailureTest, ExplicitChoiceDoesNotFallBackWhenGrammarSetupFails) {
     const ToolGuidanceInput input{ToolChoiceMode::Required, ServerGuidance::Disabled, PromptState::NotApplicable,
         {{"echo", echoArgumentsSchema}}, {}};
-    const OpenAIRequest request = makeToolGuidanceRequest(input);
+    const ConversationRequest request = makeToolGuidanceConversation(input);
     const std::string unsupportedPrompt = "<|start|>assistant<|channel|>unsupported";
     const ModelGenerationContext generationContext{unsupportedPrompt, {}};
     GenerationConfigBuilder configBuilder{{}, "gptoss", false, DecodingMethod::STANDARD};
@@ -299,7 +299,7 @@ TEST(GptOssGrammarFailureTest, ExplicitChoiceDoesNotFallBackWhenGrammarSetupFail
 TEST(GptOssGrammarFailureTest, AutomaticChoiceFallsBackWhenGrammarSetupFails) {
     const ToolGuidanceInput input{ToolChoiceMode::Auto, ServerGuidance::Enabled, PromptState::NotApplicable,
         {{"echo", echoArgumentsSchema}}, {}};
-    const OpenAIRequest request = makeToolGuidanceRequest(input);
+    const ConversationRequest request = makeToolGuidanceConversation(input);
     const std::string unsupportedPrompt = "<|start|>assistant<|channel|>unsupported";
     const ModelGenerationContext generationContext{unsupportedPrompt, {}};
     GenerationConfigBuilder configBuilder{{}, "gptoss", true, DecodingMethod::STANDARD};
@@ -312,7 +312,7 @@ TEST(GptOssGrammarFailureTest, AutomaticChoiceFallsBackWhenGrammarSetupFails) {
 TEST_F(GptOssGrammarValidationTest, AutomaticChoiceFallsBackWhenToolSchemaIsUnsupported) {
     const ToolGuidanceInput input{ToolChoiceMode::Auto, ServerGuidance::Enabled, PromptState::NotApplicable,
         {{"echo", unsupportedTypeArgumentsSchema}}, {}};
-    const OpenAIRequest request = makeToolGuidanceRequest(input);
+    const ConversationRequest request = makeToolGuidanceConversation(input);
     GenerationConfigBuilder configBuilder{{}, "gptoss", true, DecodingMethod::STANDARD};
 
     EXPECT_NO_THROW(configBuilder.build(request, {}, "gptoss", *tokenizer));
@@ -327,7 +327,7 @@ TEST_F(GptOssGrammarValidationTest, ExplicitChoicesRejectUnsupportedToolSchema) 
             {{"echo", unsupportedTypeArgumentsSchema}}, "echo"},
     };
     for (const auto& input : inputs) {
-        const OpenAIRequest request = makeToolGuidanceRequest(input);
+        const ConversationRequest request = makeToolGuidanceConversation(input);
         GenerationConfigBuilder configBuilder{{}, "gptoss", false, DecodingMethod::STANDARD};
 
         EXPECT_THROW(configBuilder.build(request, {}, "gptoss", *tokenizer), std::invalid_argument);

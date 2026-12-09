@@ -56,7 +56,7 @@ constexpr const char* LLM_DEFAULT_SYSTEM = "<|im_start|>system\\n"
 
 static InputProcessorTestState makeChatRequest(ov::genai::ChatHistory history) {
     InputProcessorTestState req;
-    req.request.input = std::move(history);
+    req.request.chatHistory = std::move(history);
     return req;
 }
 
@@ -191,9 +191,7 @@ TEST_F(ChatTemplateProcessorTest, AddGenerationPromptNonBoolean_ReturnsInvalidAr
     EXPECT_NE(status.message().find("add_generation_prompt"), std::string::npos) << status.message();
 }
 
-// The processor must populate req.pipelineInput.promptText and leave the ChatHistory
-// variant in req.request.input intact (it does not replace the input variant).
-TEST_F(ChatTemplateProcessorTest, PromptTextPopulated_ChatHistoryVariantPreserved) {
+TEST_F(ChatTemplateProcessorTest, PromptTextPopulated_ChatHistoryPreserved) {
     ov::genai::ChatHistory history;
     history.push_back({{"role", "user"}, {"content", "Hi."}});
 
@@ -203,7 +201,7 @@ TEST_F(ChatTemplateProcessorTest, PromptTextPopulated_ChatHistoryVariantPreserve
 
     ASSERT_TRUE(status.ok()) << status.message();
     EXPECT_FALSE(req.pipelineInput.promptText.empty());
-    EXPECT_TRUE(std::holds_alternative<ov::genai::ChatHistory>(req.request.input));
+    EXPECT_EQ(req.request.chatHistory.size(), 1u);
 }
 
 // A message with empty string content must still produce a non-empty prompt —
