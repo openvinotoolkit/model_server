@@ -17,14 +17,6 @@
 load("@mediapipe//mediapipe/framework/port:build_config.bzl", "mediapipe_cc_proto_library", "mediapipe_proto_library")
 load("//:common_settings.bzl", "COMMON_LOCAL_DEFINES", "COMMON_STATIC_LIBS_LINKOPTS", "ovms_cc_library", "PYBIND_DEPS", "PYBIND_HEADERS_ONLY")
 
-cc_binary(
-    name = "llm_device_benchmark",
-    srcs = ["llm_device_benchmark.cpp"],
-    deps = [
-        "//third_party:genai",
-    ],
-)
-
 ovms_cc_library(
     name = "llmcalculator_registration",
     srcs = ["http_llm_calculator.cc",

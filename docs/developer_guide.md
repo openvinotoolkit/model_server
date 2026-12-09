@@ -73,7 +73,7 @@ docker run -it -p 8000:8000 -p 9000:9000 -v "${PWD}":/ovms \
 
 The repository is mounted at `/ovms`. Docker assigns the container name automatically. The debugging permissions allow GDB to inspect processes; use this container for development, not production. The published ports which can be used to expose gRPC and REST from OVMS.
 
-Options `--device /dev/dri` should be used when GPU is present. Options `--cap-add=SYS_PTRACE --security-opt seccomp=unconfined` are only needed when debuging and system tracing is to be used.
+Options `--device /dev/dri` should be used when GPU is present. Options `--cap-add=SYS_PTRACE --security-opt seccomp=unconfined` are only needed when debugging and system tracing is to be used.
 
 ## Remote Development With VS Code
 
