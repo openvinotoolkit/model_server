@@ -817,6 +817,7 @@ ovms_cc_library(
     srcs = ["execution_context_utils.cpp"],
     deps = [
         ":servable_interface",
+        "//src:device_execution_registry",
         "//src/mediapipe_internal:graph_side_packets",
         "//src:libovmslogging",
         "//src:libovmsstatus",
@@ -857,6 +858,7 @@ ovms_cc_library(
         "@com_github_tencent_rapidjson//:rapidjson",
         "//src:httppayload",
         "//src:sse_utils",
+        "//src:device_execution_registry",
         ":openai_completions_api_handler",
         ":openai_responses_handler",
         ":generation_config_builders",
