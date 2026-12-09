@@ -38,18 +38,15 @@ struct OmniModelLegacyServableExecutionContext : public GenAiServableExecutionCo
     bool success{true};
     std::string accumulatedUnaryText;
 
-    // Audio output configuration (from request)
-    bool audioOutputRequested{false};
-    bool textOutputRequested{true};
-    std::string audioVoice;
-    AudioOutputFormat audioFormat{AudioOutputFormat::WAV};
-    size_t audioChunkFrames{AudioOutputOptions::DEFAULT_CHUNK_FRAMES};
-
     // Speech config is prepared in parseRequest; the streamer is created after generation setup.
     ov::genai::OmniTalkerSpeechConfig speechConfig;
     ov::genai::OmniSpeechStreamerVariant speechStreamer = std::monostate{};
 
     std::atomic<bool> clientDisconnected{false};
+
+    const OutputOptions& getOutputOptions() const {
+        return std::get<ConversationRequest>(request.value()).options.output;
+    }
 
     void signalDisconnection() {
         clientDisconnected = true;

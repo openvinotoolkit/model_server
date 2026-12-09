@@ -6294,6 +6294,15 @@ static std::shared_ptr<ovms::OmniModelLegacyServableExecutionContext> makeOmniCh
         return nullptr;
     }
     ctx->apiHandler = apiHandler;
+    auto requestResult = apiHandler->extractRequest();
+    if (!requestResult.ok()) {
+        return nullptr;
+    }
+    auto* conversationRequest = std::get_if<ovms::ConversationRequest>(&*requestResult);
+    if (conversationRequest == nullptr) {
+        return nullptr;
+    }
+    ctx->request.emplace(std::move(*conversationRequest));
 
     ctx->results.finish_reasons.push_back(ov::genai::GenerationFinishReason::STOP);
     ctx->results.perf_metrics.num_input_tokens = 10;
@@ -6316,8 +6325,8 @@ TEST_F(HttpOpenAIHandlerParsingTest, OmniUnaryStreamerSeparatesReasoningAndPrese
     const auto reasoningContext = ovms::determineModelGenerationContext(
         ovms::getDefaultReasoningParsingConfig("qwen3"), "<think>\n");
     ctx->apiHandler->initOutputParser(reasoningContext);
-    ctx->audioOutputRequested = true;
-    ctx->audioFormat = ovms::OpenAIRequest::AudioFormat::PCM16;
+    ASSERT_TRUE(ctx->getOutputOptions().audio.has_value());
+    EXPECT_EQ(ctx->getOutputOptions().audio->format, ovms::AudioOutputFormat::PCM16);
     ov::Tensor waveform(ov::element::f32, {2});
     waveform.data<float>()[0] = 0.0f;
     waveform.data<float>()[1] = 0.0f;
@@ -6344,8 +6353,8 @@ TEST_F(HttpOpenAIHandlerParsingTest, OmniUnaryWavOutputPreservesFloat32Format) {
     auto ctx = makeOmniChatContext(tokenizer,
         R"({"model":"llama","messages":[{"role":"user","content":"hi"}],"modalities":["audio"],"audio":{"voice":"m02","format":"wav"}})");
     ASSERT_NE(ctx, nullptr);
-    ctx->audioOutputRequested = true;
-    ctx->audioFormat = ovms::OpenAIRequest::AudioFormat::WAV;
+    ASSERT_TRUE(ctx->getOutputOptions().audio.has_value());
+    EXPECT_EQ(ctx->getOutputOptions().audio->format, ovms::AudioOutputFormat::WAV);
     ov::Tensor waveform(ov::element::f32, {2});
     waveform.data<float>()[0] = 0.25f;
     waveform.data<float>()[1] = -0.25f;
@@ -6578,11 +6587,11 @@ TEST_F(HttpOpenAIHandlerParsingTest, ExtractsTextAndAudioOutputs) {
     auto requestResult = apiHandler->extractRequest();
     ASSERT_TRUE(requestResult.ok()) << requestResult.status();
     ASSERT_TRUE(std::holds_alternative<ovms::ConversationRequest>(*requestResult));
-    const auto& output = std::get<ovms::ConversationRequest>(*requestResult).options.output;
-    EXPECT_TRUE(output.text.has_value());
-    ASSERT_TRUE(output.audio.has_value());
-    EXPECT_EQ(output.audio->format, ovms::AudioOutputFormat::WAV);
-    EXPECT_EQ(output.audio->chunkFrames, ovms::AudioOutputOptions::DEFAULT_CHUNK_FRAMES);
+    const auto& outputOptions = std::get<ovms::ConversationRequest>(*requestResult).options.output;
+    EXPECT_TRUE(outputOptions.text.has_value());
+    ASSERT_TRUE(outputOptions.audio.has_value());
+    EXPECT_EQ(outputOptions.audio->format, ovms::AudioOutputFormat::WAV);
+    EXPECT_EQ(outputOptions.audio->chunkFrames, ovms::AudioOutputOptions::DEFAULT_CHUNK_FRAMES);
 }
 
 TEST_F(HttpOpenAIHandlerParsingTest, ParserToolAvailabilityMatchesExtractedHistory) {
@@ -6609,9 +6618,9 @@ TEST_F(HttpOpenAIHandlerParsingTest, AudioSettingsWithoutAudioOutputRemainTextOn
     auto requestResult = apiHandler->extractRequest();
     ASSERT_TRUE(requestResult.ok()) << requestResult.status();
     ASSERT_TRUE(std::holds_alternative<ovms::ConversationRequest>(*requestResult));
-    const auto& output = std::get<ovms::ConversationRequest>(*requestResult).options.output;
-    EXPECT_TRUE(output.text.has_value());
-    EXPECT_FALSE(output.audio.has_value());
+    const auto& outputOptions = std::get<ovms::ConversationRequest>(*requestResult).options.output;
+    EXPECT_TRUE(outputOptions.text.has_value());
+    EXPECT_FALSE(outputOptions.audio.has_value());
 }
 
 TEST_F(HttpOpenAIHandlerParsingTest, ExtractingTaskRequestTransfersAudioOutputOptions) {
