@@ -21,7 +21,7 @@
 
 #include <openvino/genai/generation_config.hpp>
 #include <openvino/genai/tokenizer.hpp>
-#include "../apis/openai_request.hpp"
+#include "input_request.hpp"
 
 namespace ovms {
 
@@ -47,8 +47,6 @@ struct PreparedToolInputs {
 
     // TODO: Avoid eagerly serializing schemas when guidance is inactive in the next refactor PR.
     static PreparedToolInputs fromChatHistory(const ov::genai::ChatHistory& history, const ConversationRequest::Options::ToolCallingOptions& toolCalling);
-    // TODO: Remove this protocol adapter after migrating compatibility callers in the next refactor PR.
-    static PreparedToolInputs fromOpenAIRequest(const OpenAIRequest& request);
 };
 
 /*
@@ -145,20 +143,11 @@ public:
 
     /** Selects tool guidance or response formatting and composes any supported reasoning envelope. */
     void configureStructuredGeneration(const ConversationRequest::Options::Guidance& guidance, std::optional<bool> enableThinking, const PreparedToolInputs& tools, const ModelGenerationContext& generationContext, const std::string& reasoningParserName);
-    // TODO: Remove this OpenAI overload after migrating compatibility callers in the next refactor PR.
-    void configureStructuredGeneration(const OpenAIRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
-        const auto options = request.toConversationOptions();
-        configureStructuredGeneration(options.guidance, request.enableThinking, PreparedToolInputs::fromOpenAIRequest(request), generationContext, reasoningParserName);
-    }
 
     /*
      * Fills sampling parameters from task options. Structured output is
      * configured separately after the reasoning context is available.
      */
-    void parseConfigFromRequest(const TokenGenerationOptions& requestOptions, bool echo = false);
-    // TODO: Remove this OpenAI overload after migrating compatibility callers in the next refactor PR.
-    void parseConfigFromRequest(const OpenAIRequest& request) {
-        parseConfigFromRequest(request.toTokenGenerationOptions(), request.echo);
-    }
+    void applyGenerationOptions(const TokenGenerationOptions& requestOptions, bool echo = false);
 };
 }  // namespace ovms

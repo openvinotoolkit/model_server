@@ -193,15 +193,6 @@ PreparedToolInputs PreparedToolInputs::fromChatHistory(const ov::genai::ChatHist
     return inputs;
 }
 
-PreparedToolInputs PreparedToolInputs::fromOpenAIRequest(const OpenAIRequest& request) {
-    PreparedToolInputs inputs;
-    inputs.choice = request.toolChoice;
-    for (const auto& [name, schema] : request.toolNameSchemaMap) {
-        inputs.schemas.emplace(name, schema.stringRepr);
-    }
-    return inputs;
-}
-
 bool BaseGenerationConfigBuilder::requiresNamedToolCall(const PreparedToolInputs& requestOptions) {
     return requestOptions.choice == ToolChoiceMode::NamedFunction;
 }
@@ -326,7 +317,7 @@ void BaseGenerationConfigBuilder::applyResponseFormatGuidance(const Conversation
     setStructuralTagsConfig(answerFormat);
 }
 
-void BaseGenerationConfigBuilder::parseConfigFromRequest(const TokenGenerationOptions& requestOptions, bool echo) {
+void BaseGenerationConfigBuilder::applyGenerationOptions(const TokenGenerationOptions& requestOptions, bool echo) {
     // Generic
     config.apply_chat_template = false;  // template is applied on the serving side
     if (requestOptions.stopping.maxTokens.has_value())

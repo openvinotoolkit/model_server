@@ -22,7 +22,7 @@
 #include <variant>
 #include <vector>
 
-#include "src/llm/apis/openai_request.hpp"
+#include "src/llm/io_processing/input_request.hpp"
 #include "src/port/rapidjson_document.hpp"
 
 namespace ovms::test {
@@ -44,11 +44,6 @@ inline constexpr std::string_view otherArgumentsSchema =
     R"({"type":"object","properties":{"label":{"type":"string"}},"required":["label"],"additionalProperties":false})";
 inline constexpr std::string_view weatherAndForecastArgumentsSchema =
     R"({"type":"object","properties":{"city":{"type":"string"}},"required":["city"]})";
-
-enum class ParsedSchemaPointer {
-    Present,  // ToolSchemaWrapper carries a parsed RapidJSON schema pointer.
-    Absent,   // ToolSchemaWrapper carries only the serialized schema string.
-};
 
 struct ToolDefinition {
     std::string_view name;
@@ -89,19 +84,6 @@ inline void expectGrammarJson(const ov::genai::GenerationConfig& config, std::st
     const rapidjson::Value& actualValue = actual;
     EXPECT_TRUE(actualValue == expected) << "Actual grammar JSON:\n"
                                          << actualGrammarJson;
-}
-
-inline OpenAIRequest makeToolGuidanceRequest(const ToolGuidanceInput& input) {
-    OpenAIRequest request;
-    request.toolChoice = input.toolChoice;
-    if (!input.selectedFunctionName.empty()) {
-        request.toolChoiceFunctionName = std::string(input.selectedFunctionName);
-    }
-    for (const auto& tool : input.tools) {
-        request.toolNameSchemaMap.emplace(std::string(tool.name),
-            ToolSchemaWrapper{nullptr, std::string(tool.parametersSchema)});
-    }
-    return request;
 }
 
 inline ConversationRequest makeToolGuidanceConversation(const ToolGuidanceInput& input) {

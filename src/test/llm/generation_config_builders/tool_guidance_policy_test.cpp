@@ -18,6 +18,7 @@
 
 #include <gtest/gtest.h>
 
+#include "src/llm/apis/openai_request.hpp"
 #include "src/llm/io_processing/generation_config_builder.hpp"
 #include "src/test/llm/generation_config_builders/tool_guidance_test_cases.hpp"
 
@@ -58,7 +59,7 @@ TEST(ToolGuidancePolicyTest, SharedOptionsMapToBothTaskContracts) {
         EXPECT_EQ(options->maxModelLength, 128u);
 
         BaseGenerationConfigBuilder builder{{}, false, DecodingMethod::STANDARD};
-        builder.parseConfigFromRequest(*options);
+        builder.applyGenerationOptions(*options);
         EXPECT_FLOAT_EQ(builder.getConfig().temperature, 0.5f);
         EXPECT_FLOAT_EQ(builder.getConfig().top_p, 0.8f);
         EXPECT_EQ(builder.getConfig().num_beams, 3u);
@@ -95,8 +96,8 @@ TEST(ToolGuidancePolicyTest, ConversationOptionsPreserveSamplingAndToolGuidance)
     EXPECT_FALSE(*enableThinking);
 
     GenerationConfigBuilder builder{{}, "mistral", false, DecodingMethod::STANDARD};
-    builder.parseConfigFromRequest(options.generation);
-    builder.configureStructuredGeneration(options, enableThinking, toolInputs, {}, "");
+    builder.applyGenerationOptions(options.generation);
+    builder.configureStructuredGeneration(options.guidance, enableThinking, toolInputs, {}, "");
     EXPECT_EQ(builder.getConfig().max_new_tokens, 17u);
     EXPECT_FLOAT_EQ(builder.getConfig().temperature, 0.5f);
     EXPECT_EQ(builder.getConfig().logprobs, 1);
@@ -118,7 +119,7 @@ TEST(ToolGuidancePolicyTest, HistoryToolSchemasAreIndependentOfLaterTemplateChan
     EXPECT_NE(toolInputs.schemas.at("weather").find("city"), std::string::npos);
     const ConversationRequest::Options options;
     GenerationConfigBuilder builder{{}, "hermes3", false, DecodingMethod::STANDARD};
-    builder.configureStructuredGeneration(options, std::nullopt, toolInputs, {}, "");
+    builder.configureStructuredGeneration(options.guidance, std::nullopt, toolInputs, {}, "");
     EXPECT_FALSE(builder.getConfig().structured_output_config.has_value());
 }
 
@@ -154,7 +155,7 @@ TEST(ToolGuidancePolicyTest, CompletionOptionsPreserveEcho) {
     EXPECT_TRUE(options.echo);
     EXPECT_EQ(options.generation.stopping.maxTokens, 17);
     BaseGenerationConfigBuilder builder{{}, false, DecodingMethod::STANDARD};
-    builder.parseConfigFromRequest(options.generation, options.echo);
+    builder.applyGenerationOptions(options.generation, options.echo);
     EXPECT_TRUE(builder.getConfig().echo);
 }
 
@@ -224,7 +225,7 @@ TEST(ToolGuidancePolicyTest, ConversationOptionsPreserveResponseFormat) {
 
     GenerationConfigBuilder builder{{}, "", false, DecodingMethod::STANDARD};
     const PreparedToolInputs toolInputs;
-    builder.configureStructuredGeneration(options, std::nullopt, toolInputs, {}, "");
+    builder.configureStructuredGeneration(options.guidance, std::nullopt, toolInputs, {}, "");
     EXPECT_TRUE(builder.getConfig().structured_output_config.has_value());
 }
 

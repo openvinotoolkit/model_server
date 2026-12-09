@@ -32,7 +32,6 @@
 #include "qwen3coder/generation_config_builder.hpp"
 #include "mistral/generation_config_builder.hpp"
 #include "gptoss/generation_config_builder.hpp"
-#include "../apis/openai_request.hpp"
 #include "../../logging.hpp"
 
 namespace ovms {
@@ -94,29 +93,17 @@ public:
         builder_impl->unsetStructuredOutputConfig();
     }
 
-    void parseConfigFromRequest(const TokenGenerationOptions& requestOptions, bool echo = false) {
-        builder_impl->parseConfigFromRequest(requestOptions, echo);
-    }
-    // TODO: Remove this OpenAI overload after migrating compatibility callers in the next refactor PR.
-    void parseConfigFromRequest(const OpenAIRequest& request) {
-        parseConfigFromRequest(request.toTokenGenerationOptions(), request.echo);
+    void applyGenerationOptions(const TokenGenerationOptions& requestOptions, bool echo = false) {
+        builder_impl->applyGenerationOptions(requestOptions, echo);
     }
 
     void configureStructuredGeneration(const ConversationRequest::Options::Guidance& guidance, std::optional<bool> enableThinking, const PreparedToolInputs& tools, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
         builder_impl->configureStructuredGeneration(guidance, enableThinking, tools, generationContext, reasoningParserName);
     }
-    void configureStructuredGeneration(const ConversationRequest::Options& requestOptions, std::optional<bool> enableThinking, const PreparedToolInputs& tools, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
-        configureStructuredGeneration(requestOptions.guidance, enableThinking, tools, generationContext, reasoningParserName);
-    }
-    // TODO: Remove this OpenAI overload after migrating compatibility callers in the next refactor PR.
-    void configureStructuredGeneration(const OpenAIRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
-        configureStructuredGeneration(request.toConversationOptions(), request.enableThinking, PreparedToolInputs::fromOpenAIRequest(request), generationContext, reasoningParserName);
-    }
-
     /** Builds sampling and structured-output parameters; automatic guidance retains fallback, explicit tool choices do not. */
     void build(const TokenGenerationOptions& requestOptions, bool echo, const ConversationRequest::Options::Guidance& guidance, std::optional<bool> enableThinking, const PreparedToolInputs& tools, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer) {
         requestedMaxTokens = requestOptions.stopping.maxTokens;
-        parseConfigFromRequest(requestOptions, echo);
+        applyGenerationOptions(requestOptions, echo);
         adjustConfigForDecodingMethod();
         try {
             configureStructuredGeneration(guidance, enableThinking, tools, generationContext, reasoningParserName);

@@ -1236,8 +1236,12 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, PolicyWordsRemainValidNamed
             EXPECT_TRUE(apiHandler->areToolsAvailable());
             ASSERT_EQ(doc["tools"].Size(), 1);
 
+            auto requestResult = apiHandler->extractRequest();
+            ASSERT_TRUE(requestResult.ok()) << requestResult.status();
+            ASSERT_TRUE(std::holds_alternative<ovms::ConversationRequest>(*requestResult));
+            const auto& conversation = std::get<ovms::ConversationRequest>(*requestResult);
             ovms::GenerationConfigBuilder builder{{}, "hermes3", false, ovms::DecodingMethod::STANDARD};
-            builder.configureStructuredGeneration(request, {}, "");
+            builder.configureStructuredGeneration(conversation.options.guidance, ovms::getChatTemplateEnableThinking(conversation.chatHistory), ovms::PreparedToolInputs::fromChatHistory(conversation.chatHistory, conversation.options.toolCalling), {}, "");
             const auto& config = builder.getConfig();
             ASSERT_TRUE(config.structured_output_config.has_value());
             using SOC = ov::genai::StructuredOutputConfig;
