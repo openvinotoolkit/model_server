@@ -290,9 +290,6 @@ Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiSe
     }
     properties->tokenizerPluginConfig = tokenProperties;
 
-    properties->executionPriority = getDeviceExecutionRegistry().getPriority(
-        "", parsedModelsPath, properties->device);
-
     try {
         properties->pipeline = std::make_shared<ov::genai::ContinuousBatchingPipeline>(parsedModelsPath,
             properties->schedulerConfig, properties->device,

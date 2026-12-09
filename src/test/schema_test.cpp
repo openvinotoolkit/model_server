@@ -926,7 +926,7 @@ TEST(SchemaTest, MediapipeConfigGroupNameValidString) {
     EXPECT_EQ(result, ovms::StatusCode::OK);
 }
 
-TEST(SchemaTest, MediapipeConfigExecutionPriorityRemainsRejected) {
+TEST(SchemaTest, MediapipeConfigExecutionPriorityValidInteger) {
     const char* config = R"(
     {
         "model_config_list": [],
@@ -943,7 +943,7 @@ TEST(SchemaTest, MediapipeConfigExecutionPriorityRemainsRejected) {
     rapidjson::Document configDoc;
     configDoc.Parse(config);
     auto result = ovms::validateJsonAgainstSchema(configDoc, ovms::MODELS_CONFIG_SCHEMA.c_str());
-    EXPECT_EQ(result, ovms::StatusCode::JSON_INVALID);
+    EXPECT_EQ(result, ovms::StatusCode::OK);
 }
 
 TEST(SchemaTest, MediapipeConfigExecutionPriorityInvalidType) {

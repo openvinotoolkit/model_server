@@ -163,7 +163,11 @@ absl::Status LegacyServable::prepareInputs(std::shared_ptr<GenAiServableExecutio
 
 absl::Status LegacyServable::scheduleExecution(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto legacyExecutionContext = std::static_pointer_cast<LegacyServableExecutionContext>(executionContext);
-    executionContext->executionAdmission = getDeviceExecutionRegistry().acquire(properties->device, properties->executionPriority);
+    auto status = acquireExecutionAdmission(executionContext);
+    if (!status.ok()) {
+        legacyExecutionContext->signalDisconnection();
+        return status;
+    }
     std::weak_ptr<LegacyServableExecutionContext> weakContext = legacyExecutionContext;
     legacyExecutionContext->payload.client->registerDisconnectionCallback([weakContext]() {
         if (auto context = weakContext.lock()) {
@@ -175,7 +179,12 @@ absl::Status LegacyServable::scheduleExecution(std::shared_ptr<GenAiServableExec
         executionContext->executionAdmission.release();
         return absl::CancelledError();
     }
-    properties->legacyExecutor->addRequest(legacyExecutionContext);
+    try {
+        properties->legacyExecutor->addRequest(legacyExecutionContext);
+    } catch (const std::exception& e) {
+        executionContext->executionAdmission.release();
+        return absl::UnavailableError(e.what());
+    }
     return absl::OkStatus();
 }
 
@@ -185,7 +194,6 @@ absl::Status LegacyServable::readCompleteExecutionResults(std::shared_ptr<GenAiS
         return absl::CancelledError();
     }
     legacyExecutionContext->finished.wait();
-    executionContext->executionAdmission.release();
     if (!legacyExecutionContext->success) {
         return absl::InvalidArgumentError("Request processing failed, check its correctness.");
     }

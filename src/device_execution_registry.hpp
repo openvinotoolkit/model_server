@@ -14,10 +14,12 @@
 #pragma once
 
 #include <condition_variable>
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 
@@ -25,21 +27,30 @@ namespace ovms {
 
 constexpr int32_t DEFAULT_EXECUTION_PRIORITY = 5;
 
+// Shared, live-updatable priority of one servable; config reloads update it in place.
+using ExecutionPriorityHandle = std::shared_ptr<const std::atomic<int32_t>>;
+
+inline int32_t loadExecutionPriority(const ExecutionPriorityHandle& handle) {
+    return handle ? handle->load(std::memory_order_relaxed) : DEFAULT_EXECUTION_PRIORITY;
+}
+
 std::string canonicalExecutionDevice(const std::string& device);
 
 class DeviceExecutionRegistry {
 public:
     class AdmissionGuard;
+    class Cancellation;
 
     DeviceExecutionRegistry() = default;
     AdmissionGuard acquire(const std::string& device, int32_t priority);
+    // Returns std::nullopt when cancelled before admission; the queued entry is removed.
+    std::optional<AdmissionGuard> acquire(const std::string& device, int32_t priority, Cancellation& cancellation);
 
-    void registerModel(const std::string& modelName, const std::string& modelPath,
-        const std::string& device, int32_t priority);
-    int32_t getPriority(const std::string& modelName, const std::string& modelPath,
-        const std::string& device) const;
+    void setPriority(const std::string& servableName, int32_t priority);
+    ExecutionPriorityHandle getPriorityHandle(const std::string& servableName);
     bool shouldPause(const std::string& device, int32_t priority) const;
-    void waitUntilAllowed(const std::string& device, int32_t priority);
+    // Returns false when cancelled before higher-priority work drained.
+    bool waitUntilAllowed(const std::string& device, int32_t priority, Cancellation& cancellation);
 
     size_t getQueuedCount(const std::string& device, int32_t priority) const;
     size_t getActiveCount(const std::string& device, int32_t priority) const;
@@ -54,11 +65,32 @@ private:
 
     mutable std::mutex devicesMutex;
     std::unordered_map<std::string, std::shared_ptr<DeviceState>> devices;
-    mutable std::mutex modelsMutex;
-    std::unordered_map<std::string, int32_t> modelNamePriorities;
-    std::unordered_map<std::string, int32_t> modelPathPriorities;
+    mutable std::mutex prioritiesMutex;
+    std::unordered_map<std::string, std::shared_ptr<std::atomic<int32_t>>> priorities;
 
+    std::shared_ptr<std::atomic<int32_t>> getOrCreatePriority(const std::string& servableName);
     std::shared_ptr<DeviceState> getOrCreateDevice(const std::string& device);
+    std::optional<AdmissionGuard> admit(const std::string& device, int32_t priority, Cancellation* cancellation);
+    static bool hasHigherPriorityWork(const DeviceState& state, int32_t priority);
+};
+
+class DeviceExecutionRegistry::Cancellation {
+public:
+    Cancellation() = default;
+    Cancellation(const Cancellation&) = delete;
+    Cancellation& operator=(const Cancellation&) = delete;
+
+    // Sticky; wakes any registry wait using this handle.
+    void cancel();
+    bool isCancelled() const;
+
+private:
+    friend class DeviceExecutionRegistry;
+    void attach(const std::shared_ptr<DeviceState>& state);
+
+    std::atomic<bool> cancelled{false};
+    std::mutex mutex;
+    std::weak_ptr<DeviceState> waitingOn;
 };
 
 class DeviceExecutionRegistry::AdmissionGuard {
@@ -77,7 +109,7 @@ private:
     std::shared_ptr<DeviceState> state;
     std::string device;
     int32_t priority = DEFAULT_EXECUTION_PRIORITY;
-    bool active = false;
+    std::atomic<bool> active{false};
 };
 
 DeviceExecutionRegistry& getDeviceExecutionRegistry();

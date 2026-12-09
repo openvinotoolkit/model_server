@@ -132,14 +132,15 @@ Status modelInferAsync(ModelInstance& instance, const RequestType* request,
     }
 
     void* userCallbackData = request->getResponseCompleteCallbackData();
+    // std::function requires copyable callbacks; shared ownership also keeps the guard reachable if start_async fails.
+    auto executionAdmissionPtr = std::make_shared<DeviceExecutionRegistry::AdmissionGuard>(std::move(executionAdmission));
     // here pass by copy into callback
     {
-        // std::function requires callbacks to be copy-constructible. Keep the move-only
-        // admission guard alive through shared ownership for the async lifetime.
-        auto executionAdmissionPtr = std::make_shared<DeviceExecutionRegistry::AdmissionGuard>(std::move(executionAdmission));
         // order is important here - destructors are called in order from right to left
         inferRequest.set_callback(
             [&instance, request, &inferRequest, userCallback, userCallbackData, modelUnloadGuardPtrMoved = std::shared_ptr<ModelInstanceUnloadGuard>(std::move(modelUnloadGuardPtr)), streamIdGuardMoved = std::move(executingStreamIdGuard), movedOutputKeeper = std::move(outKeeper), admissionGuardMoved = executionAdmissionPtr](std::exception_ptr exception) mutable {
+                // Device work is done; release before user code can submit work to the same device (CP.22).
+                admissionGuardMoved->release();
                 struct CallbackGuard {
                     OVMS_InferenceRequestCompletionCallback_t userCallback{nullptr};
                     void* userCallbackData{nullptr};
@@ -205,14 +206,25 @@ Status modelInferAsync(ModelInstance& instance, const RequestType* request,
             });
     }
 
+    // The callback is never invoked when startup fails, so drop its captured guards here.
+    const auto abortStart = [&inferRequest, &executionAdmissionPtr]() {
+        try {
+            inferRequest.set_callback([](std::exception_ptr) {});
+        } catch (...) {
+            SPDLOG_DEBUG("failed to clear ov::InferRequest callback after start_async failure");
+        }
+        executionAdmissionPtr->release();
+    };
     try {
         SPDLOG_DEBUG("ov::InferRequest: {}, inferRequest.start_async()", reinterpret_cast<void*>(&inferRequest));
         inferRequest.start_async();
     } catch (std::exception& e) {
         SPDLOG_DEBUG("caught exception in ov::InferRequest.start_async: {}", e.what());
+        abortStart();
         return StatusCode::OV_INTERNAL_INFERENCE_ERROR;
     } catch (...) {
         SPDLOG_DEBUG("caught exception in ov::InferRequest.start_async");
+        abortStart();
         return StatusCode::OV_INTERNAL_INFERENCE_ERROR;
     }
     return StatusCode::OK;

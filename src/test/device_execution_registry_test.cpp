@@ -23,6 +23,20 @@
 
 namespace ovms {
 
+namespace {
+template <typename Predicate>
+bool waitFor(Predicate predicate, std::chrono::milliseconds timeout = std::chrono::milliseconds(5000)) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (!predicate()) {
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return true;
+}
+}  // namespace
+
 TEST(DeviceExecutionRegistryTest, EqualPriorityRequestsRemainConcurrent) {
     DeviceExecutionRegistry registry;
     auto first = registry.acquire("GPU", 5);
@@ -47,35 +61,36 @@ TEST(DeviceExecutionRegistryTest, HighPriorityRequestPausesLowerPriorityExecutio
 
 TEST(DeviceExecutionRegistryTest, LowerPriorityWaitsForQueuedHigherPriority) {
     DeviceExecutionRegistry registry;
-    auto existingLow = registry.acquire("GPU.2", 2);
+    // Priority 9 is queued only while an even higher priority is active.
+    auto highest = registry.acquire("GPU.2", 10);
 
     std::atomic<bool> highEntered = false;
+    std::promise<void> releaseHighPromise;
+    std::shared_future<void> releaseHigh = releaseHighPromise.get_future().share();
     std::thread highThread([&] {
         auto high = registry.acquire("GPU.2", 9);
         highEntered.store(true);
-        high.release();
+        releaseHigh.wait();
     });
-
-    while (registry.getQueuedCount("GPU.2", 9) == 0) {
-        std::this_thread::yield();
-    }
+    EXPECT_TRUE(waitFor([&] { return registry.getQueuedCount("GPU.2", 9) == 1; }));
 
     std::atomic<bool> lowerEntered = false;
     std::thread lowerThread([&] {
         auto lower = registry.acquire("GPU.2", 1);
         lowerEntered.store(true);
-        lower.release();
     });
+    EXPECT_TRUE(waitFor([&] { return registry.getQueuedCount("GPU.2", 1) == 1; }));
+    EXPECT_FALSE(highEntered.load());
+    EXPECT_FALSE(lowerEntered.load());
 
+    highest.release();
+    EXPECT_TRUE(waitFor([&] { return highEntered.load(); }));
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     EXPECT_FALSE(lowerEntered.load());
-    existingLow.release();
 
-    while (!highEntered.load()) {
-        std::this_thread::yield();
-    }
-    lowerThread.join();
+    releaseHighPromise.set_value();
     highThread.join();
+    lowerThread.join();
     EXPECT_TRUE(lowerEntered.load());
 }
 
@@ -84,9 +99,10 @@ TEST(DeviceExecutionRegistryTest, LowerPriorityWaitsAcrossStepBoundary) {
     auto low = registry.acquire("CPU", 3);
     auto high = registry.acquire("CPU", 8);
 
+    DeviceExecutionRegistry::Cancellation cancellation;
     std::atomic<bool> resumed = false;
     std::thread lowStepThread([&] {
-        registry.waitUntilAllowed("CPU", 3);
+        EXPECT_TRUE(registry.waitUntilAllowed("CPU", 3, cancellation));
         resumed.store(true);
     });
 
@@ -100,13 +116,106 @@ TEST(DeviceExecutionRegistryTest, LowerPriorityWaitsAcrossStepBoundary) {
     low.release();
 }
 
-TEST(DeviceExecutionRegistryTest, ConfigPriorityCanBeLookedUpByModelNameOrPath) {
+TEST(DeviceExecutionRegistryTest, CancelledWaitRemovesQueuedEntryAndUnblocksLowerPriority) {
     DeviceExecutionRegistry registry;
-    registry.registerModel("urgent-model", "/models/urgent", "CPU", 10);
+    auto highest = registry.acquire("GPU.3", 10);
 
-    EXPECT_EQ(registry.getPriority("urgent-model", "", "CPU"), 10);
-    EXPECT_EQ(registry.getPriority("", "/models/urgent", "CPU"), 10);
-    EXPECT_EQ(registry.getPriority("unknown-model", "", "CPU"), DEFAULT_EXECUTION_PRIORITY);
+    DeviceExecutionRegistry::Cancellation cancellation;
+    std::atomic<bool> waiterReturned = false;
+    std::atomic<bool> waiterAdmitted = false;
+    std::thread waiter([&] {
+        auto admission = registry.acquire("GPU.3", 9, cancellation);
+        waiterAdmitted.store(admission.has_value());
+        waiterReturned.store(true);
+    });
+    ASSERT_TRUE(waitFor([&] { return registry.getQueuedCount("GPU.3", 9) == 1; }));
+
+    std::atomic<bool> lowerEntered = false;
+    std::thread lowerThread([&] {
+        auto lower = registry.acquire("GPU.3", 1);
+        lowerEntered.store(true);
+    });
+    ASSERT_TRUE(waitFor([&] { return registry.getQueuedCount("GPU.3", 1) == 1; }));
+
+    cancellation.cancel();
+    waiter.join();
+    EXPECT_TRUE(waiterReturned.load());
+    EXPECT_FALSE(waiterAdmitted.load());
+    EXPECT_EQ(registry.getQueuedCount("GPU.3", 9), 0);
+    EXPECT_EQ(registry.getActiveCount("GPU.3", 9), 0);
+    // Only the still-active priority 10 blocks the lower request now.
+    EXPECT_FALSE(lowerEntered.load());
+
+    highest.release();
+    lowerThread.join();
+    EXPECT_TRUE(lowerEntered.load());
+}
+
+TEST(DeviceExecutionRegistryTest, CancellationBeforeWaitReturnsImmediately) {
+    DeviceExecutionRegistry registry;
+    auto highest = registry.acquire("GPU.4", 10);
+    DeviceExecutionRegistry::Cancellation cancellation;
+    cancellation.cancel();
+
+    EXPECT_FALSE(registry.acquire("GPU.4", 1, cancellation).has_value());
+    EXPECT_EQ(registry.getQueuedCount("GPU.4", 1), 0);
+    EXPECT_FALSE(registry.waitUntilAllowed("GPU.4", 1, cancellation));
+}
+
+TEST(DeviceExecutionRegistryTest, UncontendedCancellableAcquireIsAdmitted) {
+    DeviceExecutionRegistry registry;
+    DeviceExecutionRegistry::Cancellation cancellation;
+    auto admission = registry.acquire("GPU.5", 5, cancellation);
+    ASSERT_TRUE(admission.has_value());
+    EXPECT_EQ(registry.getActiveCount("GPU.5", 5), 1);
+    admission->release();
+    EXPECT_EQ(registry.getActiveCount("GPU.5", 5), 0);
+}
+
+TEST(DeviceExecutionRegistryTest, PausedStepWaitCanBeCancelled) {
+    DeviceExecutionRegistry registry;
+    auto high = registry.acquire("CPU", 8);
+    DeviceExecutionRegistry::Cancellation cancellation;
+
+    std::atomic<bool> returned = false;
+    std::atomic<bool> allowed = true;
+    std::thread stepThread([&] {
+        allowed.store(registry.waitUntilAllowed("CPU", 3, cancellation));
+        returned.store(true);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    EXPECT_FALSE(returned.load());
+
+    cancellation.cancel();
+    stepThread.join();
+    EXPECT_FALSE(allowed.load());
+}
+
+TEST(DeviceExecutionRegistryTest, RepeatedReleaseDoesNotDropOtherAdmissions) {
+    DeviceExecutionRegistry registry;
+    auto first = std::make_shared<DeviceExecutionRegistry::AdmissionGuard>(registry.acquire("GPU.6", 5));
+    auto second = registry.acquire("GPU.6", 5);
+    ASSERT_EQ(registry.getActiveCount("GPU.6", 5), 2);
+
+    std::thread callbackRelease([first] { first->release(); });
+    first->release();
+    callbackRelease.join();
+    EXPECT_EQ(registry.getActiveCount("GPU.6", 5), 1);
+
+    second.release();
+    EXPECT_EQ(registry.getActiveCount("GPU.6", 5), 0);
+}
+
+TEST(DeviceExecutionRegistryTest, PriorityHandleTracksConfigUpdatesWithoutReload) {
+    DeviceExecutionRegistry registry;
+    auto handle = registry.getPriorityHandle("urgent_llm");
+    EXPECT_EQ(loadExecutionPriority(handle), DEFAULT_EXECUTION_PRIORITY);
+
+    registry.setPriority("urgent_llm", 10);
+    EXPECT_EQ(loadExecutionPriority(handle), 10);
+    EXPECT_EQ(loadExecutionPriority(registry.getPriorityHandle("urgent_llm")), 10);
+    EXPECT_EQ(loadExecutionPriority(registry.getPriorityHandle("other")), DEFAULT_EXECUTION_PRIORITY);
+    EXPECT_EQ(loadExecutionPriority(nullptr), DEFAULT_EXECUTION_PRIORITY);
 }
 
 TEST(DeviceExecutionRegistryTest, CanonicalAliasesShareRegistryState) {

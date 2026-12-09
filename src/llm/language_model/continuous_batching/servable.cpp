@@ -141,10 +141,12 @@ absl::Status ContinuousBatchingServable::scheduleExecution(std::shared_ptr<GenAi
         return absl::CancelledError();
     }
 
-    cbExecutionContext->executionAdmission = getDeviceExecutionRegistry().acquire(
-        properties->device, properties->executionPriority);
+    auto status = acquireExecutionAdmission(executionContext);
+    if (!status.ok()) {
+        return status;
+    }
 
-    auto status = addRequestToPipeline(cbExecutionContext);
+    status = addRequestToPipeline(cbExecutionContext);
     if (!status.ok()) {
         cbExecutionContext->releaseExecutionAdmission();
         return status;

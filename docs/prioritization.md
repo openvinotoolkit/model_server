@@ -1,6 +1,6 @@
 # Request and model prioritization {#ovms_docs_prioritization}
 
-Model execution prioritization allows OVMS to favor selected resident models that share an accelerator. It is configured per model in `config.json`; the LLM calculator and graph configuration do not set priority.
+Model execution prioritization allows OVMS to favor selected resident models that share an accelerator. It is configured per servable in `config.json`, in the same way as `group_name`; `graph.pbtxt` and the LLM calculator options do not set priority.
 
 ## Configuration
 
@@ -27,7 +27,7 @@ Add `execution_priority` to a model entry:
 }
 ```
 
-For MediaPipe/LLM deployments, set `target_device` in `graph.pbtxt` (inside the LLM calculator options). For classic models, set `target_device` in `config.json` as shown in the CLI example below. Do not set `execution_priority` in `graph.pbtxt` or LLM calculator options.
+For MediaPipe/LLM deployments, the entry points to a directory with `graph.pbtxt` (in `model_config_list` or `mediapipe_config_list`), and priority is associated with the graph name. Set `target_device` in `graph.pbtxt` (inside the LLM calculator options). For classic models, set `target_device` in `config.json` as shown in the CLI example below. Do not set `execution_priority` in `graph.pbtxt` or LLM calculator options.
 
 When `target_device` is omitted or set to `AUTO`, OVMS first resolves the model to the recommended device, with the usual GPU and CPU detection order. The execution registry associates priority with this resolved device, not only with the text from the configuration. As a result, two models that omit the device or select the same resolved accelerator share one priority domain. Use an explicit device such as `GPU.0` when priority must be isolated to a particular GPU.
 
@@ -54,7 +54,9 @@ ovms --add_to_config \
 
 ```
 
-Priority changes trigger the normal model reload path. The registry is updated during model initialization, and the effective priority is associated with the resolved model path and target device.
+When a single LLM graph is started from the command line (`--model_path` pointing to a `graph.pbtxt` directory), `--execution_priority` may be passed as well.
+
+For MediaPipe/LLM graphs, a priority change in `config.json` is applied live, without reloading the graph: the running servable reads the updated value at the next request admission and step check. For classic models, a priority change triggers the normal (fast) model reload path.
 
 ## When prioritization is useful
 

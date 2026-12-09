@@ -17,6 +17,7 @@
 #include <string>
 #include <utility>
 
+#include "src/device_execution_registry.hpp"
 #include "src/graph_metadata.hpp"
 #include "src/mediapipe_internal/graph_side_packets.hpp"
 #include "src/mediapipe_internal/node_initializer.hpp"
@@ -65,7 +66,8 @@ public:
                 metrics ? metrics->getMetricRegistry() : nullptr, graphName, nodeName);
         };
         std::shared_ptr<GenAiServable> servable;
-        Status status = initializeGenAiServable(servable, nodeConfig, basePath, std::move(createMetricReporter));
+        Status status = initializeGenAiServable(servable, nodeConfig, basePath, std::move(createMetricReporter),
+            getDeviceExecutionRegistry().getPriorityHandle(graphName));
         if (!status.ok()) {
             SPDLOG_ERROR("Failed to process LLM node graph {}", graphName);
             return status;

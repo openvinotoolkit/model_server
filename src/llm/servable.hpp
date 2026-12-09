@@ -213,7 +213,7 @@ struct GenAiServableProperties {
     std::string contentParserName;
     std::optional<bool> reasoningTagsAreSpecialTokens;
     std::string device;
-    int32_t executionPriority = DEFAULT_EXECUTION_PRIORITY;
+    ExecutionPriorityHandle executionPriority;
     ov::AnyMap pluginConfig;
     ov::AnyMap tokenizerPluginConfig;
     bool enableToolGuidedGeneration = false;
@@ -247,6 +247,8 @@ class GenAiServable {
 protected:
     /** Constructs the text streamer after output-parser initialization. */
     virtual void initializeTextStreamer(std::shared_ptr<GenAiServableExecutionContext>& executionContext);
+    /** Waits for device admission; returns CancelledError if the client disconnects while waiting. */
+    absl::Status acquireExecutionAdmission(std::shared_ptr<GenAiServableExecutionContext>& executionContext);
 
 public:
     GenAiServable() = default;

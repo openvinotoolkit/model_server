@@ -157,7 +157,11 @@ void VisualLanguageModelLegacyServable::initializeTextStreamer(std::shared_ptr<G
 
 absl::Status VisualLanguageModelLegacyServable::scheduleExecution(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto legacyExecutionContext = std::static_pointer_cast<VisualLanguageModelLegacyServableExecutionContext>(executionContext);
-    executionContext->executionAdmission = getDeviceExecutionRegistry().acquire(properties->device, properties->executionPriority);
+    auto status = acquireExecutionAdmission(executionContext);
+    if (!status.ok()) {
+        legacyExecutionContext->signalDisconnection();
+        return status;
+    }
     std::weak_ptr<VisualLanguageModelLegacyServableExecutionContext> weakContext = legacyExecutionContext;
     legacyExecutionContext->payload.client->registerDisconnectionCallback([weakContext]() {
         if (auto context = weakContext.lock()) {

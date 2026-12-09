@@ -36,6 +36,7 @@ ovms_cc_library(
         "//src:httppayload",
         "//third_party:genai",
         "//src/mediapipe_internal:node_initializer",
+        "//src:device_execution_registry",
         "//src/metrics:libovms_metric_provider",
         "//src/metrics:libovmsmetrics",
         "//src:libovmslogging",

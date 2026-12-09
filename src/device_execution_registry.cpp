@@ -21,6 +21,18 @@
 
 namespace ovms {
 
+namespace {
+void decrementCount(std::map<int32_t, size_t>& counts, int32_t priority) {
+    auto it = counts.find(priority);
+    if (it == counts.end()) {
+        return;
+    }
+    if (--it->second == 0) {
+        counts.erase(it);
+    }
+}
+}  // namespace
+
 std::string canonicalExecutionDevice(const std::string& device) {
     std::string canonical = device;
     std::transform(canonical.begin(), canonical.end(), canonical.begin(), [](unsigned char character) {
@@ -53,30 +65,45 @@ std::shared_ptr<DeviceExecutionRegistry::DeviceState> DeviceExecutionRegistry::g
     return state;
 }
 
+bool DeviceExecutionRegistry::hasHigherPriorityWork(const DeviceState& state, int32_t priority) {
+    const auto anyAbove = [priority](const std::map<int32_t, size_t>& counts) {
+        for (auto it = counts.upper_bound(priority); it != counts.end(); ++it) {
+            if (it->second > 0) {
+                return true;
+            }
+        }
+        return false;
+    };
+    return anyAbove(state.queued) || anyAbove(state.active);
+}
+
 DeviceExecutionRegistry::AdmissionGuard DeviceExecutionRegistry::acquire(const std::string& device, int32_t priority) {
+    return std::move(*admit(device, priority, nullptr));
+}
+
+std::optional<DeviceExecutionRegistry::AdmissionGuard> DeviceExecutionRegistry::acquire(const std::string& device, int32_t priority, Cancellation& cancellation) {
+    return admit(device, priority, &cancellation);
+}
+
+std::optional<DeviceExecutionRegistry::AdmissionGuard> DeviceExecutionRegistry::admit(const std::string& device, int32_t priority, Cancellation* cancellation) {
     auto state = getOrCreateDevice(device);
+    if (cancellation) {
+        cancellation->attach(state);
+    }
     {
         std::unique_lock<std::mutex> lock(state->mutex);
         ++state->queued[priority];
-        state->cv.notify_all();
-        state->cv.wait(lock, [state, priority] {
-            for (const auto& [activePriority, count] : state->active) {
-                if (activePriority > priority && count > 0) {
-                    return false;
-                }
-            }
-            for (const auto& [queuedPriority, count] : state->queued) {
-                if (queuedPriority > priority && count > 0) {
-                    return false;
-                }
-            }
-            return true;
+        state->cv.wait(lock, [&] {
+            return (cancellation && cancellation->isCancelled()) || !hasHigherPriorityWork(*state, priority);
         });
-        --state->queued[priority];
+        decrementCount(state->queued, priority);
+        if (cancellation && cancellation->isCancelled()) {
+            // Leaving the queue may unblock lower-priority waiters.
+            state->cv.notify_all();
+            return std::nullopt;
+        }
         ++state->active[priority];
-        state->cv.notify_all();
     }
-    state->cv.notify_all();
     return AdmissionGuard(std::move(state), canonicalExecutionDevice(device), priority);
 }
 
@@ -123,8 +150,7 @@ DeviceExecutionRegistry::AdmissionGuard::AdmissionGuard(AdmissionGuard&& other) 
     state(std::move(other.state)),
     device(std::move(other.device)),
     priority(other.priority),
-    active(other.active) {
-    other.active = false;
+    active(other.active.exchange(false)) {
 }
 
 DeviceExecutionRegistry::AdmissionGuard& DeviceExecutionRegistry::AdmissionGuard::operator=(AdmissionGuard&& other) noexcept {
@@ -133,8 +159,7 @@ DeviceExecutionRegistry::AdmissionGuard& DeviceExecutionRegistry::AdmissionGuard
         state = std::move(other.state);
         device = std::move(other.device);
         priority = other.priority;
-        active = other.active;
-        other.active = false;
+        active.store(other.active.exchange(false));
     }
     return *this;
 }
@@ -144,48 +169,32 @@ DeviceExecutionRegistry::AdmissionGuard::~AdmissionGuard() {
 }
 
 void DeviceExecutionRegistry::AdmissionGuard::release() {
-    if (!active) {
+    // exchange() makes concurrent releases (callback vs. failure path) decrement only once.
+    if (!active.exchange(false)) {
         return;
     }
     {
         std::lock_guard<std::mutex> lock(state->mutex);
-        auto it = state->active.find(priority);
-        if (it != state->active.end() && it->second > 0) {
-            --it->second;
-            if (it->second == 0) {
-                state->active.erase(it);
-            }
-        }
+        decrementCount(state->active, priority);
     }
-    active = false;
     state->cv.notify_all();
 }
 
-void DeviceExecutionRegistry::registerModel(const std::string& modelName, const std::string& modelPath,
-    const std::string& device, int32_t priority) {
-    (void)device;
-    std::lock_guard<std::mutex> lock(modelsMutex);
-    if (!modelName.empty()) {
-        modelNamePriorities[modelName] = priority;
+std::shared_ptr<std::atomic<int32_t>> DeviceExecutionRegistry::getOrCreatePriority(const std::string& servableName) {
+    std::lock_guard<std::mutex> lock(prioritiesMutex);
+    auto& priority = priorities[servableName];
+    if (!priority) {
+        priority = std::make_shared<std::atomic<int32_t>>(DEFAULT_EXECUTION_PRIORITY);
     }
-    if (!modelPath.empty()) {
-        modelPathPriorities[modelPath] = priority;
-    }
+    return priority;
 }
 
-int32_t DeviceExecutionRegistry::getPriority(const std::string& modelName, const std::string& modelPath,
-    const std::string& device) const {
-    (void)device;
-    std::lock_guard<std::mutex> lock(modelsMutex);
-    auto nameIt = modelNamePriorities.find(modelName);
-    if (nameIt != modelNamePriorities.end()) {
-        return nameIt->second;
-    }
-    auto pathIt = modelPathPriorities.find(modelPath);
-    if (pathIt != modelPathPriorities.end()) {
-        return pathIt->second;
-    }
-    return DEFAULT_EXECUTION_PRIORITY;
+void DeviceExecutionRegistry::setPriority(const std::string& servableName, int32_t priority) {
+    getOrCreatePriority(servableName)->store(priority, std::memory_order_relaxed);
+}
+
+ExecutionPriorityHandle DeviceExecutionRegistry::getPriorityHandle(const std::string& servableName) {
+    return getOrCreatePriority(servableName);
 }
 
 bool DeviceExecutionRegistry::shouldPause(const std::string& device, int32_t priority) const {
@@ -200,35 +209,40 @@ bool DeviceExecutionRegistry::shouldPause(const std::string& device, int32_t pri
         state = it->second;
     }
     std::lock_guard<std::mutex> lock(state->mutex);
-    for (const auto& [queuedPriority, count] : state->queued) {
-        if (queuedPriority > priority && count > 0) {
-            return true;
-        }
-    }
-    for (const auto& [activePriority, count] : state->active) {
-        if (activePriority > priority && count > 0) {
-            return true;
-        }
-    }
-    return false;
+    return hasHigherPriorityWork(*state, priority);
 }
 
-void DeviceExecutionRegistry::waitUntilAllowed(const std::string& device, int32_t priority) {
+bool DeviceExecutionRegistry::waitUntilAllowed(const std::string& device, int32_t priority, Cancellation& cancellation) {
     auto state = getOrCreateDevice(device);
+    cancellation.attach(state);
     std::unique_lock<std::mutex> lock(state->mutex);
-    state->cv.wait(lock, [state, priority] {
-        for (const auto& [queuedPriority, count] : state->queued) {
-            if (queuedPriority > priority && count > 0) {
-                return false;
-            }
-        }
-        for (const auto& [activePriority, count] : state->active) {
-            if (activePriority > priority && count > 0) {
-                return false;
-            }
-        }
-        return true;
+    state->cv.wait(lock, [&] {
+        return cancellation.isCancelled() || !hasHigherPriorityWork(*state, priority);
     });
+    return !cancellation.isCancelled();
+}
+
+void DeviceExecutionRegistry::Cancellation::attach(const std::shared_ptr<DeviceState>& state) {
+    std::lock_guard<std::mutex> lock(mutex);
+    waitingOn = state;
+}
+
+void DeviceExecutionRegistry::Cancellation::cancel() {
+    cancelled.store(true);
+    std::shared_ptr<DeviceState> state;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        state = waitingOn.lock();
+    }
+    if (state) {
+        // Taking the state mutex orders this wake after the waiter's predicate check.
+        std::lock_guard<std::mutex> stateLock(state->mutex);
+        state->cv.notify_all();
+    }
+}
+
+bool DeviceExecutionRegistry::Cancellation::isCancelled() const {
+    return cancelled.load();
 }
 
 DeviceExecutionRegistry& getDeviceExecutionRegistry() {

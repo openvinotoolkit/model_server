@@ -93,5 +93,6 @@ Status determinePipelineTypeFromGGUF(const std::filesystem::path& ggufPath, cons
 Status determinePipelineTypeFromIR(const std::filesystem::path& irPath, const mediapipe::LLMCalculatorOptions& nodeOptions, const std::string& graphPath, PipelineType& pipelineType);
 Status determinePipelineType(PipelineType& pipelineType, const mediapipe::LLMCalculatorOptions& nodeOptions, const std::string& graphPath, ModelsFormat& detectedFormat);
 Status initializeGenAiServable(std::shared_ptr<GenAiServable>& servable, const ::mediapipe::CalculatorGraphConfig::Node& graphNodeConfig,
-    const std::string& graphPath, std::optional<LLMMetricReporterFactory> createMetricReporter = std::nullopt);
+    const std::string& graphPath, std::optional<LLMMetricReporterFactory> createMetricReporter = std::nullopt,
+    ExecutionPriorityHandle executionPriority = nullptr);
 }  // namespace ovms

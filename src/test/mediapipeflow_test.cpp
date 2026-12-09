@@ -28,6 +28,7 @@
 #include <vector>
 
 #include <gmock/gmock.h>
+#include <rapidjson/document.h>
 #include <gtest/gtest.h>
 
 #include <openvino/runtime/core.hpp>
@@ -4791,4 +4792,24 @@ TEST(MediapipeGraphMetricsProvider, LegacyLlmNodeRegistersNoLlmMetrics) {
     const std::string scrape = metrics.registry.collect();
     EXPECT_THAT(scrape, Not(HasSubstr(METRIC_NAME_LLM_PROMPT_TOKENS)));
     EXPECT_THAT(scrape, Not(HasSubstr(METRIC_NAME_KV_CACHE_UTILIZATION)));
+}
+
+TEST(MediapipeGraphConfigExecutionPriority, ParsedFromConfigAndChangeDoesNotRequireReload) {
+    auto parse = [](const char* json, ovms::MediapipeGraphConfig& config) {
+        rapidjson::Document doc;
+        doc.Parse(json);
+        return config.parseNode(doc);
+    };
+    ovms::MediapipeGraphConfig defaultPriority;
+    ASSERT_EQ(parse(R"({"name": "llm", "base_path": "/models/llm"})", defaultPriority), ovms::StatusCode::OK);
+    EXPECT_EQ(defaultPriority.getExecutionPriority(), 5);
+
+    ovms::MediapipeGraphConfig highPriority;
+    ASSERT_EQ(parse(R"({"name": "llm", "base_path": "/models/llm", "execution_priority": 10})", highPriority), ovms::StatusCode::OK);
+    EXPECT_EQ(highPriority.getExecutionPriority(), 10);
+    // Applied live through the device execution registry, so slow LLM graph reload is avoided.
+    EXPECT_FALSE(defaultPriority.isReloadRequired(highPriority));
+
+    ovms::MediapipeGraphConfig invalid;
+    EXPECT_EQ(parse(R"({"name": "llm", "base_path": "/models/llm", "execution_priority": "high"})", invalid), ovms::StatusCode::JSON_INVALID);
 }
