@@ -546,6 +546,12 @@ def export_text2speech_model(model_repository_path, source_model, model_name, pr
             print('Running command: ', optimum_command)
             if os.system(optimum_command):
                 raise ValueError("Failed to export text2speech model", source_model)
+            # optimum-cli does not export the SpeechT5 tokenizer, which the text2speech pipeline requires.
+            if not os.path.isfile(os.path.join(destination_path, 'openvino_tokenizer.xml')):
+                convert_tokenizer_command = "convert_tokenizer -o {} {}".format(destination_path, source_model)
+                print('Running command: ', convert_tokenizer_command)  # for debug purposes
+                if os.system(convert_tokenizer_command):
+                    raise ValueError("Failed to export tokenizer", source_model)
         if task_parameters.get('speaker_name') and task_parameters.get('speaker_path'):
             task_parameters['voices'] = [{'name': task_parameters['speaker_name'], 'path': task_parameters['speaker_path']}]
     gtemplate = jinja2.Environment(loader=jinja2.BaseLoader).from_string(t2s_graph_template)
