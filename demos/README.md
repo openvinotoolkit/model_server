@@ -29,6 +29,7 @@ Integrations <ovms_demos_integrations>
 |[Structured output](./continuous_batching/structured_output/README.md)|Generate structured (JSON) output from LLM models.|
 |[Speculative decoding](./continuous_batching/speculative_decoding/README.md)|Speed up LLM inference with speculative decoding.|
 |[LLM on NPU](./llm_npu/README.md)|Generate text with LLM models and NPU acceleration.|
+|[VLM on NPU](./vlm_npu/README.md)|Generate text with VLM models and NPU acceleration.|
 |[Scaling on multi CPU and GPU](./continuous_batching/scaling/README.md)|Scale LLM serving across multiple CPUs and GPUs.|
 |[Loading models in GGUF](gguf/README.md)|Serve GGUF models with OVMS.|
 |[Offloading MOE experts to disk](continuous_batching/offload_moe/README.md)|Use LLM MOE models with restricted VRAM by offloading experts to disk.|
