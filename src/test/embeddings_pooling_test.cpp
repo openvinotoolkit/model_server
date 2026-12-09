@@ -51,10 +51,10 @@ void roundReductionOutputsToFp16(const std::shared_ptr<ov::Model>& model) {
             continue;
         }
         const auto consumers = node->output(0).get_target_inputs();
-        auto narrowed = std::make_shared<ov::op::v0::Convert>(node, ov::element::f16);
-        auto widened = std::make_shared<ov::op::v0::Convert>(narrowed, ov::element::f32);
+        auto narrowed = std::make_shared<ov::op::v0::Convert>(node->output(0), ov::element::f16);
+        auto widened = std::make_shared<ov::op::v0::Convert>(narrowed->output(0), ov::element::f32);
         for (const auto& consumer : consumers) {
-            consumer.replace_source_output(widened);
+            consumer.replace_source_output(widened->output(0));
         }
     }
     model->validate_nodes_and_infer_types();
@@ -101,7 +101,14 @@ INSTANTIATE_TEST_SUITE_P(SequenceLengths, EmbeddingsMeanPoolingTest,
 class TestableEmbeddingsServable : public ovms::EmbeddingsServable {
 public:
     using EmbeddingsServable::applyPrePostProcessing;
-    using EmbeddingsServable::EmbeddingsServable;
+
+    TestableEmbeddingsServable(
+        const std::string& device,
+        mediapipe::EmbeddingsCalculatorOVOptions_Pooling pooling,
+        bool normalizeEmbeddings) :
+        EmbeddingsServable("", device, "{}", "", pooling, normalizeEmbeddings) {
+        targetDevice = device;
+    }
 };
 
 class EmbeddingsStaticMeanPoolingTest : public ::testing::TestWithParam<std::string> {};
@@ -110,11 +117,9 @@ TEST_P(EmbeddingsStaticMeanPoolingTest, HandlesPaddingAndFullyMaskedRowsWithFp16
     constexpr size_t batchSize = 4;
     constexpr size_t sequenceLength = 8192;
     constexpr size_t hiddenSize = 4;
-    const auto& device = GetParam();
-    TestableEmbeddingsServable servable("", device, "{}", "",
+    const std::string& device = GetParam();
+    TestableEmbeddingsServable servable(device,
         mediapipe::EmbeddingsCalculatorOVOptions_Pooling_MEAN, false);
-    // SidepacketServable::initialize normally sets this before preprocessing.
-    servable.targetDevice = device;
 
     auto hidden = std::make_shared<ov::op::v0::Parameter>(ov::element::f32,
         ov::Shape{batchSize, sequenceLength, hiddenSize});
@@ -124,9 +129,10 @@ TEST_P(EmbeddingsStaticMeanPoolingTest, HandlesPaddingAndFullyMaskedRowsWithFp16
     auto model = std::make_shared<ov::Model>(ov::OutputVector{hidden}, ov::ParameterVector{hidden, mask});
     ASSERT_FALSE(model->is_dynamic());
 
-    ov::Core core;
+    // Static models only rewrite the graph via PrePostProcessor; no device plugin is invoked.
+    ov::Core unusedCore;
     ov::AnyMap properties;
-    model = servable.applyPrePostProcessing(core, model, properties);
+    model = servable.applyPrePostProcessing(unusedCore, model, properties);
     EXPECT_FALSE(servable.isNpuPostprocessingRequired());
     ASSERT_EQ(model->output().get_shape(), (ov::Shape{batchSize, hiddenSize}));
     roundReductionOutputsToFp16(model);
@@ -158,6 +164,7 @@ TEST_P(EmbeddingsStaticMeanPoolingTest, HandlesPaddingAndFullyMaskedRowsWithFp16
     }
 }
 
+// Covers targetDevice routing for static models without requiring GPU/NPU plugins.
 INSTANTIATE_TEST_SUITE_P(Devices, EmbeddingsStaticMeanPoolingTest,
     ::testing::Values("CPU", "GPU", "NPU"));
 

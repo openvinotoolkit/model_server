@@ -169,6 +169,8 @@ std::shared_ptr<op::Op> get_mean_pooling_op(const ov::Output<ov::Node>& last_hid
     auto axis_1 = std::make_shared<op::v0::Constant>(ov::element::i64, ov::Shape{1}, std::vector<int64_t>{1});
     // Divide both reductions by the sequence length before forming their ratio.
     // A sum can overflow an FP16 intermediate even when the masked mean is finite.
+    // Assumes a standard non-negative 0/1 attention_mask so the sequence-length
+    // factor cancels and the 1e-12 floor guards only all-zero rows.
     auto mean_hidden_state = std::make_shared<op::v1::ReduceMean>(last_hidden_node_with_applied_attention_mask, axis_1);
 
     auto mean_expanded_mask = std::make_shared<op::v1::ReduceMean>(input_mask_expanded_convert, axis_1);
