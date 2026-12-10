@@ -210,19 +210,16 @@ ifeq ($(findstring ubuntu,$(BASE_OS)),ubuntu)
 	INSTALL_DRIVER_VERSION ?= $(GPU_DRIVER_VERSION_UBUNTU24)
 	DLDT_PACKAGE_URL ?= $(DLDT_PACKAGE_URL_UBUNTU24)
 	DLDT_PACKAGE_SHA256 ?= $(DLDT_PACKAGE_SHA256_UBUNTU24)
-	DLDT_PKG_KEY := UBUNTU24
 	else ifeq ($(BASE_OS_TAG),26.04)
 				OS=ubuntu26
 	INSTALL_DRIVER_VERSION ?= $(GPU_DRIVER_VERSION_UBUNTU26)
 	DLDT_PACKAGE_URL ?= $(DLDT_PACKAGE_URL_UBUNTU26)
 	DLDT_PACKAGE_SHA256 ?= $(DLDT_PACKAGE_SHA256_UBUNTU26)
-	DLDT_PKG_KEY := UBUNTU26
   else ifeq  ($(BASE_OS_TAG),22.04)
         OS=ubuntu22
 	INSTALL_DRIVER_VERSION ?= $(GPU_DRIVER_VERSION_UBUNTU22)
 	DLDT_PACKAGE_URL ?= $(DLDT_PACKAGE_URL_UBUNTU22)
 	DLDT_PACKAGE_SHA256 ?= $(DLDT_PACKAGE_SHA256_UBUNTU22)
-	DLDT_PKG_KEY := UBUNTU22
   endif
 endif
 ifneq ($(filter redhat redhat9 redhat10,$(BASE_OS)),)
@@ -234,26 +231,7 @@ ifneq ($(filter redhat redhat9 redhat10,$(BASE_OS)),)
   DIST_OS=redhat
   DLDT_PACKAGE_URL ?= $(DLDT_PACKAGE_URL_RHEL)
 	DLDT_PACKAGE_SHA256 ?= $(DLDT_PACKAGE_SHA256_RHEL)
-	DLDT_PKG_KEY := RHEL
 	INSTALL_DRIVER_VERSION ?= $(GPU_DRIVER_VERSION_REDHAT)
-endif
-
-# If the package URL was overridden and no checksum was supplied, the checksum from versions.mk is stale:
-# take it from <url>.sha256 instead. Only for image-build goals (the curl runs while the Makefile is parsed).
-DLDT_SHA256_FETCH_GOALS := docker_build default ovms_builder_image targz_package ovms_release_images release_image
-DLDT_URL_OVERRIDDEN := $(filter-out file,$(origin DLDT_PACKAGE_URL) $(origin DLDT_PACKAGE_URL_$(DLDT_PKG_KEY)))
-DLDT_SHA_OVERRIDDEN := $(filter-out file,$(origin DLDT_PACKAGE_SHA256) $(origin DLDT_PACKAGE_SHA256_$(DLDT_PKG_KEY)))
-ifneq ($(filter $(DLDT_SHA256_FETCH_GOALS),$(or $(MAKECMDGOALS),default)),)
-  ifeq ($(OV_USE_BINARY),1)
-    ifneq ($(strip $(DLDT_PACKAGE_URL)),)
-      ifneq ($(DLDT_URL_OVERRIDDEN),)
-        ifeq ($(DLDT_SHA_OVERRIDDEN),)
-          # If the download fails, the versions.mk checksum stays and the Docker build fails on verification.
-          DLDT_PACKAGE_SHA256 := $(or $(strip $(shell curl -sfL --connect-timeout 10 --max-time 30 --retry 2 "$(strip $(DLDT_PACKAGE_URL)).sha256" | grep -oiE '[0-9a-f]{64}' | head -n1)),$(DLDT_PACKAGE_SHA256))
-        endif
-      endif
-    endif
-  endif
 endif
 
 OVMS_CPP_DOCKER_IMAGE ?= openvino/model_server
