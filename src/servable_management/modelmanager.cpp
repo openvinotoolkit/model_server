@@ -249,6 +249,14 @@ void ModelManager::logPluginConfiguration() {
                 SPDLOG_LOGGER_INFO(modelmanager_logger, "GPU {} ({}): available {}physical memory unavailable: {}",
                     gpu.deviceId, gpu.deviceName, gpu.sharedMemory ? "shared " : "", gpu.reason);
             }
+            if (gpu.sharedMemoryStateSizeBytes) {
+                SPDLOG_LOGGER_INFO(modelmanager_logger, "GPU {} ({}): shared memory Sysman state.size: {} bytes",
+                    gpu.deviceId, gpu.deviceName, *gpu.sharedMemoryStateSizeBytes);
+            }
+            if (gpu.memoryLimitRemainingBytes) {
+                SPDLOG_LOGGER_INFO(modelmanager_logger, "GPU {} ({}): shared memory limited by process memory limit, remaining: {} bytes",
+                    gpu.deviceId, gpu.deviceName, *gpu.memoryLimitRemainingBytes);
+            }
         }
     } catch (const std::exception& exception) {
         SPDLOG_LOGGER_WARN(modelmanager_logger, "Failed to query GPU memory: {}", exception.what());

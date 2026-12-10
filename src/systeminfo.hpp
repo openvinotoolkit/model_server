@@ -69,6 +69,9 @@ struct GpuMemoryInfo {
     bool sharedMemory = false;
     std::optional<uint64_t> totalPhysicalBytes;
     std::optional<uint64_t> availablePhysicalBytes;
+    std::optional<uint64_t> sharedMemoryStateSizeBytes;
+    /** Remaining Linux memory-cgroup allowance for shared memory; availablePhysicalBytes is capped by it. */
+    std::optional<uint64_t> memoryLimitRemainingBytes;
     GpuMemoryStatus status = GpuMemoryStatus::UNAVAILABLE;
     std::string reason;
 };
@@ -91,6 +94,10 @@ struct GpuMemoryInfoResult {
  * Physical capacity and free bytes can be absent independently; an absent
  * value is different from zero. Ambiguous overlapping pools are not summed.
  * Sysman's deprecated allocatable-size field is not used as physical capacity.
+ * Free bytes are withheld on Linux xe discrete GPUs when the process cannot read device-wide usage.
+ * On Linux, shared memory is capped at the process's remaining memory-cgroup (container) allowance.
+ * For shared memory, sharedMemoryStateSizeBytes exposes that field separately;
+ * its meaning depends on the Sysman implementation and is not an allocation guarantee.
  * Successful enumeration with no GPUs returns AVAILABLE and an empty vector.
  */
 GpuMemoryInfoResult getGpuMemoryInfo(const ov::Core& core);
