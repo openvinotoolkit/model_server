@@ -175,6 +175,9 @@ if "!output_user_root!" neq "opt" (
 ::::::::::::::::::::::: Install in c:\PR-XXXX\ section started - once per build, reinstalled only with expunge clean :::::::::::::::::::::::::::::::::: 
 :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
+:: An explicitly supplied Windows checksum (environment, before versions.mk is loaded) is used as the generic one.
+if "%GENAI_PACKAGE_SHA256%"=="" if defined GENAI_PACKAGE_SHA256_WINDOWS set "GENAI_PACKAGE_SHA256=%GENAI_PACKAGE_SHA256_WINDOWS%"
+
 :: Load dependency version defaults from shared versions.mk (only sets variables not already in environment).
 :: Each line is "VAR ?= VALUE": token 1 = name, token 2 = ?= (skipped), token 3 = value.
 for /f "usebackq eol=# tokens=1,3" %%A in ("%~dp0versions.mk") do (
