@@ -33,9 +33,77 @@
 #include <dlfcn.h>
 #endif
 
+#ifdef __linux__
+#include <linux/capability.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#endif
+
 namespace ovms {
 namespace {
 using Uuid = std::array<uint8_t, 16>;
+
+#ifdef __linux__
+constexpr unsigned CAPABILITY_PERFMON = 38;
+
+bool hasEffectiveCapability(unsigned capability) {
+    __user_cap_header_struct header{_LINUX_CAPABILITY_VERSION_3, 0};
+    __user_cap_data_struct data[_LINUX_CAPABILITY_U32S_3]{};
+    if (syscall(SYS_capget, &header, data) != 0)
+        return false;
+    return (data[capability / 32].effective & (1u << (capability % 32))) != 0;
+}
+
+// Capabilities held inside a user namespace do not satisfy the driver's host-level check.
+bool inInitialUserNamespace() {
+    std::ifstream map("/proc/self/uid_map");
+    uint64_t inside = 1, outside = 1, length = 0;
+    return static_cast<bool>(map >> inside >> outside >> length) && inside == 0 && outside == 0 && length == 4294967295u;
+}
+
+bool xeMemoryUsageHidden(const zes_pci_address_t& address) {
+    char device[32];
+    std::snprintf(device, sizeof(device), "%04x:%02x:%02x.%x", address.domain, address.bus, address.device, address.function);
+    std::error_code error;
+    const auto driver = std::filesystem::read_symlink(std::string("/sys/bus/pci/devices/") + device + "/driver", error);
+    if (error || driver.filename() != "xe")
+        return false;
+    static const bool privileged = (hasEffectiveCapability(CAPABILITY_PERFMON) || hasEffectiveCapability(CAP_SYS_ADMIN)) && inInitialUserNamespace();
+    return !privileged;
+}
+
+std::optional<uint64_t> readCgroupCounter(const std::filesystem::path& file) {
+    std::ifstream input(file);
+    std::string value;
+    if (!(input >> value) || value == "max")
+        return std::nullopt;
+    try {
+        return std::stoull(value);
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
+
+std::optional<uint64_t> processMemoryLimitRemaining() {
+    std::ifstream input("/proc/self/cgroup");
+    std::stringstream cgroups;
+    cgroups << input.rdbuf();
+    return detail::cgroupMemoryRemaining("/sys/fs/cgroup", cgroups.str());
+}
+#endif
+
+bool deviceMemoryUsageHidden(zes_device_handle_t device, const detail::SysmanApi& api) {
+    if (!api.pciProperties || !api.deviceMemoryUsageHidden)
+        return false;
+    zes_pci_properties_t properties{};
+    properties.stype = ZES_STRUCTURE_TYPE_PCI_PROPERTIES;
+    return api.pciProperties(device, &properties) == ZE_RESULT_SUCCESS && api.deviceMemoryUsageHidden(properties.address);
+}
 
 bool validUuid(const Uuid& uuid) {
     return std::any_of(uuid.begin(), uuid.end(), [](uint8_t value) { return value != 0; });
@@ -100,6 +168,11 @@ struct SysmanLoader {
         api.engineGroups = symbol<decltype(api.engineGroups)>("zesDeviceEnumEngineGroups");
         api.engineProperties = symbol<decltype(api.engineProperties)>("zesEngineGetProperties");
         api.engineActivity = symbol<decltype(api.engineActivity)>("zesEngineGetActivity");
+        api.pciProperties = symbol<decltype(api.pciProperties)>("zesDevicePciGetProperties");
+#ifdef __linux__
+        api.deviceMemoryUsageHidden = xeMemoryUsageHidden;
+        api.memoryLimitRemaining = processMemoryLimitRemaining;
+#endif
     }
 
     template <typename Function>
@@ -128,6 +201,7 @@ void queryMemory(GpuMemoryInfo& info, zes_device_handle_t device, const detail::
     }
     uint64_t total = 0;
     uint64_t free = 0;
+    uint64_t sharedMemoryStateSize = 0;
     bool capacityKnown = true;
     bool freeKnown = true;
     bool rootMemory = false;
@@ -171,8 +245,11 @@ void queryMemory(GpuMemoryInfo& info, zes_device_handle_t device, const detail::
         }
         capacityKnown &= properties.physicalSize != 0;
         total += properties.physicalSize;
-        if (result == ZE_RESULT_SUCCESS)
+        if (result == ZE_RESULT_SUCCESS) {
             free += state.free;
+            if (info.sharedMemory)
+                sharedMemoryStateSize = state.size;
+        }
     }
     if (selectedModules == 0) {
         info.reason = "No supported global memory modules reported by Sysman";
@@ -180,8 +257,19 @@ void queryMemory(GpuMemoryInfo& info, zes_device_handle_t device, const detail::
     }
     if (capacityKnown)
         info.totalPhysicalBytes = total;
+    if (freeKnown && !info.sharedMemory && deviceMemoryUsageHidden(device, api)) {
+        info.reason = "xe driver hides device memory usage without CAP_PERFMON or CAP_SYS_ADMIN";
+        return;
+    }
     if (freeKnown) {
+        if (info.sharedMemory && api.memoryLimitRemaining) {
+            info.memoryLimitRemainingBytes = api.memoryLimitRemaining();
+            if (info.memoryLimitRemainingBytes)
+                free = std::min(free, *info.memoryLimitRemainingBytes);
+        }
         info.availablePhysicalBytes = free;
+        if (info.sharedMemory)
+            info.sharedMemoryStateSizeBytes = sharedMemoryStateSize;
         info.status = GpuMemoryStatus::AVAILABLE;
         info.reason = capacityKnown ? "" : "Physical capacity is unknown";
     }
@@ -386,6 +474,8 @@ GpuMemoryInfoResult collectGpuMemoryInfo(std::vector<GpuMemoryInfo> devices, con
     for (auto& info : output.devices) {
         info.totalPhysicalBytes.reset();
         info.availablePhysicalBytes.reset();
+        info.sharedMemoryStateSizeBytes.reset();
+        info.memoryLimitRemainingBytes.reset();
         info.status = GpuMemoryStatus::UNAVAILABLE;
         info.reason.clear();
         info.sharedMemory = info.deviceType == GpuDeviceType::INTEGRATED;
@@ -403,6 +493,45 @@ GpuUtilizationSample collectGpuUtilizationSample(std::vector<GpuUtilizationDevic
     }
     return collectGpuInfo(std::move(output), api, queryEngines, api.engineGroups && api.engineProperties && api.engineActivity);
 }
+
+#ifdef __linux__
+std::optional<uint64_t> cgroupMemoryRemaining(const std::string& cgroupRoot, const std::string& selfCgroup) {
+    // cgroup v1 reports "unlimited" as a value close to 2^63.
+    constexpr uint64_t UNLIMITED = uint64_t{1} << 62;
+    std::optional<uint64_t> remaining;
+    const auto consider = [&](const std::filesystem::path& base, const std::string& cgroupPath, const char* limitName, const char* usageName) {
+        std::vector<std::filesystem::path> levels{base};
+        for (const auto& part : std::filesystem::path(cgroupPath).relative_path()) {
+            if (!part.empty())
+                levels.push_back(levels.back() / part);
+        }
+        for (const auto& level : levels) {
+            const auto limit = readCgroupCounter(level / limitName);
+            if (!limit || *limit >= UNLIMITED)
+                continue;
+            const uint64_t usage = readCgroupCounter(level / usageName).value_or(0);
+            const uint64_t left = *limit > usage ? *limit - usage : 0;
+            remaining = remaining ? std::min(*remaining, left) : left;
+        }
+    };
+    std::istringstream lines(selfCgroup);
+    std::string line;
+    while (std::getline(lines, line)) {
+        const auto first = line.find(':');
+        const auto second = first == std::string::npos ? std::string::npos : line.find(':', first + 1);
+        if (second == std::string::npos)
+            continue;
+        const std::string controllers = line.substr(first + 1, second - first - 1);
+        const std::string path = line.substr(second + 1);
+        if (line.compare(0, first, "0") == 0 && controllers.empty()) {
+            consider(cgroupRoot, path, "memory.max", "memory.current");
+        } else if (("," + controllers + ",").find(",memory,") != std::string::npos) {
+            consider(std::filesystem::path(cgroupRoot) / "memory", path, "memory.limit_in_bytes", "memory.usage_in_bytes");
+        }
+    }
+    return remaining;
+}
+#endif
 }  // namespace detail
 
 GpuMemoryInfoResult getGpuMemoryInfo(const ov::Core& core) {
