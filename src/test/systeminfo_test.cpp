@@ -16,9 +16,13 @@
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <optional>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -93,6 +97,7 @@ protected:
     ze_result_t driverResult = ZE_RESULT_SUCCESS;
     ze_result_t deviceResult = ZE_RESULT_SUCCESS;
     ze_result_t pciResult = ZE_RESULT_SUCCESS;
+    std::optional<uint64_t> memoryLimit;
     bool shrinkDeviceCount = false;
     bool retryDeviceCount = false;
     ovms::detail::SysmanApi api{init, drivers, devices, properties, modules, memoryProperties, memoryState,
@@ -196,6 +201,7 @@ protected:
         EXPECT_EQ(output->stype, ZES_STRUCTURE_TYPE_PCI_PROPERTIES);
         return active->pciResult;
     }
+    static std::optional<uint64_t> memoryLimitRemaining() { return active->memoryLimit; }
     static ze_result_t ZE_APICALL engineGroups(zes_device_handle_t device, uint32_t* count, zes_engine_handle_t* handles) {
         auto* gpu = reinterpret_cast<PhysicalGpu*>(device);
         if (!handles) {
@@ -278,6 +284,70 @@ TEST_F(GpuMemoryInfoTest, HiddenDeviceMemoryUsageIsUnavailableRatherThanFullyFre
     result = collect({identity(), identity(2, GpuDeviceType::INTEGRATED)});
     EXPECT_EQ(result.devices[0].availablePhysicalBytes, 512);
 }
+
+TEST_F(GpuMemoryInfoTest, SharedMemoryIsCappedAtProcessMemoryLimit) {
+    physical = {PhysicalGpu{1}, PhysicalGpu{2}};
+    physical[1].modules[0].location = ZES_MEM_LOC_SYSTEM;
+    api.memoryLimitRemaining = memoryLimitRemaining;
+    const auto identities = std::vector<GpuMemoryInfo>{identity(), identity(2, GpuDeviceType::INTEGRATED)};
+    memoryLimit = 100;
+    auto result = collect(identities);
+    EXPECT_EQ(result.devices[0].availablePhysicalBytes, 512);
+    EXPECT_FALSE(result.devices[0].memoryLimitRemainingBytes);
+    EXPECT_EQ(result.devices[1].availablePhysicalBytes, 100);
+    EXPECT_EQ(result.devices[1].memoryLimitRemainingBytes, 100);
+    EXPECT_EQ(result.devices[1].sharedMemoryStateSizeBytes, 768);
+    memoryLimit = 4096;
+    EXPECT_EQ(collect(identities).devices[1].availablePhysicalBytes, 512);
+    memoryLimit.reset();
+    result = collect(identities);
+    EXPECT_EQ(result.devices[1].availablePhysicalBytes, 512);
+    EXPECT_FALSE(result.devices[1].memoryLimitRemainingBytes);
+}
+
+#ifdef __linux__
+class CgroupMemoryLimitTest : public ::testing::Test {
+protected:
+    std::filesystem::path root;
+
+    void SetUp() override {
+        const auto* test = ::testing::UnitTest::GetInstance()->current_test_info();
+        root = std::filesystem::temp_directory_path() / (std::string("ovms_cgroup_") + test->name() + "_" + std::to_string(getpid()));
+        std::filesystem::remove_all(root);
+    }
+    void TearDown() override { std::filesystem::remove_all(root); }
+
+    void write(const std::filesystem::path& relative, const std::string& value) {
+        std::filesystem::create_directories((root / relative).parent_path());
+        std::ofstream(root / relative) << value << "\n";
+    }
+};
+
+TEST_F(CgroupMemoryLimitTest, UnifiedHierarchyUsesTightestAncestorLimit) {
+    write("memory.max", "max");
+    write("pod/memory.max", "1000");
+    write("pod/memory.current", "300");
+    write("pod/ovms/memory.max", "4000");
+    write("pod/ovms/memory.current", "200");
+    EXPECT_EQ(ovms::detail::cgroupMemoryRemaining(root.string(), "0::/pod/ovms\n"), 700);
+    write("pod/memory.current", "1200");
+    EXPECT_EQ(ovms::detail::cgroupMemoryRemaining(root.string(), "0::/pod/ovms\n"), 0);
+}
+
+TEST_F(CgroupMemoryLimitTest, UnlimitedOrMissingLimitIsAbsent) {
+    EXPECT_FALSE(ovms::detail::cgroupMemoryRemaining(root.string(), "0::/\n"));
+    write("memory.max", "max");
+    EXPECT_FALSE(ovms::detail::cgroupMemoryRemaining(root.string(), "0::/\n"));
+    write("memory/memory.limit_in_bytes", "9223372036854771712");
+    EXPECT_FALSE(ovms::detail::cgroupMemoryRemaining(root.string(), "4:memory:/\n"));
+}
+
+TEST_F(CgroupMemoryLimitTest, LegacyHierarchyReadsMemoryController) {
+    write("memory/docker/abc/memory.limit_in_bytes", "2048");
+    write("memory/docker/abc/memory.usage_in_bytes", "512");
+    EXPECT_EQ(ovms::detail::cgroupMemoryRemaining(root.string(), "7:cpu,cpuacct:/docker/abc\n4:memory:/docker/abc\n"), 1536);
+}
+#endif
 
 TEST_F(GpuMemoryInfoTest, MissingSymbolsAndInitializationFailuresAreExplicit) {
     api.memoryState = nullptr;

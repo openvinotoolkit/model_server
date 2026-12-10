@@ -41,6 +41,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #endif
 
 namespace ovms {
@@ -74,6 +75,25 @@ bool xeMemoryUsageHidden(const zes_pci_address_t& address) {
         return false;
     static const bool privileged = (hasEffectiveCapability(CAPABILITY_PERFMON) || hasEffectiveCapability(CAP_SYS_ADMIN)) && inInitialUserNamespace();
     return !privileged;
+}
+
+std::optional<uint64_t> readCgroupCounter(const std::filesystem::path& file) {
+    std::ifstream input(file);
+    std::string value;
+    if (!(input >> value) || value == "max")
+        return std::nullopt;
+    try {
+        return std::stoull(value);
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
+
+std::optional<uint64_t> processMemoryLimitRemaining() {
+    std::ifstream input("/proc/self/cgroup");
+    std::stringstream cgroups;
+    cgroups << input.rdbuf();
+    return detail::cgroupMemoryRemaining("/sys/fs/cgroup", cgroups.str());
 }
 #endif
 
@@ -151,6 +171,7 @@ struct SysmanLoader {
         api.pciProperties = symbol<decltype(api.pciProperties)>("zesDevicePciGetProperties");
 #ifdef __linux__
         api.deviceMemoryUsageHidden = xeMemoryUsageHidden;
+        api.memoryLimitRemaining = processMemoryLimitRemaining;
 #endif
     }
 
@@ -241,6 +262,11 @@ void queryMemory(GpuMemoryInfo& info, zes_device_handle_t device, const detail::
         return;
     }
     if (freeKnown) {
+        if (info.sharedMemory && api.memoryLimitRemaining) {
+            info.memoryLimitRemainingBytes = api.memoryLimitRemaining();
+            if (info.memoryLimitRemainingBytes)
+                free = std::min(free, *info.memoryLimitRemainingBytes);
+        }
         info.availablePhysicalBytes = free;
         if (info.sharedMemory)
             info.sharedMemoryStateSizeBytes = sharedMemoryStateSize;
@@ -449,6 +475,7 @@ GpuMemoryInfoResult collectGpuMemoryInfo(std::vector<GpuMemoryInfo> devices, con
         info.totalPhysicalBytes.reset();
         info.availablePhysicalBytes.reset();
         info.sharedMemoryStateSizeBytes.reset();
+        info.memoryLimitRemainingBytes.reset();
         info.status = GpuMemoryStatus::UNAVAILABLE;
         info.reason.clear();
         info.sharedMemory = info.deviceType == GpuDeviceType::INTEGRATED;
@@ -466,6 +493,45 @@ GpuUtilizationSample collectGpuUtilizationSample(std::vector<GpuUtilizationDevic
     }
     return collectGpuInfo(std::move(output), api, queryEngines, api.engineGroups && api.engineProperties && api.engineActivity);
 }
+
+#ifdef __linux__
+std::optional<uint64_t> cgroupMemoryRemaining(const std::string& cgroupRoot, const std::string& selfCgroup) {
+    // cgroup v1 reports "unlimited" as a value close to 2^63.
+    constexpr uint64_t UNLIMITED = uint64_t{1} << 62;
+    std::optional<uint64_t> remaining;
+    const auto consider = [&](const std::filesystem::path& base, const std::string& cgroupPath, const char* limitName, const char* usageName) {
+        std::vector<std::filesystem::path> levels{base};
+        for (const auto& part : std::filesystem::path(cgroupPath).relative_path()) {
+            if (!part.empty())
+                levels.push_back(levels.back() / part);
+        }
+        for (const auto& level : levels) {
+            const auto limit = readCgroupCounter(level / limitName);
+            if (!limit || *limit >= UNLIMITED)
+                continue;
+            const uint64_t usage = readCgroupCounter(level / usageName).value_or(0);
+            const uint64_t left = *limit > usage ? *limit - usage : 0;
+            remaining = remaining ? std::min(*remaining, left) : left;
+        }
+    };
+    std::istringstream lines(selfCgroup);
+    std::string line;
+    while (std::getline(lines, line)) {
+        const auto first = line.find(':');
+        const auto second = first == std::string::npos ? std::string::npos : line.find(':', first + 1);
+        if (second == std::string::npos)
+            continue;
+        const std::string controllers = line.substr(first + 1, second - first - 1);
+        const std::string path = line.substr(second + 1);
+        if (line.compare(0, first, "0") == 0 && controllers.empty()) {
+            consider(cgroupRoot, path, "memory.max", "memory.current");
+        } else if (("," + controllers + ",").find(",memory,") != std::string::npos) {
+            consider(std::filesystem::path(cgroupRoot) / "memory", path, "memory.limit_in_bytes", "memory.usage_in_bytes");
+        }
+    }
+    return remaining;
+}
+#endif
 }  // namespace detail
 
 GpuMemoryInfoResult getGpuMemoryInfo(const ov::Core& core) {

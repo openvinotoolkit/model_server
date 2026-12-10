@@ -15,6 +15,8 @@
 //*****************************************************************************
 #pragma once
 
+#include <optional>
+#include <string>
 #include <vector>
 
 #include <level_zero/zes_api.h>
@@ -36,9 +38,14 @@ struct SysmanApi {
     decltype(&zesEngineGetActivity) engineActivity = nullptr;
     decltype(&zesDevicePciGetProperties) pciProperties = nullptr;
     bool (*deviceMemoryUsageHidden)(const zes_pci_address_t&) = nullptr;
+    std::optional<uint64_t> (*memoryLimitRemaining)() = nullptr;
 };
 
 GpuMemoryInfoResult collectGpuMemoryInfo(std::vector<GpuMemoryInfo> devices, const SysmanApi& api);
 GpuUtilizationSample collectGpuUtilizationSample(std::vector<GpuUtilizationDeviceSample> devices, const SysmanApi& api);
+#ifdef __linux__
+/** @brief Tightest remaining memory-cgroup allowance for the cgroups listed in /proc/self/cgroup format, or none if unlimited. */
+std::optional<uint64_t> cgroupMemoryRemaining(const std::string& cgroupRoot, const std::string& selfCgroup);
+#endif
 }  // namespace detail
 }  // namespace ovms
