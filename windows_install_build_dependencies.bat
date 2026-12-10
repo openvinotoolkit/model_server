@@ -207,7 +207,13 @@ if "%GENAI_PACKAGE_URL%"=="" (
     exit /b 1
 )
 if "%GENAI_PACKAGE_SHA256%"=="" (
-    set "GENAI_PACKAGE_SHA256=%GENAI_PACKAGE_SHA256_WINDOWS%"
+    if /I "%GENAI_PACKAGE_URL%"=="%GENAI_PACKAGE_URL_WINDOWS%" (
+        set "GENAI_PACKAGE_SHA256=%GENAI_PACKAGE_SHA256_WINDOWS%"
+    ) else (
+        :: URL overridden (e.g. by CI) - the hash in versions.mk is stale, use the published .sha256
+        echo [INFO] GENAI_PACKAGE_URL overridden, fetching %GENAI_PACKAGE_URL%.sha256
+        for /f "usebackq tokens=1" %%S in (`curl -sfL "%GENAI_PACKAGE_URL%.sha256"`) do if not defined GENAI_PACKAGE_SHA256 set "GENAI_PACKAGE_SHA256=%%S"
+    )
 )
 if "%GENAI_PACKAGE_SHA256%"=="" (
     echo [ERROR] GENAI_PACKAGE_SHA256 is not set.

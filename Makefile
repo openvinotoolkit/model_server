@@ -234,6 +234,19 @@ ifneq ($(filter redhat redhat9 redhat10,$(BASE_OS)),)
 	INSTALL_DRIVER_VERSION ?= $(GPU_DRIVER_VERSION_REDHAT)
 endif
 
+# If the package URL was overridden (command line/env, e.g. by the CI daily trigger) and no SHA256 was given,
+# the hash from versions.mk is stale - use the one published next to the package (<url>.sha256).
+ifneq ($(DLDT_PACKAGE_URL),)
+  ifneq ($(origin DLDT_PACKAGE_URL),file)
+    ifeq ($(origin DLDT_PACKAGE_SHA256),file)
+      DLDT_PACKAGE_SHA256_PUBLISHED := $(strip $(shell curl -sfL "$(DLDT_PACKAGE_URL).sha256" | grep -oiE '[0-9a-f]{64}' | head -n1))
+      ifneq ($(DLDT_PACKAGE_SHA256_PUBLISHED),)
+        DLDT_PACKAGE_SHA256 := $(DLDT_PACKAGE_SHA256_PUBLISHED)
+      endif
+    endif
+  endif
+endif
+
 OVMS_CPP_DOCKER_IMAGE ?= openvino/model_server
 ifeq ($(BAZEL_BUILD_TYPE),dbg)
   OVMS_CPP_DOCKER_IMAGE:=$(OVMS_CPP_DOCKER_IMAGE)-dbg
