@@ -210,16 +210,31 @@ ifeq ($(findstring ubuntu,$(BASE_OS)),ubuntu)
 	INSTALL_DRIVER_VERSION ?= $(GPU_DRIVER_VERSION_UBUNTU24)
 	DLDT_PACKAGE_URL ?= $(DLDT_PACKAGE_URL_UBUNTU24)
 	DLDT_PACKAGE_SHA256 ?= $(DLDT_PACKAGE_SHA256_UBUNTU24)
+	ifeq ($(origin DLDT_PACKAGE_SHA256_UBUNTU24),file)
+	  DLDT_SHA256_FROM_VERSIONS := 1
+	else
+	  DLDT_SHA256_FROM_VERSIONS := 0
+	endif
 	else ifeq ($(BASE_OS_TAG),26.04)
 				OS=ubuntu26
 	INSTALL_DRIVER_VERSION ?= $(GPU_DRIVER_VERSION_UBUNTU26)
 	DLDT_PACKAGE_URL ?= $(DLDT_PACKAGE_URL_UBUNTU26)
 	DLDT_PACKAGE_SHA256 ?= $(DLDT_PACKAGE_SHA256_UBUNTU26)
+	ifeq ($(origin DLDT_PACKAGE_SHA256_UBUNTU26),file)
+	  DLDT_SHA256_FROM_VERSIONS := 1
+	else
+	  DLDT_SHA256_FROM_VERSIONS := 0
+	endif
   else ifeq  ($(BASE_OS_TAG),22.04)
         OS=ubuntu22
 	INSTALL_DRIVER_VERSION ?= $(GPU_DRIVER_VERSION_UBUNTU22)
 	DLDT_PACKAGE_URL ?= $(DLDT_PACKAGE_URL_UBUNTU22)
 	DLDT_PACKAGE_SHA256 ?= $(DLDT_PACKAGE_SHA256_UBUNTU22)
+	ifeq ($(origin DLDT_PACKAGE_SHA256_UBUNTU22),file)
+	  DLDT_SHA256_FROM_VERSIONS := 1
+	else
+	  DLDT_SHA256_FROM_VERSIONS := 0
+	endif
   endif
 endif
 ifneq ($(filter redhat redhat9 redhat10,$(BASE_OS)),)
@@ -231,17 +246,27 @@ ifneq ($(filter redhat redhat9 redhat10,$(BASE_OS)),)
   DIST_OS=redhat
   DLDT_PACKAGE_URL ?= $(DLDT_PACKAGE_URL_RHEL) # not used
 	DLDT_PACKAGE_SHA256 ?= $(DLDT_PACKAGE_SHA256_RHEL)
+	ifeq ($(origin DLDT_PACKAGE_SHA256_RHEL),file)
+	  DLDT_SHA256_FROM_VERSIONS := 1
+	else
+	  DLDT_SHA256_FROM_VERSIONS := 0
+	endif
 	INSTALL_DRIVER_VERSION ?= $(GPU_DRIVER_VERSION_REDHAT)
 endif
 
-# If the package URL was overridden (command line/env, e.g. by the CI daily trigger) and no SHA256 was given,
-# the hash from versions.mk is stale - use the one published next to the package (<url>.sha256).
-ifneq ($(DLDT_PACKAGE_URL),)
-  ifneq ($(origin DLDT_PACKAGE_URL),file)
-    ifeq ($(origin DLDT_PACKAGE_SHA256),file)
-      DLDT_PACKAGE_SHA256_PUBLISHED := $(strip $(shell curl -sfL "$(DLDT_PACKAGE_URL).sha256" | grep -oiE '[0-9a-f]{64}' | head -n1))
-      ifneq ($(DLDT_PACKAGE_SHA256_PUBLISHED),)
-        DLDT_PACKAGE_SHA256 := $(DLDT_PACKAGE_SHA256_PUBLISHED)
+# If DLDT_PACKAGE_URL is overridden and no checksum is given explicitly, the versions.mk hash is stale:
+# use <url>.sha256 instead. Resolved only for image-build goals (parse-time curl, bounded by timeouts).
+DLDT_SHA256_FETCH_GOALS := docker_build default ovms_builder_image targz_package ovms_release_images release_image
+ifneq ($(filter $(DLDT_SHA256_FETCH_GOALS),$(or $(MAKECMDGOALS),default)),)
+  ifeq ($(OV_USE_BINARY),1)
+    ifneq ($(DLDT_PACKAGE_URL),)
+      ifneq ($(origin DLDT_PACKAGE_URL),file)
+        ifeq ($(origin DLDT_PACKAGE_SHA256),file)
+          ifeq ($(DLDT_SHA256_FROM_VERSIONS),1)
+            # Keep the versions.mk hash if the download fails (the build then fails on verification).
+            DLDT_PACKAGE_SHA256 := $(or $(strip $(shell curl -sfL --connect-timeout 10 --max-time 30 --retry 2 "$(DLDT_PACKAGE_URL).sha256" | grep -oiE '[0-9a-f]{64}' | head -n1)),$(DLDT_PACKAGE_SHA256))
+          endif
+        endif
       endif
     endif
   endif
