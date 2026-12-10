@@ -92,6 +92,7 @@ protected:
     ze_result_t initializationResult = ZE_RESULT_SUCCESS;
     ze_result_t driverResult = ZE_RESULT_SUCCESS;
     ze_result_t deviceResult = ZE_RESULT_SUCCESS;
+    ze_result_t pciResult = ZE_RESULT_SUCCESS;
     bool shrinkDeviceCount = false;
     bool retryDeviceCount = false;
     ovms::detail::SysmanApi api{init, drivers, devices, properties, modules, memoryProperties, memoryState,
@@ -191,6 +192,10 @@ protected:
         output->size = memory->stateSize;
         return memory->stateResult;
     }
+    static ze_result_t ZE_APICALL pciProperties(zes_device_handle_t, zes_pci_properties_t* output) {
+        EXPECT_EQ(output->stype, ZES_STRUCTURE_TYPE_PCI_PROPERTIES);
+        return active->pciResult;
+    }
     static ze_result_t ZE_APICALL engineGroups(zes_device_handle_t device, uint32_t* count, zes_engine_handle_t* handles) {
         auto* gpu = reinterpret_cast<PhysicalGpu*>(device);
         if (!handles) {
@@ -256,6 +261,22 @@ TEST_F(GpuMemoryInfoTest, SharedMemoryStateSizeIsReportedOnlyOnSuccess) {
     physical[0].modules[0].stateResult = ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
     result = collect({identity(1, GpuDeviceType::INTEGRATED)});
     EXPECT_FALSE(result.devices[0].sharedMemoryStateSizeBytes);
+}
+
+TEST_F(GpuMemoryInfoTest, HiddenDeviceMemoryUsageIsUnavailableRatherThanFullyFree) {
+    physical = {PhysicalGpu{1}, PhysicalGpu{2}};
+    physical[1].modules[0].location = ZES_MEM_LOC_SYSTEM;
+    physical[1].modules[0].free = 128;
+    api.pciProperties = pciProperties;
+    api.deviceMemoryUsageHidden = [](const zes_pci_address_t&) { return true; };
+    auto result = collect({identity(), identity(2, GpuDeviceType::INTEGRATED)});
+    EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::UNAVAILABLE);
+    EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
+    EXPECT_EQ(result.devices[0].totalPhysicalBytes, 1024);
+    EXPECT_EQ(result.devices[1].availablePhysicalBytes, 128);
+    pciResult = ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+    result = collect({identity(), identity(2, GpuDeviceType::INTEGRATED)});
+    EXPECT_EQ(result.devices[0].availablePhysicalBytes, 512);
 }
 
 TEST_F(GpuMemoryInfoTest, MissingSymbolsAndInitializationFailuresAreExplicit) {

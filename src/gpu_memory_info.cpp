@@ -33,9 +33,57 @@
 #include <dlfcn.h>
 #endif
 
+#ifdef __linux__
+#include <linux/capability.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#endif
+
 namespace ovms {
 namespace {
 using Uuid = std::array<uint8_t, 16>;
+
+#ifdef __linux__
+constexpr unsigned CAPABILITY_PERFMON = 38;
+
+bool hasEffectiveCapability(unsigned capability) {
+    __user_cap_header_struct header{_LINUX_CAPABILITY_VERSION_3, 0};
+    __user_cap_data_struct data[_LINUX_CAPABILITY_U32S_3]{};
+    if (syscall(SYS_capget, &header, data) != 0)
+        return false;
+    return (data[capability / 32].effective & (1u << (capability % 32))) != 0;
+}
+
+// Capabilities held inside a user namespace do not satisfy the driver's host-level check.
+bool inInitialUserNamespace() {
+    std::ifstream map("/proc/self/uid_map");
+    uint64_t inside = 1, outside = 1, length = 0;
+    return static_cast<bool>(map >> inside >> outside >> length) && inside == 0 && outside == 0 && length == 4294967295u;
+}
+
+bool xeMemoryUsageHidden(const zes_pci_address_t& address) {
+    char device[32];
+    std::snprintf(device, sizeof(device), "%04x:%02x:%02x.%x", address.domain, address.bus, address.device, address.function);
+    std::error_code error;
+    const auto driver = std::filesystem::read_symlink(std::string("/sys/bus/pci/devices/") + device + "/driver", error);
+    if (error || driver.filename() != "xe")
+        return false;
+    static const bool privileged = (hasEffectiveCapability(CAPABILITY_PERFMON) || hasEffectiveCapability(CAP_SYS_ADMIN)) && inInitialUserNamespace();
+    return !privileged;
+}
+#endif
+
+bool deviceMemoryUsageHidden(zes_device_handle_t device, const detail::SysmanApi& api) {
+    if (!api.pciProperties || !api.deviceMemoryUsageHidden)
+        return false;
+    zes_pci_properties_t properties{};
+    properties.stype = ZES_STRUCTURE_TYPE_PCI_PROPERTIES;
+    return api.pciProperties(device, &properties) == ZE_RESULT_SUCCESS && api.deviceMemoryUsageHidden(properties.address);
+}
 
 bool validUuid(const Uuid& uuid) {
     return std::any_of(uuid.begin(), uuid.end(), [](uint8_t value) { return value != 0; });
@@ -100,6 +148,10 @@ struct SysmanLoader {
         api.engineGroups = symbol<decltype(api.engineGroups)>("zesDeviceEnumEngineGroups");
         api.engineProperties = symbol<decltype(api.engineProperties)>("zesEngineGetProperties");
         api.engineActivity = symbol<decltype(api.engineActivity)>("zesEngineGetActivity");
+        api.pciProperties = symbol<decltype(api.pciProperties)>("zesDevicePciGetProperties");
+#ifdef __linux__
+        api.deviceMemoryUsageHidden = xeMemoryUsageHidden;
+#endif
     }
 
     template <typename Function>
@@ -184,6 +236,10 @@ void queryMemory(GpuMemoryInfo& info, zes_device_handle_t device, const detail::
     }
     if (capacityKnown)
         info.totalPhysicalBytes = total;
+    if (freeKnown && !info.sharedMemory && deviceMemoryUsageHidden(device, api)) {
+        info.reason = "xe driver hides device memory usage without CAP_PERFMON or CAP_SYS_ADMIN";
+        return;
+    }
     if (freeKnown) {
         info.availablePhysicalBytes = free;
         if (info.sharedMemory)

@@ -34,6 +34,8 @@ struct SysmanApi {
     decltype(&zesDeviceEnumEngineGroups) engineGroups = nullptr;
     decltype(&zesEngineGetProperties) engineProperties = nullptr;
     decltype(&zesEngineGetActivity) engineActivity = nullptr;
+    decltype(&zesDevicePciGetProperties) pciProperties = nullptr;
+    bool (*deviceMemoryUsageHidden)(const zes_pci_address_t&) = nullptr;
 };
 
 GpuMemoryInfoResult collectGpuMemoryInfo(std::vector<GpuMemoryInfo> devices, const SysmanApi& api);
