@@ -19,30 +19,28 @@
 #include <openvino/genai/chat_history.hpp>
 
 #include "../../../llm/io_processing/input_processors/raw_prompt_extractor.hpp"
-#include "../../../llm/io_processing/input_request.hpp"
+#include "processor_test_utils.hpp"
 
 using namespace ovms;
 
 TEST(RawPromptExtractorTest, MovesPromptToPromptText) {
-    InputRequest req;
-    req.input = std::string("Explain quantum computing.");
+    auto req = makeInputProcessorTestState(std::string("Explain quantum computing."));
 
     RawPromptExtractor extractor;
-    const auto status = extractor.process(req);
+    const auto status = extractor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    EXPECT_EQ(req.promptText, "Explain quantum computing.");
+    EXPECT_EQ(req.pipelineInput.promptText, "Explain quantum computing.");
 }
 
 TEST(RawPromptExtractorTest, EmptyStringProducesEmptyPromptText) {
-    InputRequest req;
-    req.input = std::string("");
+    auto req = makeInputProcessorTestState(std::string(""));
 
     RawPromptExtractor extractor;
-    const auto status = extractor.process(req);
+    const auto status = extractor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    EXPECT_TRUE(req.promptText.empty());
+    EXPECT_TRUE(req.pipelineInput.promptText.empty());
 }
 
 // Note: tests for ChatTemplateProcessor and TokenizationProcessor that require

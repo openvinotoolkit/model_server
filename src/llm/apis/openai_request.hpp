@@ -31,6 +31,7 @@
 
 #include "src/port/rapidjson_document.hpp"
 
+#include "../io_processing/input_request.hpp"
 #include "tool_schema_wrapper.hpp"
 
 namespace ovms {
@@ -45,12 +46,6 @@ struct PromptCacheOptions {
 
 struct StreamOptions {
     bool includeUsage = false;
-};
-enum class ToolChoiceMode {
-    None,
-    Auto,
-    Required,
-    NamedFunction
 };
 // Class that maps OpenAI request content.
 struct OpenAIRequest {
@@ -117,5 +112,48 @@ struct OpenAIRequest {
 
     OpenAIRequest() = default;
     ~OpenAIRequest() = default;
+
+    TextGenerationOptions toTextGenerationOptions() const {
+        TextGenerationOptions options;
+        options.priority = serviceTier == OpenAIServiceTier::FAST ? 1 : 0;
+        if (promptCacheOptions.has_value()) {
+            ov::genai::CacheRetentionConfig cacheRetention;
+            cacheRetention.priority = options.priority;
+            cacheRetention.ttl = promptCacheOptions->ttl;
+            options.cacheRetention = cacheRetention;
+        }
+        options.maxTokens = maxTokens;
+        options.returnLogprobs = logprobs || logprobschat;
+        options.skipSpecialTokens = skipSpecialTokens;
+        options.echo = echo;
+        options.ignoreEOS = ignoreEOS;
+        options.stop = stop;
+        options.includeStopStrInOutput = includeStopStrInOutput;
+        options.numReturnSequences = numReturnSequences;
+        options.temperature = temperature;
+        options.topP = topP;
+        options.minP = minP;
+        options.topK = topK;
+        options.seed = seed;
+        options.frequencyPenalty = frequencyPenalty;
+        options.presencePenalty = presencePenalty;
+        options.repetitionPenalty = repetitionPenalty;
+        options.bestOf = bestOf;
+        options.lengthPenalty = lengthPenalty;
+        options.numAssistantTokens = numAssistantTokens;
+        options.assistantConfidenceThreshold = assistantConfidenceThreshold;
+        options.maxNgramSize = maxNgramSize;
+        options.branchingFactor = branchingFactor;
+        options.treeDepth = treeDepth;
+        options.maxModelLength = maxModelLength;
+        options.responseFormat = responseFormat;
+        options.enableThinking = enableThinking;
+        for (const auto& [name, schema] : toolNameSchemaMap) {
+            options.toolSchemas.emplace(name, schema.stringRepr);
+        }
+        options.toolChoice = toolChoice;
+        options.toolChoiceFunctionName = toolChoiceFunctionName;
+        return options;
+    }
 };
 }  // namespace ovms

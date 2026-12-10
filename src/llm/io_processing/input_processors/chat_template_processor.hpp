@@ -25,19 +25,22 @@ namespace ovms {
 
 class PreparedChatTemplateRuntime;
 
-// Applies the chat template to ChatHistory, producing req.promptText.
+// Applies the chat template to ChatHistory, producing pipelineInput.promptText.
 // Active when: input is ChatHistory variant (CHAT_COMPLETIONS and RESPONSES).
 // Uses Python Jinja when a processor is available; otherwise use Minja.
-class ChatTemplateProcessor : public BaseInputProcessor {
+class ChatTemplateProcessor : public BaseInputProcessor, public BaseSpeechToTextInputProcessor {
 public:
     ChatTemplateProcessor(ov::genai::Tokenizer& tokenizer,
         PreparedChatTemplateRuntime* templateProcessor = nullptr);
 
-    absl::Status process(InputRequest& req) override;
+    absl::Status process(TextGenerationRequest& request, PipelineInput& pipelineInput) override;
+    absl::Status process(const SpeechToTextRequest& request, PipelineInput& pipelineInput) override;
 
 private:
     ov::genai::Tokenizer& tokenizer;  // non-owning; lifetime tied to InputProcessorContext
     PreparedChatTemplateRuntime* templateProcessor = nullptr;
+
+    absl::Status processChatHistory(const ov::genai::ChatHistory& chatHistory, PipelineInput& pipelineInput);
 
     static std::string serializeForJinja(const ov::genai::ChatHistory& chatHistory);
 

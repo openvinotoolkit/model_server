@@ -173,7 +173,7 @@ void GenAiServable::initializeTextStreamer(std::shared_ptr<GenAiServableExecutio
         return ov::genai::StreamingStatus::RUNNING;
     };
     ov::AnyMap streamerConfig;
-    if (!executionContext->apiHandler->getRequest().skipSpecialTokens) {
+    if (!executionContext->taskOptions.skipSpecialTokens) {
         streamerConfig.insert(ov::genai::skip_special_tokens(false));
     }
     executionContext->textStreamer = std::make_shared<OVMSTextStreamer>(
@@ -185,26 +185,27 @@ void GenAiServable::initializeTextStreamer(std::shared_ptr<GenAiServableExecutio
 }
 
 absl::Status GenAiServable::parseRequest(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
+    auto properties = getProperties();
     try {
         if (executionContext->endpoint == Endpoint::RESPONSES) {
             executionContext->apiHandler = std::make_shared<OpenAIResponsesHandler>(*executionContext->payload.parsedJson,
                 executionContext->endpoint,
                 std::chrono::system_clock::now(),
-                getProperties()->tokenizer,
-                getProperties()->toolParserName,
-                getProperties()->reasoningParserName);
+                properties->tokenizer,
+                properties->toolParserName,
+                properties->reasoningParserName);
         } else if (executionContext->endpoint == Endpoint::TRANSCRIPTIONS) {
             executionContext->apiHandler = std::make_shared<OpenAITranscriptionsHandler>(*executionContext->payload.parsedJson,
                 executionContext->endpoint,
                 std::chrono::system_clock::now(),
-                getProperties()->tokenizer);
+                properties->tokenizer);
         } else {
             executionContext->apiHandler = std::make_shared<OpenAIChatCompletionsHandler>(*executionContext->payload.parsedJson,
                 executionContext->endpoint,
                 std::chrono::system_clock::now(),
-                getProperties()->tokenizer,
-                getProperties()->toolParserName,
-                getProperties()->reasoningParserName);
+                properties->tokenizer,
+                properties->toolParserName,
+                properties->reasoningParserName);
         }
     } catch (const std::exception& e) {
         SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Failed to create API handler: {}", e.what());
@@ -212,7 +213,7 @@ absl::Status GenAiServable::parseRequest(std::shared_ptr<GenAiServableExecutionC
     }
     auto& config = ovms::Config::instance();
     std::optional<uint32_t> videoMaxFrames;
-    const auto& visionInputConfig = getProperties()->inputProcessorContext.config.visionInputConfig;
+    const auto& visionInputConfig = properties->inputProcessorContext.config.visionInputConfig;
     if (visionInputConfig.has_value()) {
         videoMaxFrames = visionInputConfig->videoMaxFrames;
     }
@@ -229,20 +230,33 @@ absl::Status GenAiServable::parseRequest(std::shared_ptr<GenAiServableExecutionC
         return absl::InvalidArgumentError("prompt_cache_options requires prefix caching to be enabled on the continuous-batching node");
     }
 
-    auto inputRequestResult = executionContext->apiHandler->extractInputRequest();
-    if (!inputRequestResult.ok()) {
-        return inputRequestResult.status();
-    }
-    executionContext->inputRequest = std::move(*inputRequestResult);
     if (executionContext->endpoint == Endpoint::TRANSCRIPTIONS) {
-        const std::string_view audio = executionContext->payload.multipartParser->getFileContentByFieldName("file");
-        executionContext->inputRequest.multipartAudioInputs.push_back({audio});
+        const auto transcriptionHandler = std::static_pointer_cast<OpenAITranscriptionsHandler>(executionContext->apiHandler);
+        auto speechRequest = transcriptionHandler->extractRequest(executionContext->payload);
+        if (!speechRequest.ok()) {
+            return speechRequest.status();
+        }
+        executionContext->request.emplace(std::move(*speechRequest));
+    } else {
+        const auto textGenerationHandler = std::static_pointer_cast<OpenAITextGenerationHandler>(executionContext->apiHandler);
+        auto request = textGenerationHandler->extractRequest();
+        if (!request.ok()) {
+            return request.status();
+        }
+        executionContext->request.emplace(std::move(*request));
     }
     return absl::OkStatus();
 }
 
 absl::Status GenAiServable::validateInputCompatibility(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
-    const bool chatInput = std::holds_alternative<ov::genai::ChatHistory>(executionContext->inputRequest.input);
+    if (!executionContext->request.has_value()) {
+        return absl::InvalidArgumentError("Request is not initialized");
+    }
+    const auto* textGenerationRequest = std::get_if<TextGenerationRequest>(&*executionContext->request);
+    const auto* speechRequest = std::get_if<SpeechToTextRequest>(&*executionContext->request);
+    const bool textGenerationIsChat = textGenerationRequest != nullptr &&
+                                      std::holds_alternative<ov::genai::ChatHistory>(textGenerationRequest->input);
+    const bool chatInput = speechRequest != nullptr || textGenerationIsChat;
 
     // Reject chat requests if the chat template is not available.
     if (chatInput && getProperties()->chatTemplateStatus != ChatTemplateStatus::AVAILABLE) {
@@ -271,7 +285,14 @@ absl::Status GenAiServable::validateInputCompatibility(std::shared_ptr<GenAiServ
     // compatibility is checked.
     if (chatInput) {
         const auto& inputProcessingConfig = getProperties()->inputProcessorContext.config;
-        const auto& ch = std::get<ov::genai::ChatHistory>(executionContext->inputRequest.input);
+        if (speechRequest != nullptr && !inputProcessingConfig.audioInputConfig.has_value()) {
+            return absl::Status(absl::StatusCode::kInvalidArgument, "This servable does not support audio input");
+        }
+        if (speechRequest != nullptr) {
+            // S2T currently checks only shared template/audio prerequisites; add task-specific compatibility checks here.
+            return absl::OkStatus();
+        }
+        const auto& ch = std::get<ov::genai::ChatHistory>(textGenerationRequest->input);
         for (size_t i = 0; i < ch.size(); i++) {
             const auto content = ch[i]["content"];
             if (content.is_array()) {
@@ -303,15 +324,31 @@ absl::Status GenAiServable::prepareInputs(std::shared_ptr<GenAiServableExecution
         return status;
     }
 
-    InputRequest& req = executionContext->inputRequest;
-    InputProcessor processor(getProperties()->inputProcessorContext, req);
-    status = processor.process(req);
-    if (!status.ok()) {
-        return status;
+    if (!executionContext->request.has_value()) {
+        return absl::InvalidArgumentError("Request is not initialized");
     }
+    InputProcessor processor(getProperties()->inputProcessorContext);
+    auto request = std::move(*executionContext->request);
+    executionContext->request.reset();
+    absl::StatusOr<PipelineInput> pipelineInput = absl::InvalidArgumentError("Unsupported request");
+    if (auto* textGenerationRequest = std::get_if<TextGenerationRequest>(&request)) {
+        executionContext->taskOptions = std::move(textGenerationRequest->options);
+        pipelineInput = processor.process(std::move(*textGenerationRequest));
+    } else if (auto* speechRequest = std::get_if<SpeechToTextRequest>(&request)) {
+        executionContext->taskOptions.maxTokens = getProperties()->maxTokensLimit;
+        executionContext->taskOptions.maxModelLength = getProperties()->maxModelLength;
+        executionContext->taskOptions.temperature = speechRequest->temperature;
+        pipelineInput = processor.process(std::move(*speechRequest));
+    } else {
+        return absl::UnimplementedError("Request type is not supported by GenAiServable");
+    }
+    if (!pipelineInput.ok()) {
+        return pipelineInput.status();
+    }
+    executionContext->pipelineInput = std::move(*pipelineInput);
 
     auto generationContext = determineModelGenerationContext(
-        getDefaultReasoningParsingConfig(getProperties()->reasoningParserName), req.promptText);
+        getDefaultReasoningParsingConfig(getProperties()->reasoningParserName), executionContext->pipelineInput.promptText);
     generationContext.reasoning.tagsAreSpecialTokens = getProperties()->reasoningTagsAreSpecialTokens;
 
     GenerationConfigBuilder configBuilder(getProperties()->baseGenerationConfig,
@@ -319,39 +356,39 @@ absl::Status GenAiServable::prepareInputs(std::shared_ptr<GenAiServableExecution
         getProperties()->enableToolGuidedGeneration,
         getProperties()->decodingMethod);
     try {
-        configBuilder.build(executionContext->apiHandler->getRequest(), generationContext,
+        configBuilder.build(executionContext->taskOptions, generationContext,
             getProperties()->reasoningParserName, getProperties()->tokenizer);
     } catch (const ResponseFormatInvariantError&) {
         return absl::InternalError("Request processing failed");
     } catch (const std::invalid_argument& e) {
         return absl::InvalidArgumentError(e.what());
     }
-    req.generationConfig = configBuilder.getConfig();
+    executionContext->pipelineInput.generationConfig = configBuilder.getConfig();
     if (Config::instance().getServerSettings().verboseResponse) {
-        executionContext->apiHandler->enableVerboseResponse(req.promptText);
+        executionContext->apiHandler->enableVerboseResponse(executionContext->pipelineInput.promptText);
     }
     if (getProperties()->maxModelLength.has_value()) {
-        if (req.inputIds.get_size() > getProperties()->maxModelLength.value()) {
+        if (executionContext->pipelineInput.inputIds.get_size() > getProperties()->maxModelLength.value()) {
             std::stringstream ss;
-            ss << "Number of prompt tokens: " << req.inputIds.get_size()
+            ss << "Number of prompt tokens: " << executionContext->pipelineInput.inputIds.get_size()
                << " exceeds model max length: " << getProperties()->maxModelLength.value();
             SPDLOG_LOGGER_WARN(llm_calculator_logger, ss.str());
             return absl::Status(absl::StatusCode::kInvalidArgument, ss.str());
         }
-        if (executionContext->apiHandler->getMaxTokens().has_value() &&
-            req.inputIds.get_size() + static_cast<size_t>(executionContext->apiHandler->getMaxTokens().value()) >
+        if (executionContext->taskOptions.maxTokens.has_value() &&
+            executionContext->pipelineInput.inputIds.get_size() + static_cast<size_t>(executionContext->taskOptions.maxTokens.value()) >
                 getProperties()->maxModelLength.value()) {
             std::stringstream ss;
-            ss << "Number of prompt tokens: " << req.inputIds.get_size()
-               << " + max tokens value: " << executionContext->apiHandler->getMaxTokens().value()
+            ss << "Number of prompt tokens: " << executionContext->pipelineInput.inputIds.get_size()
+               << " + max tokens value: " << executionContext->taskOptions.maxTokens.value()
                << " exceeds model max length: " << getProperties()->maxModelLength.value();
             SPDLOG_LOGGER_WARN(llm_calculator_logger, ss.str());
             return absl::Status(absl::StatusCode::kInvalidArgument, ss.str());
         }
     }
-    executionContext->apiHandler->setPromptTokensUsage(req.inputIds.get_size());
-    SPDLOG_LOGGER_TRACE(llm_calculator_logger, "{}", getPromptTokensString(req.inputIds));
-    SPDLOG_LOGGER_TRACE(llm_calculator_logger, "Pipeline input text: {}", req.promptText);
+    executionContext->apiHandler->setPromptTokensUsage(executionContext->pipelineInput.inputIds.get_size());
+    SPDLOG_LOGGER_TRACE(llm_calculator_logger, "{}", getPromptTokensString(executionContext->pipelineInput.inputIds));
+    SPDLOG_LOGGER_TRACE(llm_calculator_logger, "Pipeline input text: {}", executionContext->pipelineInput.promptText);
 
     executionContext->apiHandler->initOutputParser(generationContext, getProperties()->contentParserName);
     initializeTextStreamer(executionContext);
@@ -359,21 +396,18 @@ absl::Status GenAiServable::prepareInputs(std::shared_ptr<GenAiServableExecution
 }
 
 absl::Status GenAiServable::prepareCompleteResponse(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
-    const bool hasLogprobs = executionContext->apiHandler->getRequest().logprobschat ||
-                             executionContext->apiHandler->getRequest().logprobs;
+    const bool hasLogprobs = executionContext->taskOptions.returnLogprobs;
     const size_t numOutputs = executionContext->generationOutputs.size();
 
     // Build streamer config once; shared across all per-sequence streamers.
     ov::AnyMap streamerConfig;
-    if (!executionContext->apiHandler->getRequest().skipSpecialTokens) {
+    if (!executionContext->taskOptions.skipSpecialTokens) {
         streamerConfig.insert(ov::genai::skip_special_tokens(false));
     }
 
-    std::vector<std::vector<Delta>> allDeltas;
-    std::vector<ov::genai::GenerationFinishReason> finishReasons;
-    std::vector<UnaryChoiceLogprobs> logprobData;
-    allDeltas.reserve(numOutputs);
-    finishReasons.reserve(numOutputs);
+    TextGenerationResponse textGenerationResponse;
+    textGenerationResponse.choices.reserve(numOutputs);
+    textGenerationResponse.finishReasons.reserve(numOutputs);
 
     for (size_t i = 0; i < numOutputs; ++i) {
         const auto& output = executionContext->generationOutputs[i];
@@ -410,10 +444,10 @@ absl::Status GenAiServable::prepareCompleteResponse(std::shared_ptr<GenAiServabl
             tempStreamer->end();
         }
 
-        allDeltas.push_back(std::move(localDeltas));
-        finishReasons.push_back(output.finish_reason);
+        textGenerationResponse.choices.push_back(std::move(localDeltas));
+        textGenerationResponse.finishReasons.push_back(output.finish_reason);
         if (hasLogprobs) {
-            logprobData.push_back({output.generated_ids, output.generated_log_probs});
+            textGenerationResponse.logprobs.push_back({output.generated_ids, output.generated_log_probs});
         }
     }
 
@@ -422,18 +456,12 @@ absl::Status GenAiServable::prepareCompleteResponse(std::shared_ptr<GenAiServabl
         executionContext->apiHandler->setPromptTokensUsage(perfMetrics.get_num_input_tokens());
         executionContext->apiHandler->setCachedPromptTokensUsage(perfMetrics.get_num_prefix_cache_hit_tokens());
         // For beam search we do not rely on perfMetrics for completion tokens usage, as multiple beams may contribute.
-        if (numOutputs == 1 && executionContext->inputRequest.generationConfig.num_beams == 1) {
+        if (numOutputs == 1 && executionContext->pipelineInput.generationConfig.num_beams == 1) {
             executionContext->apiHandler->setCompletionTokensUsage(perfMetrics.get_num_generated_tokens());
         }
     }
 
-    if (hasLogprobs) {
-        executionContext->response = executionContext->apiHandler->serializeUnaryResponse(
-            allDeltas, finishReasons, logprobData);
-    } else {
-        executionContext->response = executionContext->apiHandler->serializeUnaryResponse(
-            allDeltas, finishReasons);
-    }
+    executionContext->response = executionContext->apiHandler->serializeUnaryResponse(textGenerationResponse);
     SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Complete unary response: {}", executionContext->response);
     return absl::OkStatus();
 }
@@ -669,11 +697,12 @@ absl::Status LegacyServableBase::preparePartialResponse(std::shared_ptr<GenAiSer
 }
 
 void logRequestDetails(const ovms::HttpPayload& payload) {
-    auto parsedJson = payload.parsedJson;
-    rapidjson::StringBuffer buffer;
-    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
-    parsedJson->Accept(writer);
-    SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Request body: {}", buffer.GetString());
+    if (payload.parsedJson) {
+        rapidjson::StringBuffer buffer;
+        rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+        payload.parsedJson->Accept(writer);
+        SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Request body: {}", buffer.GetString());
+    }
     SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Request uri: {}", payload.uri);
 }
 

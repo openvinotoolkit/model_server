@@ -30,21 +30,23 @@
 
 namespace ovms {
 
-struct SttServableExecutionContext {
+struct SttPipelineInput {
     std::vector<float> rawSpeech;
-    ov::genai::ASRGenerationConfig config;
+    ov::genai::ASRGenerationConfig generationConfig;
+};
+
+struct SttServableExecutionContext {
+    SttPipelineInput pipelineInput;
     std::function<ov::genai::StreamingStatus(std::string)> streamerCallback;
     std::function<void()> onFinished;
     std::promise<ov::genai::ASRDecodedResults> finishedPromise;
     std::future<ov::genai::ASRDecodedResults> finished;
 
     SttServableExecutionContext(
-        std::vector<float> rawSpeech,
-        ov::genai::ASRGenerationConfig config,
+        SttPipelineInput pipelineInput,
         std::function<ov::genai::StreamingStatus(std::string)> streamerCallback,
         std::function<void()> onFinished) :
-        rawSpeech(std::move(rawSpeech)),
-        config(std::move(config)),
+        pipelineInput(std::move(pipelineInput)),
         streamerCallback(std::move(streamerCallback)),
         onFinished(std::move(onFinished)),
         finished(finishedPromise.get_future()) {}
@@ -71,8 +73,8 @@ struct SttExecutor : public Executor<std::shared_ptr<SttServableExecutionContext
         try {
             std::unique_lock lock(sttPipelineMutex);
             auto result = sttPipeline->generate(
-                requestExecutionContext->rawSpeech,
-                requestExecutionContext->config,
+                requestExecutionContext->pipelineInput.rawSpeech,
+                requestExecutionContext->pipelineInput.generationConfig,
                 requestExecutionContext->streamerCallback);
             lock.unlock();
             requestExecutionContext->finishedPromise.set_value(std::move(result));

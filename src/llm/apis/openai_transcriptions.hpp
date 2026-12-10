@@ -37,6 +37,7 @@ public:
     using OpenAIApiHandler::OpenAIApiHandler;
 
     static absl::Status normalizeMultipartRequest(HttpPayload& payload);
+    absl::StatusOr<SpeechToTextRequest> extractRequest(const HttpPayload& payload) const;
 
     std::string serializeUnaryResponse(const std::vector<Delta>& deltas,
         ov::genai::GenerationFinishReason finishReason) override;

@@ -30,7 +30,7 @@ class ImageDecodingProcessor : public BaseInputProcessor {
 public:
     ImageDecodingProcessor(std::optional<std::string> allowedLocalMediaPath,
         std::optional<std::vector<std::string>> allowedMediaDomains);
-    absl::Status process(InputRequest& req) override;
+    absl::Status process(TextGenerationRequest& request, PipelineInput& pipelineInput) override;
 
 private:
     std::optional<std::string> allowedLocalMediaPath;

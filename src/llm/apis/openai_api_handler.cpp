@@ -456,33 +456,29 @@ ov::genai::ChatHistory& OpenAIApiHandler::getChatHistory() {
     return request.chatHistory;
 }
 
-absl::StatusOr<InputRequest> OpenAIApiHandler::extractInputRequest() {
-    InputRequest req;
+absl::StatusOr<TextGenerationRequest> OpenAITextGenerationHandler::extractRequest() {
+    TextGenerationRequest textRequest;
+    textRequest.options = request.toTextGenerationOptions();
     if (endpoint == Endpoint::COMPLETIONS) {
-        req.input = request.prompt.value_or("");
+        textRequest.input = request.prompt.value_or("");
     } else {
-        // CHAT_COMPLETIONS and RESPONSES both use ChatHistory.
-        // Copied (not moved) so the handler retains its own copy for response serialization.
-        req.input = request.chatHistory;
-        // Populate tools and chat_template_kwargs on the copied ChatHistory so
-        // ChatTemplateProcessor can access them via get_tools()/get_extra_context().
-        auto& chatHistory = std::get<ov::genai::ChatHistory>(req.input);
         auto toolsResult = parseToolsToJsonContainer();
         if (!toolsResult.ok()) {
             return toolsResult.status();
         }
         if (toolsResult.value().has_value()) {
-            chatHistory.set_tools(toolsResult.value().value());
+            request.chatHistory.set_tools(toolsResult.value().value());
         }
         auto kwargsResult = parseChatTemplateKwargsToJsonContainer();
         if (!kwargsResult.ok()) {
             return kwargsResult.status();
         }
         if (kwargsResult.value().has_value()) {
-            chatHistory.set_extra_context(kwargsResult.value().value());
+            request.chatHistory.set_extra_context(kwargsResult.value().value());
         }
+        textRequest.input = std::move(request.chatHistory);
     }
-    return req;
+    return std::move(textRequest);
 }
 
 std::optional<int> OpenAIApiHandler::getMaxTokens() const {
@@ -529,6 +525,10 @@ void OpenAIApiHandler::setCachedPromptTokensUsage(size_t cachedPromptTokens) {
 
 void OpenAIApiHandler::incrementProcessedTokens(size_t numTokens) {
     usage.completionTokens += numTokens;
+}
+
+std::string OpenAIApiHandler::serializeUnaryResponse(const TextGenerationResponse& response) {
+    return serializeUnaryResponse(response.choices, response.finishReasons, response.logprobs);
 }
 
 std::string OpenAIApiHandler::serializeUnaryResponse(

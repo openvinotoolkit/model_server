@@ -15,6 +15,11 @@
 //*****************************************************************************
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -26,30 +31,78 @@
 
 namespace ovms {
 
-// Discriminated union between chat-based and raw-prompt requests.
-// ChatHistory: /v3/chat/completions and /v3/responses paths.
-//   Image content arrays are preserved as JsonContainer until ImageDecodingProcessor runs.
-// std::string: /v3/completions path — raw prompt as received.
+enum class ToolChoiceMode {
+    None,
+    Auto,
+    Required,
+    NamedFunction
+};
+
+struct TextGenerationOptions {
+    int64_t priority = 0;
+    std::optional<ov::genai::CacheRetentionConfig> cacheRetention;
+    std::optional<int> maxTokens;
+    bool returnLogprobs = false;
+    bool skipSpecialTokens = true;
+    bool echo = false;
+    std::optional<bool> ignoreEOS;
+    std::optional<std::set<std::string>> stop;
+    std::optional<bool> includeStopStrInOutput;
+    std::optional<int> numReturnSequences;
+    std::optional<float> temperature;
+    std::optional<float> topP;
+    std::optional<float> minP;
+    std::optional<int> topK;
+    std::optional<uint32_t> seed;
+    std::optional<float> frequencyPenalty;
+    std::optional<float> presencePenalty;
+    std::optional<float> repetitionPenalty;
+    std::optional<int> bestOf;
+    std::optional<float> lengthPenalty;
+    std::optional<int> numAssistantTokens;
+    std::optional<float> assistantConfidenceThreshold;
+    std::optional<int> maxNgramSize;
+    std::optional<size_t> branchingFactor;
+    std::optional<size_t> treeDepth;
+    std::optional<uint32_t> maxModelLength;
+    std::optional<std::string> responseFormat;
+    std::optional<bool> enableThinking;
+    std::map<std::string, std::string> toolSchemas;
+    ToolChoiceMode toolChoice = ToolChoiceMode::Auto;
+    std::optional<std::string> toolChoiceFunctionName;
+};
+
+struct AudioInput {
+    // Inline bytes are owned; borrowed bytes require the payload to outlive processing.
+    std::variant<std::string, std::string_view> data;
+    // An empty format requests content detection.
+    std::string format;
+};
+
+struct SpeechToTextRequest {
+    AudioInput audio;
+    std::optional<std::string> prompt;
+    std::optional<float> temperature;
+};
+
 using InputPayload = std::variant<ov::genai::ChatHistory, std::string>;
 
-// Per-request data passed through the InputProcessor chain.
-// Input extraction and processing precede generation configuration in prepareInputs().
-struct InputRequest {
+struct TextGenerationRequest {
     InputPayload input;  // set in parseRequest()
-    std::vector<std::string_view> multipartAudioInputs;
+    TextGenerationOptions options;
+};
 
-    ov::genai::GenerationConfig generationConfig;  // set after input processing
+struct PipelineInput {
+    ov::genai::GenerationConfig generationConfig;
+    std::optional<ov::genai::ChatHistory> chatHistory;
 
-    std::string promptText;               // written by ChatTemplateProcessor / RawPromptExtractor
-    ov::Tensor inputIds;                  // written by TokenizationProcessor (all paths)
-    std::vector<ov::Tensor> inputImages;  // written by ImageDecodingProcessor
+    std::string promptText;
+    ov::Tensor inputIds;
+    std::vector<ov::Tensor> inputImages;
     std::vector<ov::Tensor> inputVideos;
     std::vector<ov::Tensor> inputAudios;
 
-    // Running total of decoded pixels across all image_url and frame-array video_url
-    // parts in this request.
     size_t totalDecodedPixels = 0;
-    // Running total of decoded pixels from encoded-video sources in this request.
     size_t totalDecodedVideoPixels = 0;
 };
 

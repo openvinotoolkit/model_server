@@ -21,26 +21,26 @@
 
 namespace ovms {
 
-void MistralGenerationConfigBuilder::applyToolGuidance(const OpenAIRequest& request, const ModelGenerationContext& generationContext) {
+void MistralGenerationConfigBuilder::applyToolGuidance(const TextGenerationOptions& requestOptions, const ModelGenerationContext& generationContext) {
     using SOC = ov::genai::StructuredOutputConfig;
     auto calls = std::make_shared<SOC::TagsWithSeparator>();
     calls->separator = ", ";
     calls->at_least_one = true;
-    calls->stop_after_first = requiresNamedToolCall(request);
-    for (const auto& [name, schema] : request.toolNameSchemaMap) {
+    calls->stop_after_first = requiresNamedToolCall(requestOptions);
+    for (const auto& [name, schema] : requestOptions.toolSchemas) {
         // Allow optional header whitespace: requiring a space after "name": caused repeated <unk>
         // tokens in a Mistral probe; the relaxed header completed. The underlying cause is unconfirmed.
         auto content = std::make_shared<SOC::Concat>(std::vector<SOC::StructuralTag>{
             SOC::Regex(R"([ \t\r\n]*"name"[ \t\r\n]*:[ \t\r\n]*)"),
             SOC::ConstString(SOC::format_for_json(name)),
             SOC::Regex(R"([ \t\r\n]*,[ \t\r\n]*"arguments"[ \t\r\n]*:[ \t\r\n]*)"),
-            buildToolArgumentGrammar(schema.stringRepr)});
+            buildToolArgumentGrammar(schema)});
         calls->tags.emplace_back("{", content, "}");
     }
     auto tags = std::make_shared<SOC::TriggeredTags>();
     tags->triggers.push_back("[TOOL_CALLS]");
     tags->tags.emplace_back("[TOOL_CALLS][", calls, "]");
-    setToolGrammar(request, tags, generationContext);
+    setToolGrammar(requestOptions, tags, generationContext);
 }
 
 }  // namespace ovms

@@ -75,7 +75,7 @@ void BaseGenerationConfigBuilder::adjustConfigForDecodingMethod() {
         // TEMPORARY WORKAROUND: OpenVINO GenAI's DFlashDecodingImpl computes
         // draft_config.max_new_tokens = config.max_new_tokens + num_assistant_tokens, which
         // silently overflows (wraps to a tiny value) when max_new_tokens is left at its
-        // SIZE_MAX default (request has neither max_tokens nor a model-derived max_length).
+        // SIZE_MAX default (the request has neither max_tokens nor a model-derived max_length).
         // Remove once fixed upstream.
         if (config.max_new_tokens == std::numeric_limits<size_t>::max() && config.max_length == std::numeric_limits<size_t>::max()) {
             config.max_new_tokens = 1'000'000;
@@ -99,7 +99,7 @@ void BaseGenerationConfigBuilder::adjustConfigForDecodingMethod() {
         }
         // TEMPORARY WORKAROUND: OpenVINO GenAI's Gemma4 MTP strategy does
         // generated_tokens.reserve(config.get_max_new_tokens()), which crashes when
-        // max_new_tokens is left at its SIZE_MAX default (request has neither max_tokens
+        // max_new_tokens is left at its SIZE_MAX default (the request has neither max_tokens
         // nor a model-derived max_length). Remove once fixed upstream.
         if (config.max_new_tokens == std::numeric_limits<size_t>::max() && config.max_length == std::numeric_limits<size_t>::max()) {
             config.max_new_tokens = 1'000'000;
@@ -140,30 +140,30 @@ void BaseGenerationConfigBuilder::setStructuralTagsConfig(const ov::genai::Struc
     }
 }
 
-bool BaseGenerationConfigBuilder::requiresNamedToolCall(const OpenAIRequest& request) {
-    return request.toolChoice == ToolChoiceMode::NamedFunction;
+bool BaseGenerationConfigBuilder::requiresNamedToolCall(const TextGenerationOptions& requestOptions) {
+    return requestOptions.toolChoice == ToolChoiceMode::NamedFunction;
 }
 
-bool BaseGenerationConfigBuilder::shouldApplyToolGuidance(const OpenAIRequest& request) const {
-    const bool autoChoiceWithServerGuidance = enableToolGuidedGeneration && request.toolChoice == ToolChoiceMode::Auto;
-    const bool forcedToolChoice = request.toolChoice == ToolChoiceMode::Required || requiresNamedToolCall(request);
-    return supportsToolGuidance() && !request.toolNameSchemaMap.empty() &&
+bool BaseGenerationConfigBuilder::shouldApplyToolGuidance(const TextGenerationOptions& requestOptions) const {
+    const bool autoChoiceWithServerGuidance = enableToolGuidedGeneration && requestOptions.toolChoice == ToolChoiceMode::Auto;
+    const bool forcedToolChoice = requestOptions.toolChoice == ToolChoiceMode::Required || requiresNamedToolCall(requestOptions);
+    return supportsToolGuidance() && !requestOptions.toolSchemas.empty() &&
            (autoChoiceWithServerGuidance || forcedToolChoice);
 }
 
-bool BaseGenerationConfigBuilder::shouldApplyResponseFormatGuidance(const OpenAIRequest& request) {
-    return request.responseFormat.has_value();
+bool BaseGenerationConfigBuilder::shouldApplyResponseFormatGuidance(const TextGenerationOptions& requestOptions) {
+    return requestOptions.responseFormat.has_value();
 }
 
 // Applies shared call-count policy to format-specific tool tags and, when reasoning is unfinished,
 // composes the reasoning continuation before the tool grammar.
-void BaseGenerationConfigBuilder::setToolGrammar(const OpenAIRequest& request,
+void BaseGenerationConfigBuilder::setToolGrammar(const TextGenerationOptions& requestOptions,
     const std::shared_ptr<ov::genai::StructuredOutputConfig::TriggeredTags>& tags,
     const ModelGenerationContext& generationContext) {
     using SOC = ov::genai::StructuredOutputConfig;
     config.structured_output_config.emplace();
-    const bool namedChoice = requiresNamedToolCall(request);
-    tags->at_least_one = request.toolChoice == ToolChoiceMode::Required || namedChoice;
+    const bool namedChoice = requiresNamedToolCall(requestOptions);
+    tags->at_least_one = requestOptions.toolChoice == ToolChoiceMode::Required || namedChoice;
     tags->stop_after_first = namedChoice;
     const auto& reasoning = generationContext.reasoning;
     SOC::StructuralTag grammar = tags;
@@ -180,17 +180,17 @@ ov::genai::StructuredOutputConfig::StructuralTag BaseGenerationConfigBuilder::bu
 
 // Covers formats expressible as a trigger and begin/name/arguments/end markers; ToolCallFormat
 // supplies the differences between Hermes/Llama/Devstral without duplicating grammar assembly.
-void BaseGenerationConfigBuilder::setTaggedToolGrammar(const OpenAIRequest& request, const ToolCallFormat& format,
+void BaseGenerationConfigBuilder::setTaggedToolGrammar(const TextGenerationOptions& requestOptions, const ToolCallFormat& format,
     const ModelGenerationContext& generationContext) {
     using SOC = ov::genai::StructuredOutputConfig;
     auto tags = std::make_shared<SOC::TriggeredTags>();
     tags->triggers.push_back(format.trigger);
-    for (const auto& [name, schema] : request.toolNameSchemaMap) {
+    for (const auto& [name, schema] : requestOptions.toolSchemas) {
         const std::string encodedName = format.encodeFunctionNameAsJson ? SOC::format_for_json(name) : name;
         tags->tags.emplace_back(format.begin + encodedName + format.arguments,
-            buildToolArgumentGrammar(schema.stringRepr), format.end);
+            buildToolArgumentGrammar(schema), format.end);
     }
-    setToolGrammar(request, tags, generationContext);
+    setToolGrammar(requestOptions, tags, generationContext);
 }
 
 void BaseGenerationConfigBuilder::addStopString(const std::string& decodedStopString) {
@@ -207,41 +207,41 @@ void BaseGenerationConfigBuilder::unsetStructuredOutputConfig() {
     config.structured_output_config.reset();
 }
 
-void BaseGenerationConfigBuilder::applyToolGuidance(const OpenAIRequest&, const ModelGenerationContext&) {
+void BaseGenerationConfigBuilder::applyToolGuidance(const TextGenerationOptions&, const ModelGenerationContext&) {
 }
 
-void BaseGenerationConfigBuilder::configureStructuredGeneration(const OpenAIRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
-    const bool explicitToolChoice = request.toolChoice == ToolChoiceMode::Required || requiresNamedToolCall(request);
+void BaseGenerationConfigBuilder::configureStructuredGeneration(const TextGenerationOptions& requestOptions, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
+    const bool explicitToolChoice = requestOptions.toolChoice == ToolChoiceMode::Required || requiresNamedToolCall(requestOptions);
     if (explicitToolChoice && !supportsToolGuidance()) {
         throw ToolGuidanceRequestError("The selected tool parser cannot enforce the requested tool_choice");
     }
 
-    const bool toolGuidanceActive = shouldApplyToolGuidance(request);
-    if (toolGuidanceActive && shouldApplyResponseFormatGuidance(request)) {
+    const bool toolGuidanceActive = shouldApplyToolGuidance(requestOptions);
+    if (toolGuidanceActive && shouldApplyResponseFormatGuidance(requestOptions)) {
         throw ToolGuidanceRequestError("Tool-guided generation cannot be combined with response_format");
     }
 
     if (toolGuidanceActive) {
-        applyToolGuidance(request, generationContext);
-    } else if (shouldApplyResponseFormatGuidance(request)) {
-        applyResponseFormatGuidance(request, generationContext, reasoningParserName);
+        applyToolGuidance(requestOptions, generationContext);
+    } else if (shouldApplyResponseFormatGuidance(requestOptions)) {
+        applyResponseFormatGuidance(requestOptions, generationContext, reasoningParserName);
     } else {
         // No request-specific guidance; preserve model defaults.
     }
 }
 
-void BaseGenerationConfigBuilder::applyResponseFormatGuidance(const OpenAIRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
+void BaseGenerationConfigBuilder::applyResponseFormatGuidance(const TextGenerationOptions& requestOptions, const ModelGenerationContext& generationContext, const std::string& reasoningParserName) {
     using SOC = ov::genai::StructuredOutputConfig;
     const auto& reasoningContext = generationContext.reasoning;
     config.structured_output_config.emplace();
-    SOC::StructuralTag answerFormat = *request.responseFormat;
+    SOC::StructuralTag answerFormat = *requestOptions.responseFormat;
     // TODO: Hardcoded for qwen3 now - should be generalized
     const bool shouldAllowReasoningWithResponseFormat = reasoningParserName == "qwen3" && !reasoningContext.completedInPrompt &&
                                                         !reasoningContext.begin.empty() && !reasoningContext.end.empty() &&
-                                                        (reasoningContext.implicitStart || request.enableThinking.value_or(true));
+                                                        (reasoningContext.implicitStart || requestOptions.enableThinking.value_or(true));
     if (shouldAllowReasoningWithResponseFormat) {
         rapidjson::Document format;
-        format.Parse(request.responseFormat->c_str());
+        format.Parse(requestOptions.responseFormat->c_str());
         if (format.HasParseError() || !format.IsObject() || !format.HasMember("format")) {
             throw ResponseFormatInvariantError("Expected response format converter to produce a structural tag with a format member");
         }
@@ -264,67 +264,63 @@ void BaseGenerationConfigBuilder::applyResponseFormatGuidance(const OpenAIReques
     setStructuralTagsConfig(answerFormat);
 }
 
-void BaseGenerationConfigBuilder::parseConfigFromRequest(const OpenAIRequest& request) {
+void BaseGenerationConfigBuilder::parseConfigFromRequest(const TextGenerationOptions& requestOptions) {
     // Generic
     config.apply_chat_template = false;  // template is applied on the serving side
-    config.priority = request.serviceTier == OpenAIServiceTier::FAST ? 1 : 0;
-    if (request.promptCacheOptions.has_value()) {
-        ov::genai::CacheRetentionConfig cacheRetention;
-        cacheRetention.priority = request.serviceTier == OpenAIServiceTier::FAST ? 1 : 0;
-        cacheRetention.ttl = request.promptCacheOptions->ttl;
-        config.cache_retention = cacheRetention;
-    }
-    if (request.maxTokens.has_value())
-        config.max_new_tokens = request.maxTokens.value();
-    if (request.maxModelLength.has_value())
-        config.max_length = request.maxModelLength.value();
-    if (request.ignoreEOS.has_value())
-        config.ignore_eos = request.ignoreEOS.value();
+    config.priority = requestOptions.priority;
+    if (requestOptions.cacheRetention.has_value())
+        config.cache_retention = requestOptions.cacheRetention;
+    if (requestOptions.maxTokens.has_value())
+        config.max_new_tokens = requestOptions.maxTokens.value();
+    if (requestOptions.maxModelLength.has_value())
+        config.max_length = requestOptions.maxModelLength.value();
+    if (requestOptions.ignoreEOS.has_value())
+        config.ignore_eos = requestOptions.ignoreEOS.value();
 
-    config.echo = request.echo;
+    config.echo = requestOptions.echo;
 
     // Beam search specific
     config.num_beam_groups = 1;  // OpenAI hardcoded
     config.num_beams = 1;        // OpenAI hardcoded
     config.no_repeat_ngram_size = std::numeric_limits<size_t>::max();
 
-    if (request.bestOf.has_value())
-        config.num_beams = request.bestOf.value();
+    if (requestOptions.bestOf.has_value())
+        config.num_beams = requestOptions.bestOf.value();
 
     // TODO: stop_criteria = ?
-    if (request.numReturnSequences.has_value())
-        config.num_return_sequences = request.numReturnSequences.value();
-    if (request.repetitionPenalty.has_value())
-        config.repetition_penalty = request.repetitionPenalty.value();
-    if (request.lengthPenalty.has_value())
-        config.length_penalty = request.lengthPenalty.value();
+    if (requestOptions.numReturnSequences.has_value())
+        config.num_return_sequences = requestOptions.numReturnSequences.value();
+    if (requestOptions.repetitionPenalty.has_value())
+        config.repetition_penalty = requestOptions.repetitionPenalty.value();
+    if (requestOptions.lengthPenalty.has_value())
+        config.length_penalty = requestOptions.lengthPenalty.value();
     // TODO: no_repeat_ngram_size = ?
     // TODO: early_finish = ?
 
     // Multinomial sampling specific
-    if (request.temperature.has_value())
-        config.temperature = request.temperature.value();
-    if (request.topK.has_value())
-        config.top_k = (request.topK.value() == -1) ? std::numeric_limits<size_t>::max() : static_cast<size_t>(request.topK.value());
-    if (request.topP.has_value())
-        config.top_p = request.topP.value();
-    if (request.minP.has_value())
-        config.min_p = request.minP.value();
-    if (request.seed.has_value())
-        config.rng_seed = request.seed.value();
-    if (request.stop.has_value())
-        config.stop_strings = request.stop.value();
-    if (request.includeStopStrInOutput.has_value())
-        config.include_stop_str_in_output = request.includeStopStrInOutput.value();
-    if (request.frequencyPenalty.has_value())
-        config.frequency_penalty = request.frequencyPenalty.value();
-    if (request.presencePenalty.has_value())
-        config.presence_penalty = request.presencePenalty.value();
+    if (requestOptions.temperature.has_value())
+        config.temperature = requestOptions.temperature.value();
+    if (requestOptions.topK.has_value())
+        config.top_k = (requestOptions.topK.value() == -1) ? std::numeric_limits<size_t>::max() : static_cast<size_t>(requestOptions.topK.value());
+    if (requestOptions.topP.has_value())
+        config.top_p = requestOptions.topP.value();
+    if (requestOptions.minP.has_value())
+        config.min_p = requestOptions.minP.value();
+    if (requestOptions.seed.has_value())
+        config.rng_seed = requestOptions.seed.value();
+    if (requestOptions.stop.has_value())
+        config.stop_strings = requestOptions.stop.value();
+    if (requestOptions.includeStopStrInOutput.has_value())
+        config.include_stop_str_in_output = requestOptions.includeStopStrInOutput.value();
+    if (requestOptions.frequencyPenalty.has_value())
+        config.frequency_penalty = requestOptions.frequencyPenalty.value();
+    if (requestOptions.presencePenalty.has_value())
+        config.presence_penalty = requestOptions.presencePenalty.value();
     config.do_sample = config.temperature > 0.0f && config.num_beams == 1;
 
     // Apply multinomial sampling defaults when not explicitly set
     if (config.do_sample) {
-        if (!request.topK.has_value() && config.top_k == std::numeric_limits<size_t>::max()) {
+        if (!requestOptions.topK.has_value() && config.top_k == std::numeric_limits<size_t>::max()) {
             config.top_k = 40;
             SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Defaulting top_k to 40 for multinomial sampling.");
         }
@@ -332,7 +328,7 @@ void BaseGenerationConfigBuilder::parseConfigFromRequest(const OpenAIRequest& re
         // Note: rng_seed from generation_config.json is not honoured — only an explicit per-request
         // seed produces deterministic output.
         // Use a thread_local mt19937 seeded once via std::random_device to avoid per-request overhead.
-        if (!request.seed.has_value()) {
+        if (!requestOptions.seed.has_value()) {
             static thread_local std::mt19937 rng{std::random_device{}()};
             size_t seed = 0;
             while (seed == 0)
@@ -342,18 +338,18 @@ void BaseGenerationConfigBuilder::parseConfigFromRequest(const OpenAIRequest& re
         }
     }
 
-    if (request.logprobschat || request.logprobs)
+    if (requestOptions.returnLogprobs)
         config.logprobs = 1;
     // Assisted decoding specific
-    if (request.numAssistantTokens.has_value())
-        config.num_assistant_tokens = request.numAssistantTokens.value();
-    if (request.assistantConfidenceThreshold.has_value())
-        config.assistant_confidence_threshold = request.assistantConfidenceThreshold.value();
-    if (request.maxNgramSize.has_value())
-        config.max_ngram_size = request.maxNgramSize.value();
-    if (request.branchingFactor.has_value())
-        config.branching_factor = request.branchingFactor.value();
-    if (request.treeDepth.has_value())
-        config.tree_depth = request.treeDepth.value();
+    if (requestOptions.numAssistantTokens.has_value())
+        config.num_assistant_tokens = requestOptions.numAssistantTokens.value();
+    if (requestOptions.assistantConfidenceThreshold.has_value())
+        config.assistant_confidence_threshold = requestOptions.assistantConfidenceThreshold.value();
+    if (requestOptions.maxNgramSize.has_value())
+        config.max_ngram_size = requestOptions.maxNgramSize.value();
+    if (requestOptions.branchingFactor.has_value())
+        config.branching_factor = requestOptions.branchingFactor.value();
+    if (requestOptions.treeDepth.has_value())
+        config.tree_depth = requestOptions.treeDepth.value();
 }
 }  // namespace ovms
