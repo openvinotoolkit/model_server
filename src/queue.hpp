@@ -42,13 +42,14 @@ public:
         std::promise<int> idleStreamPromise;
         std::future<int> idleStreamFuture = idleStreamPromise.get_future();
         std::unique_lock<std::mutex> lk(front_mut);
+        std::unique_lock<std::mutex> queueLock(queue_mutex);
         if (streams[front_idx] < 0) {  // we need to wait for any idle stream to be returned
-            std::unique_lock<std::mutex> queueLock(queue_mutex);
             promises.push(std::move(idleStreamPromise));
         } else {  // we can give idle stream right away
             value = streams[front_idx];
             streams[front_idx] = -1;  // negative value indicate consumed vector index
             front_idx = (front_idx + 1) % streams.size();
+            queueLock.unlock();
             lk.unlock();
             idleStreamPromise.set_value(value);
         }
