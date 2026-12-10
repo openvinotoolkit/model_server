@@ -18,6 +18,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <limits>
 #include <optional>
@@ -41,6 +42,7 @@
 #pragma warning(pop)
 
 #include "../../http_rest_api_handler.hpp"
+#include "../../http_frontend/http_client_connection.hpp"
 #include "../../config.hpp"
 #include "../../http_status_code.hpp"
 #include "../../json_parser.hpp"
@@ -260,6 +262,64 @@ TEST_F(LLMCompletionMetricsTest, FailedPartialResponseDoesNotRecordCompletionMet
     EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_generated_tokens_total{name=\"model\",node=\"llm\"} 0\n"));
     EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_ttft_milliseconds_count{name=\"model\",node=\"llm\"} 0\n"));
     EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_tpot_milliseconds_count{name=\"model\",node=\"llm\"} 0\n"));
+}
+
+TEST(ContinuousBatchingServableTest, CancellationDuringReadDoesNotAccessIncompleteMetrics) {
+    ov::genai::ContinuousBatchingPipeline pipeline(
+        getGenericFullPathForSrcTest("/ovms/src/test/llm_testing/mzeglars/dummy-cyclic-gpt2-ov"),
+        ov::genai::SchedulerConfig{}, "CPU");
+    const auto inputIds = pipeline.get_tokenizer().encode("Keep generating tokens.").input_ids;
+    ov::genai::GenerationConfig generationConfig;
+    generationConfig.max_new_tokens = 64;
+    generationConfig.ignore_eos = true;
+    ContinuousBatchingServable servable;
+    uint64_t requestId = 0;
+    for (const bool streaming : {false, true}) {
+        for (const bool cancel : {false, true}) {
+            SCOPED_TRACE(streaming ? "streaming" : "unary");
+            SCOPED_TRACE(cancel ? "cancel" : "stop");
+            auto context = std::make_shared<ContinuousBatchingServableExecutionContext>();
+            context->generationHandle = pipeline.add_request(requestId++, inputIds, generationConfig);
+            for (size_t step = 0; step < 3; ++step) {
+                pipeline.step();
+                while (context->generationHandle->can_read()) {
+                    context->generationHandle->read();
+                }
+            }
+            ASSERT_EQ(context->generationHandle->get_status(), ov::genai::GenerationStatus::RUNNING);
+
+            auto writer = std::make_shared<MockedServerRequestInterface>();
+            context->payload.client = std::make_shared<HttpClientConnection>(writer);
+            std::promise<void> readStarted;
+            auto readStartedFuture = readStarted.get_future();
+            EXPECT_CALL(*writer, IsDisconnected()).WillOnce([&readStarted]() {
+                readStarted.set_value();
+                return false;
+            });
+            std::shared_ptr<GenAiServableExecutionContext> baseContext = context;
+            auto result = std::async(std::launch::async, [&]() {
+                return streaming ? servable.readPartialExecutionResults(baseContext) : servable.readCompleteExecutionResults(baseContext);
+            });
+            const auto started = readStartedFuture.wait_for(std::chrono::seconds(5));
+            const auto pending = result.wait_for(std::chrono::milliseconds(100));
+            // No executor step runs until the reader has handled cancellation, so metrics remain unavailable.
+            if (cancel) {
+                context->generationHandle->cancel();
+            } else {
+                context->generationHandle->stop();
+            }
+            EXPECT_EQ(started, std::future_status::ready);
+            EXPECT_EQ(pending, std::future_status::timeout);
+            EXPECT_NO_THROW({
+                EXPECT_EQ(result.get().code(), absl::StatusCode::kCancelled);
+            });
+            EXPECT_EQ(context->perfMetrics, nullptr);
+            EXPECT_TRUE(context->generationOutputs.empty());
+            while (pipeline.has_non_finished_requests()) {
+                pipeline.step();
+            }
+        }
+    }
 }
 
 TEST(VideoInputConfigTest, RejectsInvalidValues) {

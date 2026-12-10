@@ -171,7 +171,8 @@ absl::Status ContinuousBatchingServable::readCompleteExecutionResults(std::share
     }
 
     cbExecutionContext->generationOutputs = cbExecutionContext->generationHandle->read_all();
-    if (cbExecutionContext->generationHandle->get_status() == ov::genai::GenerationStatus::STOP) {
+    const auto generationStatus = cbExecutionContext->generationHandle->get_status();
+    if (generationStatus == ov::genai::GenerationStatus::STOP || generationStatus == ov::genai::GenerationStatus::CANCEL) {
         return absl::CancelledError();
     }
     if (cbExecutionContext->generationOutputs.size() == 0) {
@@ -188,7 +189,8 @@ absl::Status ContinuousBatchingServable::readPartialExecutionResults(std::shared
     }
     // Streaming scenario
     // Each iteration is single execution of Process() method in the calculator
-    if (cbExecutionContext->generationHandle->get_status() == ov::genai::GenerationStatus::STOP) {
+    const auto generationStatus = cbExecutionContext->generationHandle->get_status();
+    if (generationStatus == ov::genai::GenerationStatus::STOP || generationStatus == ov::genai::GenerationStatus::CANCEL) {
         return absl::CancelledError();
     }
 
@@ -196,6 +198,10 @@ absl::Status ContinuousBatchingServable::readPartialExecutionResults(std::shared
         // Subsequent iteration
         OVMS_PROFILE_SCOPE("Generation of subsequent streaming response");
         ov::genai::GenerationOutputs generationOutputs = cbExecutionContext->generationHandle->read();
+        const auto statusAfterRead = cbExecutionContext->generationHandle->get_status();
+        if (statusAfterRead == ov::genai::GenerationStatus::STOP || statusAfterRead == ov::genai::GenerationStatus::CANCEL) {
+            return absl::CancelledError();
+        }
         RET_CHECK(generationOutputs.size() <= 1);  // TODO: Support multiple generations
         if (generationOutputs.size() == 0) {
             cbExecutionContext->generationOutputs = {prepareEmptyStopReasonOutput()};
