@@ -128,6 +128,7 @@ void queryMemory(GpuMemoryInfo& info, zes_device_handle_t device, const detail::
     }
     uint64_t total = 0;
     uint64_t free = 0;
+    uint64_t sharedMemoryStateSize = 0;
     bool capacityKnown = true;
     bool freeKnown = true;
     bool rootMemory = false;
@@ -171,8 +172,11 @@ void queryMemory(GpuMemoryInfo& info, zes_device_handle_t device, const detail::
         }
         capacityKnown &= properties.physicalSize != 0;
         total += properties.physicalSize;
-        if (result == ZE_RESULT_SUCCESS)
+        if (result == ZE_RESULT_SUCCESS) {
             free += state.free;
+            if (info.sharedMemory)
+                sharedMemoryStateSize = state.size;
+        }
     }
     if (selectedModules == 0) {
         info.reason = "No supported global memory modules reported by Sysman";
@@ -182,6 +186,8 @@ void queryMemory(GpuMemoryInfo& info, zes_device_handle_t device, const detail::
         info.totalPhysicalBytes = total;
     if (freeKnown) {
         info.availablePhysicalBytes = free;
+        if (info.sharedMemory)
+            info.sharedMemoryStateSizeBytes = sharedMemoryStateSize;
         info.status = GpuMemoryStatus::AVAILABLE;
         info.reason = capacityKnown ? "" : "Physical capacity is unknown";
     }
@@ -386,6 +392,7 @@ GpuMemoryInfoResult collectGpuMemoryInfo(std::vector<GpuMemoryInfo> devices, con
     for (auto& info : output.devices) {
         info.totalPhysicalBytes.reset();
         info.availablePhysicalBytes.reset();
+        info.sharedMemoryStateSizeBytes.reset();
         info.status = GpuMemoryStatus::UNAVAILABLE;
         info.reason.clear();
         info.sharedMemory = info.deviceType == GpuDeviceType::INTEGRATED;

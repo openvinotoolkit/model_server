@@ -58,6 +58,7 @@ using ovms::GpuMemoryStatus;
 struct MemoryModule {
     uint64_t size = 1024;
     uint64_t free = 512;
+    uint64_t stateSize = 768;
     bool tile = false;
     zes_mem_loc_t location = ZES_MEM_LOC_DEVICE;
     zes_mem_type_t type = ZES_MEM_TYPE_DDR;
@@ -187,7 +188,7 @@ protected:
         EXPECT_EQ(output->pNext, nullptr);
         const auto* memory = reinterpret_cast<MemoryModule*>(module);
         output->free = memory->free;
-        output->size = 1;
+        output->size = memory->stateSize;
         return memory->stateResult;
     }
     static ze_result_t ZE_APICALL engineGroups(zes_device_handle_t device, uint32_t* count, zes_engine_handle_t* handles) {
@@ -225,6 +226,7 @@ TEST_F(GpuMemoryInfoTest, PhysicalCapacityAndLiveFreeBytes) {
     ASSERT_EQ(result.devices.size(), 1);
     EXPECT_EQ(result.devices[0].totalPhysicalBytes, 1024);
     EXPECT_EQ(result.devices[0].availablePhysicalBytes, 512);
+    EXPECT_FALSE(result.devices[0].sharedMemoryStateSizeBytes);
     physical[0].modules[0].free = 0;
     result = collect();
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::AVAILABLE);
@@ -242,7 +244,18 @@ TEST_F(GpuMemoryInfoTest, MapsReorderedMixedCardsByUuid) {
     EXPECT_FALSE(result.devices[0].sharedMemory);
     EXPECT_EQ(result.devices[1].deviceId, "GPU.1");
     EXPECT_EQ(result.devices[1].availablePhysicalBytes, 128);
+    EXPECT_EQ(result.devices[1].sharedMemoryStateSizeBytes, 768);
     EXPECT_TRUE(result.devices[1].sharedMemory);
+}
+
+TEST_F(GpuMemoryInfoTest, SharedMemoryStateSizeIsReportedOnlyOnSuccess) {
+    physical[0].modules[0].location = ZES_MEM_LOC_SYSTEM;
+    physical[0].modules[0].stateSize = 0;
+    auto result = collect({identity(1, GpuDeviceType::INTEGRATED)});
+    EXPECT_EQ(result.devices[0].sharedMemoryStateSizeBytes, 0);
+    physical[0].modules[0].stateResult = ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+    result = collect({identity(1, GpuDeviceType::INTEGRATED)});
+    EXPECT_FALSE(result.devices[0].sharedMemoryStateSizeBytes);
 }
 
 TEST_F(GpuMemoryInfoTest, MissingSymbolsAndInitializationFailuresAreExplicit) {
