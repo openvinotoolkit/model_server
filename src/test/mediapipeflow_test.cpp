@@ -15,6 +15,7 @@
 //*****************************************************************************
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <limits>
@@ -4796,20 +4797,21 @@ TEST(MediapipeGraphMetricsProvider, LegacyLlmNodeRegistersNoLlmMetrics) {
 
 TEST(MediapipeGraphConfigExecutionPriority, ParsedFromConfigAndChangeDoesNotRequireReload) {
     auto parse = [](const char* json, ovms::MediapipeGraphConfig& config) {
+        config.setRootDirectoryPath(std::filesystem::temp_directory_path().string() + ovms::FileSystem::getOsSeparator());
         rapidjson::Document doc;
         doc.Parse(json);
         return config.parseNode(doc);
     };
     ovms::MediapipeGraphConfig defaultPriority;
-    ASSERT_EQ(parse(R"({"name": "llm", "base_path": "/models/llm"})", defaultPriority), ovms::StatusCode::OK);
+    ASSERT_EQ(parse(R"({"name": "llm", "base_path": "llm"})", defaultPriority), ovms::StatusCode::OK);
     EXPECT_EQ(defaultPriority.getExecutionPriority(), 5);
 
     ovms::MediapipeGraphConfig highPriority;
-    ASSERT_EQ(parse(R"({"name": "llm", "base_path": "/models/llm", "execution_priority": 10})", highPriority), ovms::StatusCode::OK);
+    ASSERT_EQ(parse(R"({"name": "llm", "base_path": "llm", "execution_priority": 10})", highPriority), ovms::StatusCode::OK);
     EXPECT_EQ(highPriority.getExecutionPriority(), 10);
     // Applied live through the device execution registry, so slow LLM graph reload is avoided.
     EXPECT_FALSE(defaultPriority.isReloadRequired(highPriority));
 
     ovms::MediapipeGraphConfig invalid;
-    EXPECT_EQ(parse(R"({"name": "llm", "base_path": "/models/llm", "execution_priority": "high"})", invalid), ovms::StatusCode::JSON_INVALID);
+    EXPECT_EQ(parse(R"({"name": "llm", "base_path": "llm", "execution_priority": "high"})", invalid), ovms::StatusCode::JSON_INVALID);
 }
