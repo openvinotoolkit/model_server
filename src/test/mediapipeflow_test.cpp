@@ -47,6 +47,7 @@
 #pragma GCC diagnostic pop
 
 #include "../config.hpp"
+#include "../filesystem/filesystem.hpp"
 #include "../grpcservermodule.hpp"
 #include "../http_frontend/http_graph_executor_impl.hpp"
 #include "../http_rest_api_handler.hpp"
