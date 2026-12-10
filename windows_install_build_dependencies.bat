@@ -178,6 +178,10 @@ if "!output_user_root!" neq "opt" (
 :: An explicitly supplied Windows checksum (environment, before versions.mk is loaded) is used as the generic one.
 if "%GENAI_PACKAGE_SHA256%"=="" if defined GENAI_PACKAGE_SHA256_WINDOWS set "GENAI_PACKAGE_SHA256=%GENAI_PACKAGE_SHA256_WINDOWS%"
 
+:: Remember whether the Windows package URL was supplied from outside (before versions.mk defaults are loaded).
+set "genai_url_win_supplied="
+if defined GENAI_PACKAGE_URL_WINDOWS set "genai_url_win_supplied=1"
+
 :: Load dependency version defaults from shared versions.mk (only sets variables not already in environment).
 :: Each line is "VAR ?= VALUE": token 1 = name, token 2 = ?= (skipped), token 3 = value.
 for /f "usebackq eol=# tokens=1,3" %%A in ("%~dp0versions.mk") do (
@@ -209,14 +213,17 @@ if "%GENAI_PACKAGE_URL%"=="" (
     echo [ERROR] GENAI_PACKAGE_URL is not set. Ensure versions.mk was loaded or set GENAI_PACKAGE_URL/GENAI_PACKAGE_URL_WINDOWS in the environment.
     exit /b 1
 )
-:: If GENAI_PACKAGE_URL was overridden (e.g. by CI) and no SHA256 was given, the hash from versions.mk is stale.
-:: In that case use the hash published next to the package.
+:: If the package URL was overridden (GENAI_PACKAGE_URL or GENAI_PACKAGE_URL_WINDOWS) and no SHA256 was given,
+:: the hash from versions.mk is stale. In that case use the hash published next to the package.
 if "%GENAI_PACKAGE_SHA256%"=="" (
-    if /I "%GENAI_PACKAGE_URL%"=="%GENAI_PACKAGE_URL_WINDOWS%" (
-        set "GENAI_PACKAGE_SHA256=%GENAI_PACKAGE_SHA256_WINDOWS%"
-    ) else (
+    set "genai_fetch_sha="
+    if defined genai_url_win_supplied set "genai_fetch_sha=1"
+    if /I not "%GENAI_PACKAGE_URL%"=="%GENAI_PACKAGE_URL_WINDOWS%" set "genai_fetch_sha=1"
+    if defined genai_fetch_sha (
         echo [INFO] GENAI_PACKAGE_URL overridden, fetching %GENAI_PACKAGE_URL%.sha256
         for /f "usebackq tokens=1" %%S in (`curl -sfL --connect-timeout 10 --max-time 30 --retry 2 "%GENAI_PACKAGE_URL%.sha256"`) do if not defined GENAI_PACKAGE_SHA256 set "GENAI_PACKAGE_SHA256=%%S"
+    ) else (
+        set "GENAI_PACKAGE_SHA256=%GENAI_PACKAGE_SHA256_WINDOWS%"
     )
 )
 if "%GENAI_PACKAGE_SHA256%"=="" (
