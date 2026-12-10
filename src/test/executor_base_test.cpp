@@ -92,18 +92,6 @@ struct FakeExecutor : public Executor<FakeRequest> {
     }
 };
 
-// Failed executors are recorded process-wide for the server liveness, so a test that fails an executor
-// must not leave the record behind for the tests that follow it.
-class ClearExecutorFailureRegistry : public ::testing::EmptyTestEventListener {
-    void OnTestEnd(const ::testing::TestInfo&) override {
-        ExecutorFailureRegistry::instance().clear();
-    }
-};
-const bool clearRegistryListenerRegistered = [] {
-    ::testing::UnitTest::GetInstance()->listeners().Append(new ClearExecutorFailureRegistry);
-    return true;
-}();
-
 }  // namespace
 
 TEST(ExecutorFailureStateTest, MarkFailedIsReportedOnlyOnce) {
@@ -235,78 +223,6 @@ TEST_F(ExecutorWrapperFailureTest, HealthyExecutorProcessesRequests) {
     ASSERT_TRUE(isReady(context->finished));
     EXPECT_TRUE(context->success);
     EXPECT_FALSE(wrapper.isFailed());
-}
-
-TEST(ExecutorFailureRegistryTest, FailedStateIsReportedUntilReset) {
-    auto& registry = ExecutorFailureRegistry::instance();
-    registry.clear();
-    ExecutorFailureState state;
-    EXPECT_FALSE(registry.anyFailed());
-    ASSERT_TRUE(state.markFailed("step failed"));
-    EXPECT_TRUE(registry.anyFailed());
-    ASSERT_EQ(registry.reasons().size(), 1u);
-    EXPECT_EQ(registry.reasons()[0], "step failed");
-
-    state.reset();
-    EXPECT_FALSE(state.isFailed());
-    EXPECT_FALSE(registry.anyFailed());
-    EXPECT_TRUE(state.markFailed("failed again"));
-    EXPECT_TRUE(registry.anyFailed());
-}
-
-TEST(ExecutorFailureRegistryTest, SecondMarkFailedDoesNotAddAnotherEntry) {
-    auto& registry = ExecutorFailureRegistry::instance();
-    registry.clear();
-    ExecutorFailureState state;
-    state.markFailed("first");
-    state.markFailed("second");
-    EXPECT_EQ(registry.reasons().size(), 1u);
-    state.reset();
-    EXPECT_FALSE(registry.anyFailed());
-}
-
-TEST(ExecutorFailureRegistryTest, EveryFailedExecutorIsTrackedIndependently) {
-    auto& registry = ExecutorFailureRegistry::instance();
-    registry.clear();
-    ExecutorFailureState first;
-    ExecutorFailureState second;
-    first.markFailed("a");
-    second.markFailed("b");
-    first.reset();
-    EXPECT_TRUE(registry.anyFailed());
-    second.reset();
-    EXPECT_FALSE(registry.anyFailed());
-}
-
-TEST(ExecutorFailureRegistryTest, FailureOutlivesTheDestroyedExecutorState) {
-    auto& registry = ExecutorFailureRegistry::instance();
-    registry.clear();
-    {
-        ExecutorFailureState state;
-        state.markFailed("servable was unloaded after failure");
-    }
-    EXPECT_TRUE(registry.anyFailed());
-    registry.clear();
-    EXPECT_FALSE(registry.anyFailed());
-}
-
-TEST_F(ExecutorWrapperFailureTest, ExecutorThreadFailureIsVisibleInRegistry) {
-    ExecutorFailureRegistry::instance().clear();
-    ExecutorWrapper<FakeExecutor> wrapper(logger, executor);
-    auto context = std::make_shared<FakeContext>();
-    ASSERT_TRUE(wrapper.addRequest(context).ok());
-    ASSERT_TRUE(isReady(context->finished));
-    EXPECT_TRUE(ExecutorFailureRegistry::instance().anyFailed());
-}
-
-TEST_F(ExecutorWrapperFailureTest, HealthyExecutorIsNotInRegistry) {
-    ExecutorFailureRegistry::instance().clear();
-    executor->shouldThrow = false;
-    ExecutorWrapper<FakeExecutor> wrapper(logger, executor);
-    auto context = std::make_shared<FakeContext>();
-    ASSERT_TRUE(wrapper.addRequest(context).ok());
-    ASSERT_TRUE(isReady(context->finished));
-    EXPECT_FALSE(ExecutorFailureRegistry::instance().anyFailed());
 }
 
 TEST(ExecutorFailureStatusMappingTest, FailedExecutorIsUnavailableForGrpcClients) {

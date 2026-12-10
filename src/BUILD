@@ -836,7 +836,6 @@ ovms_cc_library(
             "//src/mediapipe_internal:pipelinedefinitionstatus",
             "ovms_exit_codes",
             "libovms_execution_context",
-            "executor_base",
             "executingstreamidguard",
             "//src/filesystem:libovmsfilesystem",
             "//src/filesystem:libovmsfilesystemfactory_h",

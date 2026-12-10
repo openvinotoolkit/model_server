@@ -56,7 +56,6 @@
 #include "cli_parser.hpp"
 #include "config.hpp"
 #include "curl_global_initializer.hpp"
-#include "executor_failure.hpp"
 #include "grpcservermodule.hpp"
 #include "http_server.hpp"
 #include "httpservermodule.hpp"
@@ -255,11 +254,6 @@ bool Server::isLive(const std::string& moduleName) const {
     if (ModuleState::INITIALIZED != it->second->getState()) {
         return false;
     }
-    // A failed executor cannot recover on its own, so the process has to be restarted.
-    if (ExecutorFailureRegistry::instance().anyFailed()) {
-        SPDLOG_DEBUG("Server is not live, {} executor(s) in the failed state", ExecutorFailureRegistry::instance().reasons().size());
-        return false;
-    }
     return true;
 }
 
@@ -416,7 +410,6 @@ Status Server::startModules(ovms::Config& config) {
     // that's why we delay starting the servable until the very end while we need to create it before
     // GRPC & REST
     Status status;
-    ExecutorFailureRegistry::instance().clear();  // executors of a previous run in this process are gone
     bool inserted = false;
     auto it = modules.end();
     if (config.getServerSettings().serverMode == UNKNOWN_MODE) {

@@ -19,8 +19,6 @@ The API includes following endpoints:
 ## Server Live API
 Gets information about server liveness. Server is alive when communication channel can be established successfully.
 
-**Note**: After an LLM executor has failed (for example because of an exception during text generation), the server reports `live: false` until it is restarted. Requests to the affected model get `UNAVAILABLE` in the meantime. Other models keep serving, and the readiness endpoint is not affected.
-
 Check KServe documentation for more [details](https://github.com/kserve/kserve/blob/master/docs/predict-api/v2/required_api.md#server-live-1).
 
 ## Server Ready API

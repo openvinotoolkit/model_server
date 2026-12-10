@@ -16,16 +16,13 @@
 #pragma once
 
 #include <cstddef>
-#include <cstdint>
 #include <future>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <queue>
 #include <stdexcept>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include <spdlog/spdlog.h>
 
@@ -33,58 +30,10 @@
 
 namespace ovms {
 
-// Process-wide record of executors that are in the failed state. The server reports itself as not live
-// while it is not empty, because a failed executor cannot recover on its own.
-// Entries stay after the failed executor (or its servable) is destroyed: the failed state ends only with reset()
-// of the state that created it, or when the server is (re)started. A future reload can reuse reset() for this.
-class ExecutorFailureRegistry {
-    mutable std::mutex mutex;
-    std::map<uint64_t, std::string> failures;
-    uint64_t nextId{1};
-
-public:
-    static ExecutorFailureRegistry& instance() {
-        static ExecutorFailureRegistry registry;
-        return registry;
-    }
-
-    uint64_t add(std::string reason) {
-        std::lock_guard<std::mutex> lock(mutex);
-        const uint64_t id = nextId++;
-        failures.emplace(id, std::move(reason));
-        return id;
-    }
-
-    void remove(uint64_t id) {
-        std::lock_guard<std::mutex> lock(mutex);
-        failures.erase(id);
-    }
-
-    bool anyFailed() const {
-        std::lock_guard<std::mutex> lock(mutex);
-        return !failures.empty();
-    }
-
-    std::vector<std::string> reasons() const {
-        std::lock_guard<std::mutex> lock(mutex);
-        std::vector<std::string> result;
-        for (const auto& [id, reason] : failures) {
-            result.push_back(reason);
-        }
-        return result;
-    }
-
-    void clear() {
-        std::lock_guard<std::mutex> lock(mutex);
-        failures.clear();
-    }
-};
-
 class ExecutorFailureState {
     mutable std::mutex mutex;
     bool failed{false};
     std::string reason;
-    uint64_t registryId{0};
 
 public:
     // Returns true only for the call that moved the state from healthy to failed.
@@ -95,20 +44,7 @@ public:
         }
         failed = true;
         reason = std::move(failureReason);
-        registryId = ExecutorFailureRegistry::instance().add(reason);
         return true;
-    }
-
-    // Leaves the failed state and stops reporting it to the server liveness. Meant for a successful recovery.
-    void reset() {
-        std::lock_guard<std::mutex> lock(mutex);
-        if (!failed) {
-            return;
-        }
-        ExecutorFailureRegistry::instance().remove(registryId);
-        failed = false;
-        reason.clear();
-        registryId = 0;
     }
 
     bool isFailed() const {
