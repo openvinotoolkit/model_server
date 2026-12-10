@@ -14,11 +14,16 @@
 // limitations under the License.
 //*****************************************************************************
 
+#include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
+#include <future>
+#include <optional>
 #include <random>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -131,4 +136,177 @@ TEST(OVInferRequestQueue, AsyncGetInferRequest) {
     EXPECT_EQ(std::future_status::ready, secondStreamRequest.wait_for(std::chrono::microseconds(1)));
     const int secondStreamId = secondStreamRequest.get();
     EXPECT_EQ(firstStreamId, secondStreamId);
+}
+
+TEST(OVInferRequestQueue, SingleSlotConcurrentGetAndReturnNoLostWakeup) {
+    ov::Core ieCore;
+    auto model = ieCore.read_model(DUMMY_MODEL_PATH);
+    ov::CompiledModel compiledModel = ieCore.compile_model(model, "CPU");
+    ovms::OVInferRequestsQueue inferRequestsQueue(compiledModel, 1);
+
+    constexpr int64_t rounds = 500'000;
+    std::atomic<int64_t> go{0};
+    std::atomic<int> done{0};
+    std::future<int> streamFuture;
+    int heldStreamId = inferRequestsQueue.getIdleStream().get();
+    int64_t lostWakeups = 0;
+
+    std::thread requester([&] {
+        for (int64_t r = 0; r < rounds; ++r) {
+            while (go.load(std::memory_order_acquire) < 2 * r + 1) {
+                std::this_thread::yield();
+            }
+            streamFuture = inferRequestsQueue.getIdleStream();
+            done.fetch_add(1, std::memory_order_acq_rel);
+            while (go.load(std::memory_order_acquire) < 2 * r + 2) {
+                std::this_thread::yield();
+            }
+        }
+    });
+
+    for (int64_t r = 0; r < rounds; ++r) {
+        done.store(0, std::memory_order_release);
+        go.store(2 * r + 1, std::memory_order_release);
+        inferRequestsQueue.returnStream(heldStreamId);
+        while (done.load(std::memory_order_acquire) != 1) {
+            std::this_thread::yield();
+        }
+        if (streamFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            ++lostWakeups;
+            // Rescue the orphaned slot so the parked requester wakes up and the test does not hang.
+            int rescueStreamId = inferRequestsQueue.getIdleStream().get();
+            inferRequestsQueue.returnStream(rescueStreamId);
+        }
+        heldStreamId = streamFuture.get();
+        go.store(2 * r + 2, std::memory_order_release);
+    }
+
+    requester.join();
+    inferRequestsQueue.returnStream(heldStreamId);
+    EXPECT_EQ(lostWakeups, 0);
+}
+
+static std::optional<int> acquireStreamWithTimeout(ovms::OVInferRequestsQueue& queue) {
+    std::future<int> fut = queue.getIdleStream();
+    if (fut.wait_for(std::chrono::seconds(10)) != std::future_status::ready) {
+        return std::nullopt;
+    }
+    return fut.get();
+}
+
+TEST(OVInferRequestQueue, SingleSlotMultiThreadNoHang) {
+    ov::Core ieCore;
+    auto model = ieCore.read_model(DUMMY_MODEL_PATH);
+    ov::CompiledModel compiledModel = ieCore.compile_model(model, "CPU");
+    ovms::OVInferRequestsQueue inferRequestsQueue(compiledModel, 1);
+
+    constexpr int numThreads = 8;
+    constexpr int iterationsPerThread = 5'000;
+    std::atomic<int> inUse{0};
+    std::atomic<int> failures{0};
+    std::vector<std::thread> workers;
+    workers.reserve(numThreads);
+
+    for (int t = 0; t < numThreads; ++t) {
+        workers.emplace_back([&] {
+            for (int i = 0; i < iterationsPerThread; ++i) {
+                std::optional<int> id = acquireStreamWithTimeout(inferRequestsQueue);
+                if (!id.has_value()) {
+                    failures.fetch_add(1, std::memory_order_relaxed);
+                    return;
+                }
+                if (*id != 0) {
+                    failures.fetch_add(1, std::memory_order_relaxed);
+                } else {
+                    if (inUse.fetch_add(1, std::memory_order_acq_rel) != 0) {
+                        failures.fetch_add(1, std::memory_order_relaxed);
+                    }
+                    inUse.fetch_sub(1, std::memory_order_release);
+                    inferRequestsQueue.returnStream(*id);
+                }
+            }
+        });
+    }
+
+    for (auto& worker : workers) {
+        worker.join();
+    }
+    EXPECT_EQ(failures.load(), 0);
+    std::optional<int> remaining = inferRequestsQueue.tryToGetIdleStream();
+    ASSERT_TRUE(remaining.has_value());
+    EXPECT_EQ(*remaining, 0);
+    inferRequestsQueue.returnStream(*remaining);
+}
+
+TEST(OVInferRequestQueue, TryToGetIdleStreamConcurrentWithReturn) {
+    ov::Core ieCore;
+    auto model = ieCore.read_model(DUMMY_MODEL_PATH);
+    ov::CompiledModel compiledModel = ieCore.compile_model(model, "CPU");
+    constexpr int nireq = 3;
+    ovms::OVInferRequestsQueue inferRequestsQueue(compiledModel, nireq);
+
+    // Verify empty -> nullopt -> returned -> available transitions.
+    std::vector<int> initialIds;
+    for (int i = 0; i < nireq; ++i) {
+        std::optional<int> id = inferRequestsQueue.tryToGetIdleStream();
+        ASSERT_TRUE(id.has_value());
+        initialIds.push_back(*id);
+    }
+    EXPECT_FALSE(inferRequestsQueue.tryToGetIdleStream().has_value());
+    for (int id : initialIds) {
+        inferRequestsQueue.returnStream(id);
+    }
+
+    constexpr int numThreads = 8;
+    constexpr int iterationsPerThread = 5'000;
+    std::vector<std::atomic<int>> inUse(nireq);
+    for (auto& slot : inUse) {
+        slot.store(0, std::memory_order_relaxed);
+    }
+    std::atomic<int> failures{0};
+    std::vector<std::thread> workers;
+    workers.reserve(numThreads);
+
+    for (int t = 0; t < numThreads; ++t) {
+        workers.emplace_back([&, t] {
+            for (int i = 0; i < iterationsPerThread; ++i) {
+                std::optional<int> id = ((t + i) % 2 == 0) ? inferRequestsQueue.tryToGetIdleStream() : std::nullopt;
+                if (!id.has_value()) {
+                    id = acquireStreamWithTimeout(inferRequestsQueue);
+                    if (!id.has_value()) {
+                        failures.fetch_add(1, std::memory_order_relaxed);
+                        return;
+                    }
+                }
+                if (*id < 0 || *id >= nireq) {
+                    failures.fetch_add(1, std::memory_order_relaxed);
+                } else {
+                    if (inUse[*id].fetch_add(1, std::memory_order_acq_rel) != 0) {
+                        failures.fetch_add(1, std::memory_order_relaxed);
+                    }
+                    inUse[*id].fetch_sub(1, std::memory_order_release);
+                    inferRequestsQueue.returnStream(*id);
+                }
+            }
+        });
+    }
+
+    for (auto& worker : workers) {
+        worker.join();
+    }
+    EXPECT_EQ(failures.load(), 0);
+
+    std::vector<bool> seen(nireq, false);
+    for (int i = 0; i < nireq; ++i) {
+        std::optional<int> id = inferRequestsQueue.tryToGetIdleStream();
+        ASSERT_TRUE(id.has_value());
+        ASSERT_GE(*id, 0);
+        ASSERT_LT(*id, nireq);
+        EXPECT_FALSE(seen[*id]);
+        seen[*id] = true;
+    }
+    EXPECT_FALSE(inferRequestsQueue.tryToGetIdleStream().has_value());
+    for (int i = 0; i < nireq; ++i) {
+        inferRequestsQueue.returnStream(i);
+    }
 }
