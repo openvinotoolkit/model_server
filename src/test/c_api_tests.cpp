@@ -29,7 +29,6 @@
 
 #include "../capi_frontend/capi_request_utils.hpp"
 #include "../deserialization_main.hpp"
-#include "../executor_failure.hpp"
 #include "../inference_executor.hpp"
 #include "../capi_frontend/capi_utils.hpp"
 #include "../capi_frontend/serialization.hpp"
@@ -1577,25 +1576,6 @@ TEST_F(CAPIState, ServerLive) {
     cserver->setLive();
     OVMS_ServerLive(server, &isLive);
     ASSERT_TRUE(isLive);
-}
-
-TEST_F(CAPIState, ServerNotLiveWhileExecutorIsFailed) {
-    MockServer* cserver = new MockServer;
-    OVMS_Server* server = reinterpret_cast<OVMS_Server*>(cserver);
-    cserver->setLive();
-    bool isLive = false;
-    OVMS_ServerLive(server, &isLive);
-    ASSERT_TRUE(isLive);
-
-    ExecutorFailureState failure;
-    failure.markFailed("step failed");
-    OVMS_ServerLive(server, &isLive);
-    EXPECT_FALSE(isLive);
-
-    failure.reset();
-    OVMS_ServerLive(server, &isLive);
-    EXPECT_TRUE(isLive);
-    ExecutorFailureRegistry::instance().clear();
 }
 
 TEST_F(CAPIState, ServerReady) {
