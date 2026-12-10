@@ -232,7 +232,6 @@ ifneq ($(filter redhat redhat9 redhat10,$(BASE_OS)),)
 	BASE_IMAGE ?= registry.access.redhat.com/ubi$(REDHAT_MAJOR)/ubi:$(BASE_OS_TAG_REDHAT)
 	BASE_IMAGE_RELEASE=registry.access.redhat.com/ubi$(REDHAT_MAJOR)/ubi-minimal:$(BASE_OS_TAG_REDHAT)
   DIST_OS=redhat
-  # DLDT_PACKAGE_URL is not used for RHEL; the comment is on its own line because a trailing comment leaves a space in the value
   DLDT_PACKAGE_URL ?= $(DLDT_PACKAGE_URL_RHEL)
 	DLDT_PACKAGE_SHA256 ?= $(DLDT_PACKAGE_SHA256_RHEL)
 	DLDT_PKG_KEY := RHEL
