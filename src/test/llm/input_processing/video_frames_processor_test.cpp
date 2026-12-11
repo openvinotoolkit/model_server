@@ -94,7 +94,7 @@ public:
 
 static InputProcessorTestState makeChatRequest(ov::genai::ChatHistory chatHistory) {
     InputProcessorTestState req;
-    req.request.input = std::move(chatHistory);
+    req.request.chatHistory = std::move(chatHistory);
     return req;
 }
 
@@ -134,7 +134,7 @@ TEST(VideoFramesProcessorTest, NoVideoInTextOnlyMessage) {
 
     EXPECT_TRUE(status.ok());
     EXPECT_TRUE(req.pipelineInput.inputVideos.empty());
-    const auto& resultHistory = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& resultHistory = req.request.chatHistory;
     EXPECT_EQ(resultHistory[0]["content"].as_string().value_or(""), "Hello, world!");
 }
 
@@ -295,7 +295,7 @@ TEST(VideoFramesProcessorTest, SingleFrameVideoDecodedAndTagged) {
     ASSERT_EQ(shape.size(), 4u);
     EXPECT_EQ(shape[0], 1u);
     // The video_url part was rewritten into a text part carrying the video tag.
-    const auto& resultHistory = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& resultHistory = req.request.chatHistory;
     const auto content = resultHistory[0]["content"];
     ASSERT_TRUE(content.is_array());
     bool foundTag = false;

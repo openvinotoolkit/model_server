@@ -29,7 +29,8 @@ namespace ovms {
 class TokenizationProcessor : public BaseInputProcessor, public BaseSpeechToTextInputProcessor {
 public:
     TokenizationProcessor(ov::genai::Tokenizer& tokenizer, bool addSpecialTokens);
-    absl::Status process(TextGenerationRequest& request, PipelineInput& pipelineInput) override;
+    absl::Status process(CompletionRequest& request, PipelineInput& pipelineInput);
+    absl::Status process(ConversationRequest& request, PipelineInput& pipelineInput) override;
     absl::Status process(const SpeechToTextRequest& request, PipelineInput& pipelineInput) override;
 
 private:

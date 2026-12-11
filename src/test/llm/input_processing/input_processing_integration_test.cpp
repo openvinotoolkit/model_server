@@ -188,7 +188,7 @@ protected:
         absl::Status parseStatus;
         absl::Status processStatus;
         PipelineInput req;
-        TextGenerationOptions taskOptions;
+        std::optional<CompletionOrConversationRequest> request;
         std::shared_ptr<OpenAIApiHandler> handler;
         std::shared_ptr<rapidjson::Document> doc;  // keeps handler's reference alive
         std::shared_ptr<MultiPartParser> multipartParser;
@@ -230,7 +230,7 @@ protected:
             result.parseStatus = requestResult.status();
             return result;
         }
-        result.taskOptions = requestResult->options;
+        result.request = std::move(*requestResult);
 
         InputProcessorContext ctx;
         if (supportsVisualInputs) {
@@ -241,7 +241,7 @@ protected:
         ctx.templateProcessor = sharedPreparedRuntimeTemplate.get();
 
         InputProcessor processor(ctx);
-        auto pipelineResult = processor.process(std::move(*requestResult));
+        auto pipelineResult = std::visit([&](const auto& request) { return processor.process(request); }, *result.request);
         if (!pipelineResult.ok()) {
             result.processStatus = pipelineResult.status();
             return result;
@@ -251,7 +251,7 @@ protected:
             GenerationConfigBuilder configBuilder(
                 ov::genai::GenerationConfig{}, "", false, DecodingMethod::STANDARD);
             try {
-                configBuilder.build(result.taskOptions, {}, "", *sharedTokenizer);
+                std::visit([&](const auto& request) { configBuilder.build(request, {}, "", *sharedTokenizer); }, *result.request);
                 result.req.generationConfig = configBuilder.getConfig();
             } catch (const std::invalid_argument& e) {
                 result.processStatus = absl::InvalidArgumentError(e.what());
@@ -290,7 +290,6 @@ protected:
         result.multipartParser = context->payload.multipartParser;
         result.processStatus = servable.prepareInputs(context);
         result.req = context->pipelineInput;
-        result.taskOptions = context->taskOptions;
         return result;
     }
 
@@ -414,7 +413,9 @@ TEST_P(InputProcessingIntegrationTest, TextOnly_PromptAndGenConfigPopulated) {
     EXPECT_GT(result.req.inputIds.get_size(), 0u);
     EXPECT_TRUE(result.req.inputImages.empty());
     EXPECT_EQ(result.handler->getMaxTokens(), 42);
-    EXPECT_EQ(result.taskOptions.maxTokens, 42);
+    ASSERT_TRUE(result.request.has_value());
+    ASSERT_TRUE(std::holds_alternative<ConversationRequest>(*result.request));
+    EXPECT_EQ(std::get<ConversationRequest>(*result.request).options.generation.stopping.maxTokens, 42);
     EXPECT_NEAR(result.req.generationConfig.temperature, 0.7f, 1e-5f);
     EXPECT_NEAR(result.req.generationConfig.top_p, 0.85f, 1e-5f);
 }
@@ -602,9 +603,46 @@ static std::string toBase64(const std::string& raw) {
     return absl::Base64Escape(raw);
 }
 
+TEST_F(InputProcessingIntegrationTest, CompletionRequestPreservedAfterPreparation) {
+    TranscriptionTestServable servable;
+    const auto properties = servable.getProperties();
+    properties->decodingMethod = DecodingMethod::STANDARD;
+    properties->tokenizer = *sharedTokenizer;
+    properties->inputProcessorContext.tokenizer = *sharedTokenizer;
+
+    rapidjson::Document doc;
+    doc.SetObject();
+    auto context = servable.createExecutionContext();
+    context->endpoint = Endpoint::COMPLETIONS;
+    context->apiHandler = std::make_shared<OpenAIChatCompletionsHandler>(doc, Endpoint::COMPLETIONS,
+        std::chrono::system_clock::now(), *sharedTokenizer);
+    CompletionRequest request;
+    request.prompt = "Hello";
+    request.options.echo = true;
+    request.options.generation.stopping.maxTokens = 8;
+    request.options.generation.returnLogprobs = true;
+    request.options.generation.skipSpecialTokens = false;
+    context->request = std::move(request);
+
+    const auto status = servable.prepareInputs(context);
+    ASSERT_TRUE(status.ok()) << status.message();
+    ASSERT_TRUE(context->request.has_value());
+    ASSERT_TRUE(std::holds_alternative<CompletionRequest>(*context->request));
+    const auto& retained = std::get<CompletionRequest>(*context->request);
+    EXPECT_EQ(retained.prompt, "Hello");
+    EXPECT_TRUE(retained.options.echo);
+    EXPECT_EQ(retained.options.generation.stopping.maxTokens, 8);
+    EXPECT_TRUE(context->pipelineInput.generationConfig.echo);
+    EXPECT_EQ(context->pipelineInput.generationConfig.logprobs, 1u);
+    const auto* generationOptions = context->getTokenGenerationOptions();
+    ASSERT_EQ(generationOptions, &retained.options.generation);
+    EXPECT_TRUE(generationOptions->returnLogprobs);
+    EXPECT_FALSE(generationOptions->skipSpecialTokens);
+}
+
 TEST_F(InputProcessingIntegrationTest, ChatAndTranscriptionSelectIndependentRequestContexts) {
     const std::string audioData = buildWavBuffer(240, 24000);
-    const std::string chatJson = R"({"model":"m","max_completion_tokens":8,"temperature":0.0,"messages":[{"role":"user","content":[{"type":"input_audio","input_audio":{"data":")" +
+    const std::string chatJson = R"({"model":"m","max_completion_tokens":8,"temperature":0.0,"logprobs":true,"skip_special_tokens":false,"messages":[{"role":"user","content":[{"type":"input_audio","input_audio":{"data":")" +
                                  toBase64(audioData) + R"(","format":"wav"}}]}]})";
     const std::string prompt;
     const std::string stream = "true";
@@ -642,19 +680,19 @@ TEST_F(InputProcessingIntegrationTest, ChatAndTranscriptionSelectIndependentRequ
     EXPECT_TRUE(transcriptionContext->apiHandler->isStream());
     ASSERT_TRUE(chatContext->request.has_value());
     ASSERT_TRUE(transcriptionContext->request.has_value());
-    ASSERT_TRUE(std::holds_alternative<TextGenerationRequest>(*chatContext->request));
+    ASSERT_TRUE(std::holds_alternative<ConversationRequest>(*chatContext->request));
     ASSERT_TRUE(std::holds_alternative<SpeechToTextRequest>(*transcriptionContext->request));
-    const auto& chatTask = std::get<TextGenerationRequest>(*chatContext->request);
+    const auto& chatTask = std::get<ConversationRequest>(*chatContext->request);
     const auto& speechTask = std::get<SpeechToTextRequest>(*transcriptionContext->request);
-    EXPECT_EQ(chatTask.options.maxTokens, 8);
-    ASSERT_TRUE(chatTask.options.temperature.has_value());
-    EXPECT_FLOAT_EQ(chatTask.options.temperature.value(), 0.0f);
-    ASSERT_TRUE(speechTask.temperature.has_value());
-    EXPECT_FLOAT_EQ(speechTask.temperature.value(), 0.5f);
+    EXPECT_EQ(chatTask.options.generation.stopping.maxTokens, 8);
+    ASSERT_TRUE(chatTask.options.generation.sampling.temperature.has_value());
+    EXPECT_FLOAT_EQ(chatTask.options.generation.sampling.temperature.value(), 0.0f);
+    ASSERT_TRUE(speechTask.options.temperature.has_value());
+    EXPECT_FLOAT_EQ(speechTask.options.temperature.value(), 0.5f);
     EXPECT_FALSE(speechTask.prompt.has_value());
     ASSERT_TRUE(std::holds_alternative<std::string_view>(speechTask.audio.data));
     EXPECT_EQ(std::get<std::string_view>(speechTask.audio.data), std::string_view(audioData));
-    const auto& chatHistory = std::get<ov::genai::ChatHistory>(chatTask.input);
+    const auto& chatHistory = chatTask.chatHistory;
     EXPECT_EQ(chatHistory[0]["content"][0]["type"].as_string().value_or(""), "input_audio");
     const HttpPayload missingMultipart;
     const auto transcriptionHandler = std::static_pointer_cast<OpenAITranscriptionsHandler>(transcriptionContext->apiHandler);
@@ -664,10 +702,21 @@ TEST_F(InputProcessingIntegrationTest, ChatAndTranscriptionSelectIndependentRequ
     ASSERT_TRUE(chatStatus.ok()) << chatStatus.message();
     const auto transcriptionStatus = servable.prepareInputs(transcriptionContext);
     ASSERT_TRUE(transcriptionStatus.ok()) << transcriptionStatus.message();
-    EXPECT_FALSE(chatContext->request.has_value());
-    EXPECT_FALSE(transcriptionContext->request.has_value());
+    ASSERT_TRUE(chatContext->request.has_value());
+    ASSERT_TRUE(transcriptionContext->request.has_value());
+    EXPECT_EQ(chatTask.chatHistory[0]["content"][0]["type"].as_string().value_or(""), "input_audio");
+    EXPECT_EQ(chatTask.options.generation.stopping.maxTokens, 8);
+    const auto* generationOptions = chatContext->getTokenGenerationOptions();
+    ASSERT_EQ(generationOptions, &chatTask.options.generation);
+    EXPECT_TRUE(generationOptions->returnLogprobs);
+    EXPECT_FALSE(generationOptions->skipSpecialTokens);
+    EXPECT_EQ(transcriptionContext->getTokenGenerationOptions(), nullptr);
+    EXPECT_EQ(speechTask.options.temperature, 0.5f);
+    ASSERT_TRUE(std::holds_alternative<std::string_view>(speechTask.audio.data));
+    EXPECT_EQ(std::get<std::string_view>(speechTask.audio.data), std::string_view(audioData));
     EXPECT_NE(transcriptionContext->pipelineInput.promptText.find("<ov_genai_audio_0>"), std::string::npos);
     EXPECT_EQ(chatContext->pipelineInput.generationConfig.max_new_tokens, 8u);
+    EXPECT_EQ(chatContext->pipelineInput.generationConfig.logprobs, 1u);
     EXPECT_FLOAT_EQ(chatContext->pipelineInput.generationConfig.temperature, 0.0f);
     EXPECT_FLOAT_EQ(transcriptionContext->pipelineInput.generationConfig.temperature, 0.5f);
     ASSERT_EQ(chatContext->pipelineInput.inputAudios.size(), 1u);
@@ -680,9 +729,10 @@ TEST_F(InputProcessingIntegrationTest, ChatAndTranscriptionSelectIndependentRequ
         EXPECT_FLOAT_EQ(chatSamples[sampleIndex], transcriptionSamples[sampleIndex]);
     }
 
-    const TextGenerationResponse output{{{ContentDelta{"recognized text"}}}, {ov::genai::GenerationFinishReason::STOP}, {}};
+    const ConversationResponse output{{{ContentDelta{"recognized text"}}}, {ov::genai::GenerationFinishReason::STOP}, {}};
     const std::string chatResponse = chatContext->apiHandler->serializeUnaryResponse(output);
-    const std::string transcriptionResponse = transcriptionContext->apiHandler->serializeUnaryResponse(output);
+    const std::string transcriptionResponse = transcriptionContext->apiHandler->serializeUnaryResponse(
+        output.choices, output.finishReasons, output.logprobs);
     rapidjson::Document chatResponseJson;
     rapidjson::Document transcriptionResponseJson;
     chatResponseJson.Parse(chatResponse.c_str());
@@ -755,11 +805,35 @@ TEST_F(InputProcessingIntegrationTest, SpeechTaskRequiresModelChatTemplate) {
     ASSERT_TRUE(servable.parseRequest(context).ok());
     ASSERT_TRUE(context->request.has_value());
     ASSERT_TRUE(std::holds_alternative<SpeechToTextRequest>(*context->request));
+    EXPECT_FALSE(std::get<SpeechToTextRequest>(*context->request).options.temperature.has_value());
 
     const auto status = servable.prepareInputs(context);
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
     EXPECT_EQ(status.message(), "Chat requests are unavailable because the model has no chat template.");
     EXPECT_TRUE(context->pipelineInput.inputAudios.empty());
+}
+
+TEST_F(InputProcessingIntegrationTest, FailedAudioPreparationRetainsSpeechRequest) {
+    const std::string audioData = "invalid audio";
+    HttpPayload payload;
+    payload.uri = "/v1/audio/transcriptions";
+    payload.parsedJson = std::make_shared<rapidjson::Document>();
+    payload.multipartParser = std::make_shared<MultipartParserForTest>(audioData, "", "", "", "0.5");
+
+    TranscriptionTestServable servable;
+    const auto properties = servable.getProperties();
+    properties->chatTemplateStatus = ChatTemplateStatus::AVAILABLE;
+    properties->inputProcessorContext.config.audioInputConfig = AudioInputConfig::withResampling();
+    auto context = servable.createExecutionContext();
+    ASSERT_TRUE(servable.loadRequest(context, payload).ok());
+    ASSERT_TRUE(servable.parseRequest(context).ok());
+    EXPECT_EQ(servable.prepareInputs(context).code(), absl::StatusCode::kInvalidArgument);
+    ASSERT_TRUE(context->request.has_value());
+    ASSERT_TRUE(std::holds_alternative<SpeechToTextRequest>(*context->request));
+    const auto& retained = std::get<SpeechToTextRequest>(*context->request);
+    EXPECT_EQ(retained.options.temperature, 0.5f);
+    ASSERT_TRUE(std::holds_alternative<std::string_view>(retained.audio.data));
+    EXPECT_EQ(std::get<std::string_view>(retained.audio.data), std::string_view(audioData));
 }
 
 TEST_F(InputProcessingIntegrationTest, CbVlmRejectsChatAudioWithoutAudioSupport) {
@@ -1228,7 +1302,7 @@ TEST(InputProcessingEquivalenceTest, ChatAndResponsesProduceSamePromptAndImages)
         ctx.templateProcessor = &preparedRuntimeTemplate;
 
         InputProcessor processor(ctx);
-        auto pipelineResult = processor.process(std::move(*requestResult));
+        auto pipelineResult = std::visit([&](auto& request) { return processor.process(std::move(request)); }, *requestResult);
         EXPECT_TRUE(pipelineResult.ok());
         if (!pipelineResult.ok()) {
             return std::pair<std::string, size_t>{};

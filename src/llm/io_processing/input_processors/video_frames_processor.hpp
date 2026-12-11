@@ -32,7 +32,7 @@ public:
     VideoFramesProcessor(std::optional<std::string> allowedLocalMediaPath,
         std::optional<std::vector<std::string>> allowedMediaDomains,
         std::optional<float> requestedFps, uint32_t maxDecodedFrames);
-    absl::Status process(TextGenerationRequest& request, PipelineInput& pipelineInput) override;
+    absl::Status process(ConversationRequest& request, PipelineInput& pipelineInput) override;
 
 private:
     std::optional<std::string> allowedLocalMediaPath;

@@ -24,7 +24,11 @@ TokenizationProcessor::TokenizationProcessor(ov::genai::Tokenizer& tokenizer, bo
     tokenizer(tokenizer),
     addSpecialTokens(addSpecialTokens) {}
 
-absl::Status TokenizationProcessor::process(TextGenerationRequest& request, PipelineInput& pipelineInput) {
+absl::Status TokenizationProcessor::process(CompletionRequest&, PipelineInput& pipelineInput) {
+    return fillInputIds(pipelineInput);
+}
+
+absl::Status TokenizationProcessor::process(ConversationRequest&, PipelineInput& pipelineInput) {
     return fillInputIds(pipelineInput);
 }
 

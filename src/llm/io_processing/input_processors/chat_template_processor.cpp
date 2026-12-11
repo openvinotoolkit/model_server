@@ -19,7 +19,6 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <variant>
 
 #include "../../../logging.hpp"
 #include "../../runtime_chat_template_runtime_loader.hpp"
@@ -62,12 +61,8 @@ absl::Status ChatTemplateProcessor::extractAddGenerationPrompt(const ov::genai::
     return absl::OkStatus();
 }
 
-absl::Status ChatTemplateProcessor::process(TextGenerationRequest& request, PipelineInput& pipelineInput) {
-    if (!std::holds_alternative<ov::genai::ChatHistory>(request.input)) {
-        return absl::Status(absl::StatusCode::kInternal,
-            "ChatTemplateProcessor received input that is not a ChatHistory");
-    }
-    const auto& chatHistory = std::get<ov::genai::ChatHistory>(request.input);
+absl::Status ChatTemplateProcessor::process(ConversationRequest& request, PipelineInput& pipelineInput) {
+    const auto& chatHistory = request.chatHistory;
     return processChatHistory(chatHistory, pipelineInput);
 }
 

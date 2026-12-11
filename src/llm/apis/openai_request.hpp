@@ -88,52 +88,68 @@ struct OpenAIRequest {
     bool skipSpecialTokens{true};
 
     // Audio output (Omni pipeline)
-    enum class AudioFormat { WAV,
-        PCM16 };
+    using AudioFormat = AudioOutputFormat;
     static constexpr AudioFormat DEFAULT_AUDIO_FORMAT = AudioFormat::WAV;
     bool audioOutputRequested{false};
     bool textOutputRequested{true};  // false when modalities is ["audio"] without "text"
     std::string audioVoice;          // maps to OmniTalkerSpeechConfig::speaker
     AudioFormat audioFormat{DEFAULT_AUDIO_FORMAT};
-    static constexpr size_t DEFAULT_AUDIO_CHUNK_FRAMES = 4;
+    static constexpr size_t DEFAULT_AUDIO_CHUNK_FRAMES = AudioOutputOptions::DEFAULT_CHUNK_FRAMES;
     size_t audioChunkFrames{DEFAULT_AUDIO_CHUNK_FRAMES};  // Number of codec frames per streaming audio chunk (each frame = 80ms @ 24kHz)
 
     OpenAIRequest() = default;
     ~OpenAIRequest() = default;
 
-    TextGenerationOptions toTextGenerationOptions() const {
-        TextGenerationOptions options;
-        options.maxTokens = maxTokens;
+    TokenGenerationOptions toTokenGenerationOptions() const {
+        TokenGenerationOptions options;
+        options.stopping.maxTokens = maxTokens;
         options.returnLogprobs = logprobs || logprobschat;
         options.skipSpecialTokens = skipSpecialTokens;
-        options.echo = echo;
-        options.ignoreEOS = ignoreEOS;
-        options.stop = stop;
-        options.includeStopStrInOutput = includeStopStrInOutput;
-        options.numReturnSequences = numReturnSequences;
-        options.temperature = temperature;
-        options.topP = topP;
-        options.minP = minP;
-        options.topK = topK;
-        options.seed = seed;
-        options.frequencyPenalty = frequencyPenalty;
-        options.presencePenalty = presencePenalty;
-        options.repetitionPenalty = repetitionPenalty;
-        options.bestOf = bestOf;
-        options.lengthPenalty = lengthPenalty;
-        options.numAssistantTokens = numAssistantTokens;
-        options.assistantConfidenceThreshold = assistantConfidenceThreshold;
-        options.maxNgramSize = maxNgramSize;
-        options.branchingFactor = branchingFactor;
-        options.treeDepth = treeDepth;
+        options.stopping.ignoreEOS = ignoreEOS;
+        options.stopping.stop = stop;
+        options.stopping.includeStopStrInOutput = includeStopStrInOutput;
+        options.decoding.numReturnSequences = numReturnSequences;
+        options.sampling.temperature = temperature;
+        options.sampling.topP = topP;
+        options.sampling.minP = minP;
+        options.sampling.topK = topK;
+        options.sampling.seed = seed;
+        options.sampling.frequencyPenalty = frequencyPenalty;
+        options.sampling.presencePenalty = presencePenalty;
+        options.sampling.repetitionPenalty = repetitionPenalty;
+        options.decoding.bestOf = bestOf;
+        options.decoding.lengthPenalty = lengthPenalty;
+        options.decoding.numAssistantTokens = numAssistantTokens;
+        options.decoding.assistantConfidenceThreshold = assistantConfidenceThreshold;
+        options.decoding.maxNgramSize = maxNgramSize;
+        options.decoding.branchingFactor = branchingFactor;
+        options.decoding.treeDepth = treeDepth;
         options.maxModelLength = maxModelLength;
-        options.responseFormat = responseFormat;
-        options.enableThinking = enableThinking;
-        for (const auto& [name, schema] : toolNameSchemaMap) {
-            options.toolSchemas.emplace(name, schema.stringRepr);
+        return options;
+    }
+
+    CompletionRequest::Options toCompletionOptions() const {
+        return CompletionRequest::Options{toTokenGenerationOptions(), echo};
+    }
+
+    ConversationRequest::Options toConversationOptions() const {
+        ConversationRequest::Options options;
+        options.generation = toTokenGenerationOptions();
+        options.toolCalling.choice = toolChoice;
+        options.toolCalling.functionName = toolChoiceFunctionName;
+        options.guidance.responseFormat = responseFormat;
+        options.output = toOutputOptions();
+        return options;
+    }
+
+    OutputOptions toOutputOptions() const {
+        OutputOptions options;
+        if (textOutputRequested) {
+            options.text.emplace();
         }
-        options.toolChoice = toolChoice;
-        options.toolChoiceFunctionName = toolChoiceFunctionName;
+        if (audioOutputRequested) {
+            options.audio = AudioOutputOptions{audioVoice, audioFormat, audioChunkFrames};
+        }
         return options;
     }
 };

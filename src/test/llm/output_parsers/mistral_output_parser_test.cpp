@@ -22,6 +22,7 @@
 #include "../../../llm/io_processing/generation_config_builder.hpp"
 #include "../../../llm/io_processing/output_parser.hpp"
 #include "output_parser_test_utils.hpp"
+#include "src/test/llm/generation_config_builders/tool_guidance_test_cases.hpp"
 #include "../../platform_utils.hpp"
 
 using namespace ovms;
@@ -61,12 +62,9 @@ protected:
 TEST_F(MistralOutputParserTest, ToolGuidanceValidatesAndParsesWithReasoning) {
     for (const ToolChoiceMode choice : {ToolChoiceMode::Auto, ToolChoiceMode::Required, ToolChoiceMode::NamedFunction}) {
         SCOPED_TRACE(static_cast<int>(choice));
-        OpenAIRequest request;
-        request.toolChoice = choice;
-        if (choice == ToolChoiceMode::NamedFunction)
-            request.toolChoiceFunctionName = "example_tool";
-        request.toolNameSchemaMap.emplace("example_tool", ToolSchemaWrapper{nullptr,
-                                                              R"({"type":"object","properties":{"arg1":{"type":"string"},"arg2":{"type":"integer"}},"required":["arg1","arg2"],"additionalProperties":false})"});
+        const auto request = ovms::test::makeToolGuidanceConversation({choice, ovms::test::ServerGuidance::Disabled, ovms::test::PromptState::NotApplicable,
+            {{"example_tool", R"({"type":"object","properties":{"arg1":{"type":"string"},"arg2":{"type":"integer"}},"required":["arg1","arg2"],"additionalProperties":false})"}},
+            choice == ToolChoiceMode::NamedFunction ? "example_tool" : ""});
         const std::string prompt = "<think>\n";
         const auto context = determineModelGenerationContext(getDefaultReasoningParsingConfig("qwen3"), prompt);
         GenerationConfigBuilder builder{{}, "mistral", choice == ToolChoiceMode::Auto, DecodingMethod::STANDARD};
@@ -94,9 +92,8 @@ TEST_F(MistralOutputParserTest, ToolGuidanceValidatesParameterlessAndReferencedA
              R"({"type":"object","properties":{},"additionalProperties":false})",
              R"({"type":"object","properties":{"location":{"$ref":"#/$defs/location"}},"required":["location"],"additionalProperties":false,"$defs":{"location":{"type":"string","enum":["Boston","Paris"]}}})"}) {
         SCOPED_TRACE(schema);
-        OpenAIRequest request;
-        request.toolChoice = ToolChoiceMode::Required;
-        request.toolNameSchemaMap.emplace("weather", ToolSchemaWrapper{nullptr, schema});
+        const auto request = ovms::test::makeToolGuidanceConversation({ToolChoiceMode::Required, ovms::test::ServerGuidance::Disabled, ovms::test::PromptState::NotApplicable,
+            {{"weather", schema}}, {}});
         GenerationConfigBuilder builder{{}, "mistral", false, DecodingMethod::STANDARD};
         builder.build(request, {}, "", *mistralTokenizer);
         ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());

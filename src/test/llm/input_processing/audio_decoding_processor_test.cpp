@@ -40,7 +40,7 @@ using test_utils::buildWavBuffer;
 
 static InputProcessorTestState makeChatRequest(ov::genai::ChatHistory chatHistory) {
     InputProcessorTestState req;
-    req.request.input = std::move(chatHistory);
+    req.request.chatHistory = std::move(chatHistory);
     return req;
 }
 
@@ -73,7 +73,7 @@ TEST(AudioDecodingProcessorTest, TextOnlyMessagePassedThrough) {
 
     EXPECT_TRUE(status.ok());
     EXPECT_TRUE(req.pipelineInput.inputAudios.empty());
-    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& result = req.request.chatHistory;
     EXPECT_EQ(result[0]["content"].as_string().value_or(""), "Hello, world!");
 }
 
@@ -88,7 +88,7 @@ TEST(AudioDecodingProcessorTest, SkipsMessagesWithNonArrayContent) {
 
     EXPECT_TRUE(status.ok());
     EXPECT_TRUE(req.pipelineInput.inputAudios.empty());
-    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& result = req.request.chatHistory;
     ASSERT_EQ(result.size(), 2u);
     EXPECT_EQ(result[0]["content"].as_string().value_or(""), "You are helpful.");
     EXPECT_EQ(result[1]["content"].as_string().value_or(""), "What is OpenVINO?");
@@ -112,7 +112,7 @@ TEST(AudioDecodingProcessorTest, ValidWavAudioDecodedSuccessfully) {
 
 TEST(AudioDecodingProcessorTest, MultipartInputResamplesWavTo16Khz) {
     const std::string wavData = buildWavBuffer(/*numSamples=*/240, /*sampleRate=*/24000);
-    SpeechToTextRequest speechRequest{AudioInput{std::string_view(wavData), ""}, std::nullopt, std::nullopt};
+    SpeechToTextRequest speechRequest{AudioInput{std::string_view(wavData), ""}, std::nullopt, {std::nullopt}};
     PipelineInput pipelineInput;
     pipelineInput.chatHistory.emplace();
     AudioDecodingProcessor processor;
@@ -125,7 +125,7 @@ TEST(AudioDecodingProcessorTest, MultipartInputResamplesWavTo16Khz) {
 
 TEST(AudioDecodingProcessorTest, MultipartInputRejectsMalformedAudio) {
     const std::string malformedAudio = "not valid audio";
-    SpeechToTextRequest speechRequest{AudioInput{std::string_view(malformedAudio), ""}, std::nullopt, std::nullopt};
+    SpeechToTextRequest speechRequest{AudioInput{std::string_view(malformedAudio), ""}, std::nullopt, {std::nullopt}};
     PipelineInput pipelineInput;
     pipelineInput.chatHistory.emplace();
     AudioDecodingProcessor processor;
@@ -159,7 +159,7 @@ TEST(AudioDecodingProcessorTest, AudioPartReplacedWithIndexedTag) {
     ASSERT_EQ(req.pipelineInput.inputAudios.size(), 1u);
 
     // Content array keeps the audio position between the two text parts.
-    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& result = req.request.chatHistory;
     const auto content = result[0]["content"];
     ASSERT_TRUE(content.is_array());
     ASSERT_EQ(content.size(), 3u);
@@ -219,7 +219,7 @@ TEST(AudioDecodingProcessorTest, MultipleAudioPartsProduceMultipleTensors) {
     ASSERT_EQ(req.pipelineInput.inputAudios.size(), 2u);
     EXPECT_EQ(req.pipelineInput.inputAudios[0].get_shape()[0], 16u);
     EXPECT_EQ(req.pipelineInput.inputAudios[1].get_shape()[0], 32u);
-    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& result = req.request.chatHistory;
     EXPECT_EQ(result[0]["content"][0]["text"].as_string().value_or(""), "<ov_genai_audio_0>");
     EXPECT_EQ(result[0]["content"][1]["text"].as_string().value_or(""), "<ov_genai_audio_1>");
 }
@@ -254,20 +254,9 @@ TEST(AudioDecodingProcessorTest, AudioAcrossMultipleMessagesCollected) {
     ASSERT_EQ(req.pipelineInput.inputAudios.size(), 2u);
     EXPECT_EQ(req.pipelineInput.inputAudios[0].get_shape()[0], 16u);
     EXPECT_EQ(req.pipelineInput.inputAudios[1].get_shape()[0], 24u);
-    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& result = req.request.chatHistory;
     EXPECT_EQ(result[0]["content"][0]["text"].as_string().value_or(""), "<ov_genai_audio_0>");
     EXPECT_EQ(result[1]["content"][0]["text"].as_string().value_or(""), "<ov_genai_audio_1>");
-}
-
-TEST(AudioDecodingProcessorTest, NonChatHistoryInputRejected) {
-    InputProcessorTestState req;
-    req.request.input = std::string("raw prompt text");  // Not a ChatHistory
-
-    AudioDecodingProcessor processor;
-    const auto status = processor.process(req.request, req.pipelineInput);
-
-    EXPECT_FALSE(status.ok());
-    EXPECT_EQ(status.code(), absl::StatusCode::kInternal);
 }
 
 TEST(AudioDecodingProcessorTest, UserSuppliedAudioTagInTextPartRejected) {
@@ -309,7 +298,7 @@ TEST(AudioDecodingProcessorTest, OtherContentTypesPreserved) {
     ASSERT_EQ(req.pipelineInput.inputAudios.size(), 1u);
 
     // Content array keeps text and image_url alongside the audio tag.
-    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& result = req.request.chatHistory;
     const auto content = result[0]["content"];
     ASSERT_TRUE(content.is_array());
     ASSERT_EQ(content.size(), 3u);

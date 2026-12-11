@@ -18,7 +18,6 @@
 
 #include <string>
 #include <utility>
-#include <variant>
 
 #include "../../io_processing/image_utils.hpp"
 #include "../../../logging.hpp"
@@ -32,12 +31,8 @@ ImageDecodingProcessor::ImageDecodingProcessor(
     allowedLocalMediaPath(std::move(allowedLocalMediaPath)),
     allowedMediaDomains(std::move(allowedMediaDomains)) {}
 
-absl::Status ImageDecodingProcessor::process(TextGenerationRequest& request, PipelineInput& pipelineInput) {
-    if (!std::holds_alternative<ov::genai::ChatHistory>(request.input)) {
-        return absl::Status(absl::StatusCode::kInternal,
-            "ImageDecodingProcessor received input that is not a ChatHistory");
-    }
-    auto& chatHistory = std::get<ov::genai::ChatHistory>(request.input);
+absl::Status ImageDecodingProcessor::process(ConversationRequest& request, PipelineInput& pipelineInput) {
+    auto& chatHistory = request.chatHistory;
 
     // Injection guard: reject requests that already contain image tags to
     // prevent prompt injection via pre-baked tags.

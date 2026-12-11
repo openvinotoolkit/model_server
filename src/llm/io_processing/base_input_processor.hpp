@@ -34,7 +34,7 @@ public:
     virtual ~BaseInputProcessor() = default;
 
     // Read or normalize the task request and write backend-ready values to PipelineInput.
-    virtual absl::Status process(TextGenerationRequest& request, PipelineInput& pipelineInput) = 0;
+    virtual absl::Status process(ConversationRequest& request, PipelineInput& pipelineInput) = 0;
 };
 
 class BaseSpeechToTextInputProcessor {

@@ -177,7 +177,8 @@ public:
     const std::shared_ptr<OutputParser>& getOutputParser() const;
     // Typed entry point for the prototype; currently delegates to the existing virtual
     // serializer. Endpoint handlers can migrate to the task response directly later.
-    std::string serializeUnaryResponse(const TextGenerationResponse& response);
+    std::string serializeUnaryResponse(const CompletionResponse& response);
+    std::string serializeUnaryResponse(const ConversationResponse& response);
 
     /** Constructs output parsers after generation setup and applies the detected prompt state. */
     void initOutputParser(const ModelGenerationContext& generationContext, std::string contentParserName = {});
@@ -241,7 +242,7 @@ class OpenAITextGenerationHandler : public OpenAIApiHandler {
 public:
     using OpenAIApiHandler::OpenAIApiHandler;
 
-    absl::StatusOr<TextGenerationRequest> extractRequest();
+    absl::StatusOr<CompletionOrConversationRequest> extractRequest();
 };
 
 // Free functions shared across handlers

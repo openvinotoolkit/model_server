@@ -84,11 +84,8 @@ absl::Status AudioDecodingProcessor::process(const SpeechToTextRequest& request,
     return absl::OkStatus();
 }
 
-absl::Status AudioDecodingProcessor::process(TextGenerationRequest& request, PipelineInput& pipelineInput) {
-    if (!std::holds_alternative<ov::genai::ChatHistory>(request.input)) {
-        return absl::InternalError("AudioDecodingProcessor received input that is not a ChatHistory");
-    }
-    auto& chatHistory = std::get<ov::genai::ChatHistory>(request.input);
+absl::Status AudioDecodingProcessor::process(ConversationRequest& request, PipelineInput& pipelineInput) {
+    auto& chatHistory = request.chatHistory;
     for (size_t messageIndex = 0; messageIndex < chatHistory.size(); ++messageIndex) {
         const auto content = chatHistory[messageIndex]["content"];
         if (content.as_string().value_or("").find("<ov_genai_audio_") != std::string::npos) {
