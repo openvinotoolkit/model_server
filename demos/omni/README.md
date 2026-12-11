@@ -23,7 +23,7 @@ OVMS auto-detects the native, stateful `OMNI` pipeline from the model's talker a
 ```text
 mkdir -p ${HOME}/models
 docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/models:rw \
-  openvino/model_server:weekly --rest_port 8000 \
+  openvino/model_server:2026.5.1 --rest_port 8000 \
   --source_model OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov \
   --model_repository_path /models \
   --task text_generation \
@@ -160,7 +160,7 @@ client = OpenAI(base_url="http://localhost:8000/v1", api_key="unused")
 
 with open("output.wav", "rb") as audio_file:
     audio_data = base64.b64encode(audio_file.read()).decode()
-image_url = "https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/static/images/gorilla.jpeg"
+image_url = "https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/releases/2026/5.1/demos/common/static/images/gorilla.jpeg"
 
 response = client.responses.create(
     model="OpenVINO/Qwen3-Omni-30B-A3B-Instruct-int4-ov",

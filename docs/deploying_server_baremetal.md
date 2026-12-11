@@ -8,7 +8,7 @@ Starting from version 2026.5, there is **one package per operating system**. Sep
 the same package can run without Python, or enable Python features when a
 compatible Python installation and its dependencies are available.
 
-The instructions below use the **2026.5.0 release packages**. To evaluate
+The instructions below use the **2026.5.1 release packages**. To evaluate
 features before release, use the [latest weekly packages](https://storage.openvinotoolkit.org/repositories/openvino_model_server/packages/weekly/latest/)
 instead. Weekly packages are built from the main branch, and the contents of
 `latest` change with each build.
@@ -27,7 +27,7 @@ Install the [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/17/re
 Download, extract, and verify the package in Command Prompt or PowerShell:
 
 ```bat
-curl.exe -fL https://github.com/openvinotoolkit/model_server/releases/download/v2026.5.0/ovms_windows.zip -O
+curl.exe -fL https://github.com/openvinotoolkit/model_server/releases/download/v2026.5.1/ovms_windows.zip -O
 tar -xf ovms_windows.zip
 .\ovms\ovms.exe --version
 ```
@@ -51,7 +51,7 @@ Install system dependencies, then download, extract, and verify the package:
 ```bash
 sudo apt update
 sudo apt install -y curl ca-certificates libxml2
-curl -fLO https://github.com/openvinotoolkit/model_server/releases/download/v2026.5.0/ovms_ubuntu24.tar.gz
+curl -fLO https://github.com/openvinotoolkit/model_server/releases/download/v2026.5.1/ovms_ubuntu24.tar.gz
 tar -xzf ovms_ubuntu24.tar.gz
 ./ovms/bin/ovms --version
 ```
@@ -65,7 +65,7 @@ Install system dependencies, then download, extract, and verify the package:
 ```bash
 sudo apt update
 sudo apt install -y curl ca-certificates libxml2-16
-curl -fLO https://github.com/openvinotoolkit/model_server/releases/download/v2026.5.0/ovms_ubuntu26.tar.gz
+curl -fLO https://github.com/openvinotoolkit/model_server/releases/download/v2026.5.1/ovms_ubuntu26.tar.gz
 tar -xzf ovms_ubuntu26.tar.gz
 ./ovms/bin/ovms --version
 ```
@@ -78,7 +78,7 @@ Install system dependencies, then download, extract, and verify the package:
 
 ```bash
 sudo dnf install -y curl ca-certificates libxml2
-curl -fLO https://github.com/openvinotoolkit/model_server/releases/download/v2026.5.0/ovms_redhat9.tar.gz
+curl -fLO https://github.com/openvinotoolkit/model_server/releases/download/v2026.5.1/ovms_redhat9.tar.gz
 tar -xzf ovms_redhat9.tar.gz
 ./ovms/bin/ovms --version
 ```
