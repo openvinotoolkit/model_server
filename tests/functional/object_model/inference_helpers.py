@@ -1164,6 +1164,10 @@ def run_audio_inference(
         )
 
         model_name = kwargs.get("model_base_path") or model.name
+        if dataset is None:
+            dataset = model.get_default_dataset()
+        if isinstance(dataset, type):
+            dataset = dataset()
         reference_text, reference_audio_file = AudioApi.prepare_audio_input_content(
             model.prepare_input_data(dataset=dataset)
         )

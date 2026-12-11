@@ -47,8 +47,8 @@ _CER_LANGUAGES = ("zh",)
 # Highest measured on the test samples: WER 0.17 (Qwen3-ASR es on GPU), CER 0.075 (whisper-large-v3 zh).
 _MAX_WER = 0.25
 _MAX_CER = 0.1
-# Measured translations are 0.96-1.43 of the reference length, halved outputs of a GPU defect are 0.48-0.58.
-_MIN_LENGTH_RATIO = 0.5
+# Measured translations are 0.96-1.43 of the reference length
+_MIN_LENGTH_RATIO = 0.75
 _MAX_LENGTH_RATIO = 2.0
 # Measured outputs compress up to 1.09x better than the reference, a "na na na" loop 2.29x.
 _MAX_COMPRESSION_GAIN = 1.5
