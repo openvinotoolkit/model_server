@@ -1,9 +1,9 @@
 --extra-index-url "https://download.pytorch.org/whl/cpu"
-torch==2.13.0
-torchaudio==2.11.0+cpu
-torchcodec==0.14.0
+torch==2.15.0+cpu
+torchaudio==2.11.1+cpu
+torchcodec==1.0.0+cpu
 soundfile
-speechbrain==1.0.2
-huggingface_hub==0.29.3
-openai==2.21.0
-requests==2.33.0
+speechbrain==1.1.2
+huggingface_hub==2.6.0
+openai==3.66.0
+requests==2.34.2
