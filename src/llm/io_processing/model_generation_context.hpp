@@ -29,10 +29,14 @@ struct ModelGenerationContext {
         bool completedInPrompt = false;
         std::optional<bool> tagsAreSpecialTokens;
     };
+    struct ToolState {
+        std::optional<bool> tagsAreSpecialTokens;
+    };
 
     // Non-owning input view; the rendered prompt must outlive this context.
     std::string_view renderedPrompt;
     ReasoningState reasoning;
+    ToolState tool;
 };
 
 }  // namespace ovms

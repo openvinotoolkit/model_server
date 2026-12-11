@@ -278,7 +278,7 @@ std::optional<std::string> Minicpm5ToolParserImpl::getCurrentFunctionName() cons
 
 Minicpm5ToolParser::Minicpm5ToolParser(ov::genai::Tokenizer& tokenizer, const ToolsSchemas_t& toolSchemas, const ModelGenerationContext& context) :
     BaseOutputParser(tokenizer,
-        defaultParsingConfig(), context),
+        defaultParsingConfig(), context, context.tool.tagsAreSpecialTokens),
     toolSchemas(toolSchemas),
     toolsParametersTypes(createToolsParametersTypesMap(toolSchemas)),
     streamParser(this->toolsParametersTypes) {}

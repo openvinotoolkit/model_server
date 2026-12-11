@@ -80,7 +80,7 @@ protected:
 
         static ovms::ToolsSchemas_t toolsSchemas = convertStringToolSchemasStringToToolsSchemas(toolSchemasInput);
         outputParserWithRegularToolParsing = std::make_unique<OutputParser>(
-            *devstralTokenizer, "devstral", "devstral", toolsSchemas, ovms::ModelGenerationContext{});
+            *devstralTokenizer, "devstral", "devstral", toolsSchemas, ovms::test::detectedSpecialTagsContext(*devstralTokenizer, "devstral", "devstral"));
     }
 };
 
@@ -243,7 +243,7 @@ TEST_F(DevstralOutputParserTest, HolisticStreaming) {
         {"get_weather", ToolSchemaWrapper{}}};
     for (auto lastFinishReason : {ov::genai::GenerationFinishReason::STOP, ov::genai::GenerationFinishReason::LENGTH}) {
         // Need to have new output parser per case to simulate separate request processing
-        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*devstralTokenizer, "devstral", "", tools_schemas, ovms::ModelGenerationContext{});
+        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*devstralTokenizer, "devstral", "", tools_schemas, ovms::test::detectedSpecialTagsContext(*devstralTokenizer, "devstral", ""));
         auto chunkToDeltaVecCopy = chunkToDeltaVec;
         if (lastFinishReason == ov::genai::GenerationFinishReason::STOP) {
             chunkToDeltaVecCopy.push_back({"\"}", ov::genai::GenerationFinishReason::STOP, R"({"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"}"}}]}})"});

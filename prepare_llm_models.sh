@@ -46,6 +46,7 @@ LFM25_MODEL="OpenVINO/LFM2.5-8B-A1B-int4-ov"
 GEMMA4_MODEL="OpenVINO/gemma-4-E4B-it-int4-ov"
 MINICPM5_MODEL="OpenVINO/MiniCPM5-1B-int4-ov"
 ONYX_MODEL="OpenVINO/Muse-Glimmer-30B-int4-ov"
+QWEN4_MODEL="OpenVINO/Qwen4-35B-A3B-int4-ov"
 
 if [ "$(python3 -c 'import sys; print(sys.version_info[1])')" -le "8" ]; then echo "Prepare models with python > 3.8."; exit 1 ; fi
 
@@ -265,5 +266,16 @@ else
 fi
 if [ ! -f "$1/$ONYX_MODEL/$TOKENIZER_FILE" ]; then
   echo "[ERROR] Models file $1/$ONYX_MODEL/$TOKENIZER_FILE does not exist."
+  exit 1
+fi
+
+if [ -f "$1/$QWEN4_MODEL/$TOKENIZER_FILE" ]; then
+  echo "Models file $1/$QWEN4_MODEL/$TOKENIZER_FILE exists. Skipping downloading models."
+else
+  mkdir -p $1/$QWEN4_MODEL
+  convert_tokenizer $QWEN4_MODEL --with_detokenizer -o $1/$QWEN4_MODEL
+fi
+if [ ! -f "$1/$QWEN4_MODEL/$TOKENIZER_FILE" ]; then
+  echo "[ERROR] Models file $1/$QWEN4_MODEL/$TOKENIZER_FILE does not exist."
   exit 1
 fi

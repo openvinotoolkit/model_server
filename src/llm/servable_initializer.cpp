@@ -393,10 +393,20 @@ void GenAiServableInitializer::selectOutputParsers(
         properties->reasoningParserName.clear();
     }
 
+    if (!properties->toolParserName.empty()) {
+        properties->toolTagsAreSpecialTokens = hasSingleSpecialTokenTags(properties->tokenizer, getDefaultToolParsingConfig(properties->toolParserName));
+        SPDLOG_LOGGER_INFO(llm_calculator_logger, "Tool parser {} tags are {}special tokens", properties->toolParserName,
+            *properties->toolTagsAreSpecialTokens ? "" : "not ");
+    }
+
     if (!properties->reasoningParserName.empty()) {
-        properties->reasoningTagsAreSpecialTokens = hasSingleSpecialTokenTags(properties->tokenizer, getDefaultReasoningParsingConfig(properties->reasoningParserName));
-        SPDLOG_LOGGER_INFO(llm_calculator_logger, "Reasoning parser {} tags are {}special tokens", properties->reasoningParserName,
-            *properties->reasoningTagsAreSpecialTokens ? "" : "not ");
+        // A special tool start tag may be decoded in the same chunk as the reasoning end tag.
+        const bool toolParserNeedsSpecialTokens = !properties->toolParserName.empty() &&
+                                                  (properties->toolTagsAreSpecialTokens.value_or(false) || getDefaultToolParsingConfig(properties->toolParserName).needsSpecialTokens);
+        properties->reasoningTagsAreSpecialTokens = toolParserNeedsSpecialTokens ||
+                                                    hasSingleSpecialTokenTags(properties->tokenizer, getDefaultReasoningParsingConfig(properties->reasoningParserName));
+        SPDLOG_LOGGER_INFO(llm_calculator_logger, "Reasoning parser {} uses {}special tokens", properties->reasoningParserName,
+            *properties->reasoningTagsAreSpecialTokens ? "" : "no ");
     }
 
     detectDefaultContentParser(properties);

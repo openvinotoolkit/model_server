@@ -159,6 +159,7 @@ private:
 
 public:
     Qwen3CoderToolParser() = delete;
+    static OutputParsingConfig defaultParsingConfig();
     explicit Qwen3CoderToolParser(ov::genai::Tokenizer& tokenizer, const ToolsSchemas_t& toolSchemas,
         std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context);
     void resetState() override {

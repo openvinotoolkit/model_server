@@ -57,7 +57,6 @@ public:
         // [TOOL_CALLS] is always visible as text (needsSpecialTokens=true).
         // Put it in startTags for reliable text-based detection.
         cfg.startTags = {"[TOOL_CALLS]"};
-        cfg.tokenIdStartTags = {"[TOOL_CALLS]"};
         cfg.endTags = {"</s>"};
         cfg.needsSpecialTokens = true;
         cfg.defaultDecodingWithSpecialTokens = true;
@@ -67,7 +66,7 @@ public:
     DevstralToolParser(ov::genai::Tokenizer& tokenizer, const ToolsSchemas_t& toolSchemas,
         std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
         BaseOutputParser(tokenizer,
-            configOverride.has_value() ? std::move(*configOverride) : defaultParsingConfig(), context),
+            configOverride.has_value() ? std::move(*configOverride) : defaultParsingConfig(), context, context.tool.tagsAreSpecialTokens),
         toolSchemas(toolSchemas) {}
 
     void resetState() override {

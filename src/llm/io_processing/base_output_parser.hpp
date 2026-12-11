@@ -68,7 +68,6 @@ ToolsParameterTypeMap_t createToolsParametersTypesMap(const ToolsSchemas_t& tool
 
 bool isSingleSpecialToken(ov::genai::Tokenizer& tokenizer, const std::string& tag);
 bool hasSingleSpecialTokenTags(ov::genai::Tokenizer& tokenizer, const OutputParsingConfig& config);
-OutputParsingConfig withDetectedSpecialTokens(OutputParsingConfig config, std::optional<bool> tagsAreSpecialTokens);
 
 class BaseOutputParser {
 protected:
@@ -99,14 +98,21 @@ protected:
         }
     }
 
+    void applySpecialTokenTags();
+
 public:
     BaseOutputParser() = delete;
     explicit BaseOutputParser(ov::genai::Tokenizer& tokenizer, const ModelGenerationContext&) :
         tokenizer(tokenizer) {}
 
-    explicit BaseOutputParser(ov::genai::Tokenizer& tokenizer, OutputParsingConfig config, const ModelGenerationContext&) :
+    explicit BaseOutputParser(ov::genai::Tokenizer& tokenizer, OutputParsingConfig config, const ModelGenerationContext&,
+        std::optional<bool> startTagsAreSpecialTokens = std::nullopt) :
         tokenizer(tokenizer),
         parsingConfig(std::move(config)) {
+        const bool alreadyDecodedWithSpecialTokens = parsingConfig.needsSpecialTokens && parsingConfig.defaultDecodingWithSpecialTokens;
+        if (startTagsAreSpecialTokens.value_or(false) && !alreadyDecodedWithSpecialTokens) {
+            applySpecialTokenTags();
+        }
         resolveSpecialTokenIds();
     }
 

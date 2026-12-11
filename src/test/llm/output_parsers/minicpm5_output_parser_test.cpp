@@ -103,7 +103,7 @@ protected:
     }
 
     void SetUp() override {
-        outputParser = std::make_unique<OutputParser>(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas, ovms::ModelGenerationContext{});
+        outputParser = std::make_unique<OutputParser>(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas, ovms::test::detectedSpecialTagsContext(*minicpm5Tokenizer, "minicpm5", "minicpm5"));
     }
 
     std::vector<int64_t> encodeInput(const std::string& input) {
@@ -261,7 +261,7 @@ TEST_F(Minicpm5OutputParserTest, ParseMixedStringAndIntegerParams) {
 // without emitting <think>, and terminates with </think>.
 // We simulate that here via setImplicitReasoningStart(true).
 TEST_F(Minicpm5OutputParserTest, ParseReasoningWithoutStartingTag) {
-    auto scopedParser = std::make_unique<OutputParser>(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas, ovms::ModelGenerationContext{});
+    auto scopedParser = std::make_unique<OutputParser>(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas, ovms::test::detectedSpecialTagsContext(*minicpm5Tokenizer, "minicpm5", "minicpm5"));
     const std::string prompt = "Some text\n<|im_start|>assistant\n<think>";
     const auto context = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("minicpm5"), prompt);
     EXPECT_TRUE(context.reasoning.implicitStart);
@@ -288,7 +288,7 @@ TEST_F(Minicpm5OutputParserTest, ParseWithThinkBlockHandledByReasoningParser) {
     constexpr int64_t thinkEndTokenId = 9;    // </think> token ID in MiniCPM5
 
     auto outputParserWithReasoning =
-        std::make_unique<OutputParser>(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas, ovms::ModelGenerationContext{});
+        std::make_unique<OutputParser>(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas, ovms::test::detectedSpecialTagsContext(*minicpm5Tokenizer, "minicpm5", "minicpm5"));
 
     auto encode = [](ov::genai::Tokenizer& tok, const std::string& text) {
         auto tensor = tok.encode(text, ov::genai::add_special_tokens(false)).input_ids;
@@ -316,17 +316,40 @@ TEST_F(Minicpm5OutputParserTest, ParseWithThinkBlockHandledByReasoningParser) {
 TEST_F(Minicpm5OutputParserTest, RequiresSpecialTokens) {
     Minicpm5ToolParser toolParser(*minicpm5Tokenizer, minicpm5ToolsSchemas, ModelGenerationContext{});
     EXPECT_TRUE(toolParser.getParsingConfig().needsSpecialTokens);
-    Minicpm5ReasoningParser reasoningParser(*minicpm5Tokenizer, std::nullopt, ModelGenerationContext{});
-    EXPECT_FALSE(reasoningParser.getParsingConfig().needsSpecialTokens);
-    EXPECT_TRUE(reasoningParser.getParsingConfig().tokenIdStartTags.empty());
-    EXPECT_TRUE(reasoningParser.getParsingConfig().defaultDecodingWithSpecialTokens);
-    OutputParser reasoningPhaseParser(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas, ovms::ModelGenerationContext{});
-    reasoningPhaseParser.setImplicitReasoningStart(true);
-    EXPECT_TRUE(reasoningPhaseParser.needSpecialTokensForCurrentDecode(false));
+    const auto context = ovms::test::detectedSpecialTagsContext(*minicpm5Tokenizer, "minicpm5", "minicpm5");
+    Minicpm5ReasoningParser reasoningParser(*minicpm5Tokenizer, std::nullopt, context);
+    EXPECT_TRUE(reasoningParser.getParsingConfig().needsSpecialTokens);
+    Minicpm5ReasoningParser undetectedReasoningParser(*minicpm5Tokenizer, std::nullopt, ModelGenerationContext{});
+    EXPECT_FALSE(undetectedReasoningParser.getParsingConfig().needsSpecialTokens);
     EXPECT_NO_THROW({
-        OutputParser parser(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas, ovms::ModelGenerationContext{});
+        OutputParser parser(*minicpm5Tokenizer, "minicpm5", "minicpm5", minicpm5ToolsSchemas, ovms::test::detectedSpecialTagsContext(*minicpm5Tokenizer, "minicpm5", "minicpm5"));
         (void)parser;
     });
+}
+
+TEST_F(Minicpm5OutputParserTest, ReasoningWithoutToolParser) {
+    const auto context = ovms::test::detectedSpecialTagsContext(*minicpm5Tokenizer, "", "minicpm5");
+    EXPECT_FALSE(context.tool.tagsAreSpecialTokens.has_value());
+    EXPECT_FALSE(context.reasoning.tagsAreSpecialTokens.value_or(true));  // <think> is not special in MiniCPM5
+    Minicpm5ReasoningParser reasoningParser(*minicpm5Tokenizer, std::nullopt, context);
+    EXPECT_FALSE(reasoningParser.getParsingConfig().needsSpecialTokens);
+
+    static const ToolsSchemas_t noToolsSchemas{};
+    OutputParser reasoningOnlyParser(*minicpm5Tokenizer, "", "minicpm5", noToolsSchemas, context);
+    auto encode = [](ov::genai::Tokenizer& tok, const std::string& text) {
+        auto tensor = tok.encode(text, ov::genai::add_special_tokens(false)).input_ids;
+        return std::vector<int64_t>(tensor.data<int64_t>(), tensor.data<int64_t>() + tensor.get_size());
+    };
+    std::vector<int64_t> tokens{8};  // <think>
+    for (const auto& part : {encode(*minicpm5Tokenizer, "Thinking about it"), std::vector<int64_t>{9}, encode(*minicpm5Tokenizer, "The answer")}) {
+        tokens.insert(tokens.end(), part.begin(), part.end());
+    }
+    for (const bool userWantsSpecialTokens : {false, true}) {
+        ParsedOutput parsedOutput = ovms::test::parseWithStreamer(*minicpm5Tokenizer, reasoningOnlyParser, tokens, false, userWantsSpecialTokens);
+        EXPECT_EQ(parsedOutput.reasoning, "Thinking about it") << userWantsSpecialTokens;
+        EXPECT_EQ(parsedOutput.content, "The answer") << userWantsSpecialTokens;
+        EXPECT_TRUE(parsedOutput.toolCalls.empty());
+    }
 }
 
 TEST_F(Minicpm5OutputParserTest, ParseNoToolCalls) {

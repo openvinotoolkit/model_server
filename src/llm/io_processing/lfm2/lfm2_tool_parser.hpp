@@ -50,7 +50,6 @@ public:
     static OutputParsingConfig defaultParsingConfig() {
         OutputParsingConfig cfg;
         cfg.startTags = {"<|tool_call_start|>"};
-        cfg.tokenIdStartTags = {"<|tool_call_start|>"};
         cfg.endTags = {"<|tool_call_end|>"};
         cfg.needsSpecialTokens = true;
         return cfg;
@@ -59,7 +58,7 @@ public:
     explicit Lfm2ToolParser(ov::genai::Tokenizer& tokenizer,
         std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
         BaseOutputParser(tokenizer,
-            configOverride.has_value() ? std::move(*configOverride) : defaultParsingConfig(), context) {}
+            configOverride.has_value() ? std::move(*configOverride) : defaultParsingConfig(), context, context.tool.tagsAreSpecialTokens) {}
 
     void resetState() override {
         streamingContent.clear();
