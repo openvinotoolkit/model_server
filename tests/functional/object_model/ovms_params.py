@@ -59,6 +59,7 @@ class OvmsParams:
     grpc_workers: int = None
     use_cache: bool = False
     cache_dir_path: str = None
+    cache_dir: str = None
     custom_command: OvmsCommand = None
     metrics_enable: MetricsPolicy = MetricsPolicy.NotDefined
     metrics_list: List[str] = None

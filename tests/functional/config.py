@@ -422,6 +422,9 @@ ovms_types = get_ovms_types()
 """ TT_DIVIDE_TARGET_DEVICE_PER_WORKER - spread tests across pytest workers based on target device """
 divide_target_device_per_worker = get_bool("TT_DIVIDE_TARGET_DEVICE_PER_WORKER", False)
 
+""" TT_GENERATIVE_MODEL_CACHE_DIR - host dir for OVMS --cache_dir with generative models in docker, unset disables """
+generative_model_cache_dir = get_path("TT_GENERATIVE_MODEL_CACHE_DIR")
+
 """ TT_PYTEST_KEYWORD_FILTER """
 pytest_keyword_filter = os.environ.get("TT_PYTEST_KEYWORD_FILTER", None)
 
