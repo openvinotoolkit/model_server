@@ -42,12 +42,12 @@ VideoFramesProcessor::VideoFramesProcessor(
     requestedFps(requestedFps),
     maxDecodedFrames(maxDecodedFrames) {}
 
-absl::Status VideoFramesProcessor::process(InputRequest& req) {
-    if (!std::holds_alternative<ov::genai::ChatHistory>(req.input)) {
+absl::Status VideoFramesProcessor::process(TextGenerationRequest& request, PipelineInput& pipelineInput) {
+    if (!std::holds_alternative<ov::genai::ChatHistory>(request.input)) {
         return absl::Status(absl::StatusCode::kInternal,
             "VideoFramesProcessor received input that is not a ChatHistory");
     }
-    auto& chatHistory = std::get<ov::genai::ChatHistory>(req.input);
+    auto& chatHistory = std::get<ov::genai::ChatHistory>(request.input);
 
     // Injection guard: reject reserved video tags in any client-controlled
     // container the chat template renders (messages, tools, extra context).
@@ -74,7 +74,7 @@ absl::Status VideoFramesProcessor::process(InputRequest& req) {
                 absl::StatusOr<ov::Tensor> videoResult = absl::InvalidArgumentError("Invalid video source");
                 if (urls.is_string()) {
                     videoResult = decodeVideoSource(urls.as_string().value_or(""), allowedLocalMediaPath,
-                        allowedMediaDomains, requestedFps, maxDecodedFrames, req.totalDecodedVideoPixels);
+                        allowedMediaDomains, requestedFps, maxDecodedFrames, pipelineInput.totalDecodedVideoPixels);
                 } else if (urls.is_array()) {
                     // Reject oversized frame arrays before allocating from an untrusted length.
                     if (urls.size() > this->maxDecodedFrames) {
@@ -85,12 +85,12 @@ absl::Status VideoFramesProcessor::process(InputRequest& req) {
                     for (size_t k = 0; k < urls.size(); k++) {
                         frameSources.push_back(urls[k].as_string().value_or(""));
                     }
-                    videoResult = loadVideoFrames(frameSources, allowedLocalMediaPath, allowedMediaDomains, this->maxDecodedFrames, req.totalDecodedPixels);
+                    videoResult = loadVideoFrames(frameSources, allowedLocalMediaPath, allowedMediaDomains, this->maxDecodedFrames, pipelineInput.totalDecodedPixels);
                 }
                 if (!videoResult.ok()) {
                     return videoResult.status();
                 }
-                req.inputVideos.push_back(std::move(videoResult).value());
+                pipelineInput.inputVideos.push_back(std::move(videoResult).value());
                 std::string tag = std::string(VIDEO_TAG_PREFIX) + std::to_string(videoIndex++) + ">";
                 ov::genai::JsonContainer textEntry({{"type", "text"}, {"text", tag}});
                 content[j] = textEntry;

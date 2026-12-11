@@ -15,6 +15,8 @@
 //*****************************************************************************
 #include <gtest/gtest.h>
 #include <openvino/genai/tokenizer.hpp>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -33,6 +35,13 @@ const std::string tokenizerPath = getWindowsRepoRootPath() + "\\src\\test\\llm_t
 #else
 // Hardcoded for usage in docker container
 const std::string tokenizerPath = "/ovms/src/test/llm_testing/OpenVINO/Qwen3-8B-int4-ov";
+#endif
+
+// TODO @przepeck: change the model when it will be accessible
+#ifdef _WIN32
+const std::string specialThinkTokenizerPath = getWindowsRepoRootPath() + "\\src\\test\\llm_testing\\OpenVINO\\LFM2-24B-A2B-int4-ov";
+#else
+const std::string specialThinkTokenizerPath = "/ovms/src/test/llm_testing/OpenVINO/LFM2-24B-A2B-int4-ov";
 #endif
 
 static ovms::ToolsSchemas_t EMPTY_TOOLS_SCHEMA = {};  // not used for Qwen3
@@ -124,6 +133,126 @@ TEST_F(Qwen3OutputParserTest, ConstructorsAcceptContextAndPreserveConfigOverride
         const auto* reasoning = std::get_if<ReasoningDelta>(&*delta);
         ASSERT_NE(reasoning, nullptr);
         EXPECT_EQ(reasoning->text, "thinking");
+    }
+}
+
+TEST_F(Qwen3OutputParserTest, SingleSpecialTokenDetection) {
+    EXPECT_FALSE(isSingleSpecialToken(*qwen3Tokenizer, "<think>"));  // added token, but not special
+    EXPECT_FALSE(isSingleSpecialToken(*qwen3Tokenizer, "</think>"));
+    EXPECT_TRUE(isSingleSpecialToken(*qwen3Tokenizer, "<|im_start|>"));
+    EXPECT_FALSE(isSingleSpecialToken(*qwen3Tokenizer, "<|im_start|>assistant"));  // multi-token
+    EXPECT_FALSE(isSingleSpecialToken(*qwen3Tokenizer, "hello"));
+    EXPECT_FALSE(isSingleSpecialToken(*qwen3Tokenizer, ""));
+}
+
+TEST_F(Qwen3OutputParserTest, PlainTextThinkTagsKeepTextConfig) {
+    ovms::ModelGenerationContext context;
+    context.reasoning.tagsAreSpecialTokens = hasSingleSpecialTokenTags(*qwen3Tokenizer, Qwen3ReasoningParser::getDefaultReasoningParsingConfig());
+    EXPECT_FALSE(*context.reasoning.tagsAreSpecialTokens);
+    Qwen3ReasoningParser parser(*qwen3Tokenizer, std::nullopt, context);
+    EXPECT_TRUE(parser.getParsingConfig().tokenIdStartTags.empty());
+    EXPECT_FALSE(parser.getParsingConfig().needsSpecialTokens);
+    EXPECT_TRUE(parser.getResolvedStartTokenToTag().empty());
+}
+
+TEST_F(Qwen3OutputParserTest, DetectionOnlyAddsSpecialTokenSettings) {
+    OutputParsingConfig config;
+    config.startTags = {"<think>"};
+    config.endTags = {"</think>"};
+    EXPECT_FALSE(hasSingleSpecialTokenTags(*qwen3Tokenizer, config));
+    config.endTags = {"<|im_end|>"};
+    EXPECT_TRUE(hasSingleSpecialTokenTags(*qwen3Tokenizer, config));
+    config.startTags = {"<|im_start|>assistant"};  // multi-token
+    config.endTags = {"</think>"};
+    EXPECT_FALSE(hasSingleSpecialTokenTags(*qwen3Tokenizer, config));
+
+    config.startTags = {"<think>"};
+    for (const std::optional<bool> flag : {std::optional<bool>{}, std::optional<bool>{false}}) {
+        const auto unchanged = withDetectedSpecialTokens(config, flag);
+        EXPECT_TRUE(unchanged.tokenIdStartTags.empty());
+        EXPECT_FALSE(unchanged.needsSpecialTokens);
+    }
+    const auto detected = withDetectedSpecialTokens(config, true);
+    EXPECT_EQ(detected.tokenIdStartTags, std::vector<std::string>{"<think>"});
+    EXPECT_TRUE(detected.needsSpecialTokens);
+
+    config.tokenIdStartTags = {"<think>"};
+    config.needsSpecialTokens = true;
+    const auto kept = withDetectedSpecialTokens(config, false);
+    EXPECT_EQ(kept.tokenIdStartTags, std::vector<std::string>{"<think>"});
+    EXPECT_TRUE(kept.needsSpecialTokens);
+    EXPECT_EQ(withDetectedSpecialTokens(config, true).tokenIdStartTags, std::vector<std::string>{"<think>"});
+}
+
+TEST_F(Qwen3OutputParserTest, ParserUsesSpecialTagsFlagFromContextWithoutProbing) {
+    ovms::ModelGenerationContext context;
+    context.reasoning.tagsAreSpecialTokens = true;
+    Qwen3ReasoningParser parser(*qwen3Tokenizer, std::nullopt, context);
+    EXPECT_EQ(parser.getParsingConfig().tokenIdStartTags, std::vector<std::string>{"<think>"});
+    EXPECT_TRUE(parser.getParsingConfig().needsSpecialTokens);
+
+    Qwen3ReasoningParser noContextParser(*qwen3Tokenizer, std::nullopt, ovms::ModelGenerationContext{});
+    EXPECT_TRUE(noContextParser.getParsingConfig().tokenIdStartTags.empty());
+    EXPECT_FALSE(noContextParser.getParsingConfig().needsSpecialTokens);
+}
+
+TEST_F(Qwen3OutputParserTest, ConfigOverrideIsNotProbed) {
+    OutputParsingConfig config;
+    config.startTags = {"<|im_start|>"};
+    config.endTags = {"<|im_end|>"};
+    ovms::ModelGenerationContext context;
+    context.reasoning.tagsAreSpecialTokens = true;
+    Qwen3ReasoningParser parser(*qwen3Tokenizer, config, context);
+    EXPECT_TRUE(parser.getParsingConfig().tokenIdStartTags.empty());
+    EXPECT_FALSE(parser.getParsingConfig().needsSpecialTokens);
+}
+
+class Qwen3SpecialThinkTokensTest : public ::testing::Test {
+protected:
+    static inline std::unique_ptr<ov::genai::Tokenizer> tokenizer;
+
+    static void SetUpTestSuite() {
+        try {
+            tokenizer = std::make_unique<ov::genai::Tokenizer>(specialThinkTokenizerPath);
+        } catch (const std::exception& e) {
+            FAIL() << "Failed to initialize tokenizer: " << e.what();
+        }
+    }
+
+    static void TearDownTestSuite() {
+        tokenizer.reset();
+    }
+
+    std::vector<int64_t> encode(const std::string& text) {
+        auto tensor = tokenizer->encode(text, ov::genai::add_special_tokens(false)).input_ids;
+        return std::vector<int64_t>(tensor.data<int64_t>(), tensor.data<int64_t>() + tensor.get_size());
+    }
+
+    ovms::ModelGenerationContext context;
+
+    void SetUp() override {
+        context.reasoning.tagsAreSpecialTokens = hasSingleSpecialTokenTags(*tokenizer, Qwen3ReasoningParser::getDefaultReasoningParsingConfig());
+    }
+};
+
+TEST_F(Qwen3SpecialThinkTokensTest, ProbeDetectsSpecialThinkTags) {
+    EXPECT_TRUE(isSingleSpecialToken(*tokenizer, "<think>"));
+    EXPECT_TRUE(isSingleSpecialToken(*tokenizer, "</think>"));
+    Qwen3ReasoningParser parser(*tokenizer, std::nullopt, context);
+    EXPECT_TRUE(parser.getParsingConfig().needsSpecialTokens);
+    EXPECT_EQ(parser.getResolvedStartTokenToTag().size(), 1);
+}
+
+TEST_F(Qwen3SpecialThinkTokensTest, ReasoningExtractedWhenSpecialTokensSkipped) {
+    OutputParser outputParser(*tokenizer, "", "qwen3", EMPTY_TOOLS_SCHEMA, context);
+    std::vector<int64_t> tokens = encode("<think>");
+    for (const auto& part : {encode("Thinking about it"), encode("</think>"), encode("The answer")}) {
+        tokens.insert(tokens.end(), part.begin(), part.end());
+    }
+    for (const bool userWantsSpecialTokens : {false, true}) {
+        ParsedOutput parsedOutput = ovms::test::parseWithStreamer(*tokenizer, outputParser, tokens, false, userWantsSpecialTokens);
+        EXPECT_EQ(parsedOutput.reasoning, "Thinking about it") << userWantsSpecialTokens;
+        EXPECT_EQ(parsedOutput.content, "The answer") << userWantsSpecialTokens;
     }
 }
 

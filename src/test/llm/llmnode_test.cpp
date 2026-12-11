@@ -22,6 +22,7 @@
 #include <limits>
 #include <optional>
 #include <regex>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -67,6 +68,7 @@
 #include "rapidjson/stringbuffer.h"
 #include "rapidjson/writer.h"
 #include "../constructor_enabled_model_manager.hpp"
+#include "../light_test_utils.hpp"
 #include "../platform_utils.hpp"
 #include "../test_http_utils.hpp"
 #include "../test_utils.hpp"
@@ -74,6 +76,85 @@
 #include "src/test/environment.hpp"
 
 using namespace ovms;
+
+class LLMMoeOffloadingTest : public TestWithTempDir {};
+
+TEST_F(LLMMoeOffloadingTest, GraphRelocation) {
+    const std::filesystem::path originalDirectory = std::filesystem::path(this->directoryPath) / "original";
+    const std::filesystem::path relocatedDirectory = std::filesystem::path(this->directoryPath) / "relocated";
+    ASSERT_TRUE(std::filesystem::create_directory(originalDirectory));
+    ASSERT_EQ(ovms::FileSystem::createFileOverwrite((originalDirectory / "openvino_language_model.xml").string(), ""), ovms::StatusCode::OK);
+    ASSERT_EQ(ovms::FileSystem::createFileOverwrite((originalDirectory / "openvino_language_model.bin").string(), ""), ovms::StatusCode::OK);
+    ovms::HFSettingsImpl hfSettings;
+    hfSettings.task = ovms::TEXT_GENERATION_GRAPH;
+    std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings).offloadMoeRatio = "40";
+    ovms::GraphExport exporter;
+    ASSERT_EQ(exporter.createServableConfig(originalDirectory.string(), hfSettings), ovms::StatusCode::OK);
+    std::filesystem::rename(originalDirectory, relocatedDirectory);
+    mediapipe::CalculatorGraphConfig graphConfig;
+    ASSERT_TRUE(google::protobuf::TextFormat::ParseFromString(GetFileContents((relocatedDirectory / "graph.pbtxt").string()), &graphConfig));
+    mediapipe::LLMCalculatorOptions nodeOptions;
+    ASSERT_TRUE(graphConfig.node(0).node_options(0).UnpackTo(&nodeOptions));
+    EXPECT_EQ(nodeOptions.offload_moe_ratio(), "40");
+    ovms::GenAiServableProperties properties;
+    ASSERT_EQ(ovms::parseModelsPath(properties.modelsPath, nodeOptions.models_path(), relocatedDirectory.string()), ovms::StatusCode::OK);
+    ASSERT_EQ(ovms::JsonParser::parsePluginConfig(nodeOptions.plugin_config(), properties.pluginConfig), ovms::StatusCode::OK);
+    ASSERT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::OK);
+    EXPECT_EQ(properties.pluginConfig.at("OFFLOAD_RATIO").as<std::string>(), "40");
+    const std::string weightsPath = properties.pluginConfig.at("WEIGHTS_PATH").as<std::string>();
+    EXPECT_TRUE(std::filesystem::equivalent(weightsPath, relocatedDirectory / "openvino_language_model.bin"));
+    EXPECT_TRUE(std::filesystem::exists(weightsPath));
+    EXPECT_FALSE(std::filesystem::exists(originalDirectory));
+}
+
+TEST_F(LLMMoeOffloadingTest, InitializationOverridesAndDefaults) {
+    mediapipe::LLMCalculatorOptions nodeOptions;
+    nodeOptions.set_offload_moe_ratio("40");
+    const std::string weightsPath = (std::filesystem::canonical(this->directoryPath) / "openvino_language_model.bin").string();
+    for (const bool explicitRatio : {false, true}) {
+        for (const bool explicitWeightsPath : {false, true}) {
+            ovms::GenAiServableProperties properties;
+            properties.modelsPath = this->directoryPath;
+            if (explicitRatio) {
+                properties.pluginConfig["OFFLOAD_RATIO"] = "75";
+            }
+            if (explicitWeightsPath) {
+                properties.pluginConfig["WEIGHTS_PATH"] = "/custom.bin";
+            }
+            ASSERT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::OK);
+            EXPECT_EQ(properties.pluginConfig.at("OFFLOAD_RATIO").as<std::string>(), explicitRatio ? "75" : "40");
+            EXPECT_EQ(properties.pluginConfig.at("WEIGHTS_PATH").as<std::string>(), explicitWeightsPath ? "/custom.bin" : weightsPath);
+        }
+    }
+    ovms::GenAiServableProperties properties;
+    properties.modelsPath = this->directoryPath;
+    ASSERT_EQ(ovms::FileSystem::createFileOverwrite((std::filesystem::path(this->directoryPath) / "openvino_model.xml").string(), ""), ovms::StatusCode::OK);
+    ASSERT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::OK);
+    EXPECT_EQ(properties.pluginConfig.at("WEIGHTS_PATH").as<std::string>(), (std::filesystem::canonical(this->directoryPath) / "openvino_model.bin").string());
+    properties.pluginConfig.clear();
+    nodeOptions.set_offload_moe_ratio("101");
+    EXPECT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
+    EXPECT_TRUE(properties.pluginConfig.empty());
+}
+
+TEST_F(LLMMoeOffloadingTest, StringRatiosArePassedToPlugin) {
+    for (const std::string ratio : {"0", "40", "100"}) {
+        mediapipe::LLMCalculatorOptions nodeOptions;
+        nodeOptions.set_offload_moe_ratio(ratio);
+        ovms::GenAiServableProperties properties;
+        properties.modelsPath = this->directoryPath;
+        ASSERT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::OK);
+        EXPECT_EQ(properties.pluginConfig.at("OFFLOAD_RATIO").as<std::string>(), ratio);
+        EXPECT_EQ(properties.pluginConfig.count("WEIGHTS_PATH"), 1);
+    }
+    for (const std::string ratio : {"", "-1", "1.5", "100x", "invalid", "4294967296", "AUTO"}) {
+        mediapipe::LLMCalculatorOptions nodeOptions;
+        nodeOptions.set_offload_moe_ratio(ratio);
+        ovms::GenAiServableProperties properties;
+        EXPECT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
+        EXPECT_TRUE(properties.pluginConfig.empty());
+    }
+}
 
 class LLMCompletionMetricsTest : public ::testing::Test {
 protected:
@@ -474,6 +555,71 @@ TEST_P(LLMFlowHttpTestParameterized, unaryCompletionsJson) {
         ASSERT_EQ(
             handler->dispatchToProcessor(endpointCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
             ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+    }
+}
+
+// Without graph queue, every request runs its own graph, so concurrent requests must not share LLM execution
+// context holders. Requests differ by max_tokens to make a swap observable.
+TEST_F(LLMFlowHttpTest, concurrentUnaryCompletionsWithoutQueueGetOwnAnswers) {
+    constexpr size_t REQUESTS_COUNT = 8;
+    constexpr int ROUNDS = 10;
+    auto requestBody = [](size_t i) {
+        return R"({"model": "lm_cb_regular", "stream": false, "seed": 1, "temperature": 0, "max_tokens": )" +
+               std::to_string(4 + 2 * i) + R"(, "prompt": "What is OpenVINO?"})";
+    };
+    auto complete = [&](size_t i, std::string& text) -> ovms::Status {
+        ovms::Server& server = ovms::Server::instance();
+        ovms::HttpRestApiHandler requestHandler(server, 5);
+        ovms::HttpRequestComponents requestComponents;
+        auto status = requestHandler.parseRequestComponents(requestComponents, "POST", endpointCompletions, headers);
+        if (!status.ok()) {
+            return status;
+        }
+        auto requestWriter = std::make_shared<MockedServerRequestInterface>();
+        auto requestMultiPartParser = std::make_shared<MockedMultiPartParser>();
+        std::string requestResponse;
+        ovms::HttpResponseComponents requestResponseComponents;
+        status = requestHandler.dispatchToProcessor(endpointCompletions, requestBody(i), &requestResponse, requestComponents,
+            requestResponseComponents, requestWriter, requestMultiPartParser);
+        if (!status.ok()) {
+            return status;
+        }
+        rapidjson::Document document;
+        document.Parse(requestResponse.c_str());
+        if (document.HasParseError() || !document.HasMember("choices") || !document["choices"].IsArray() || document["choices"].Empty()) {
+            return ovms::Status(ovms::StatusCode::INTERNAL_ERROR, "unexpected response: " + requestResponse);
+        }
+        text = document["choices"][0]["text"].GetString();
+        return ovms::StatusCode::OK;
+    };
+
+    std::vector<std::string> expected(REQUESTS_COUNT);
+    for (size_t i = 0; i < REQUESTS_COUNT; ++i) {
+        ASSERT_EQ(complete(i, expected[i]), ovms::StatusCode::OK) << "request " << i;
+    }
+    ASSERT_EQ(std::set<std::string>(expected.begin(), expected.end()).size(), REQUESTS_COUNT) << "requests need distinct answers";
+
+    for (int round = 0; round < ROUNDS; ++round) {
+        std::vector<std::string> answers(REQUESTS_COUNT);
+        std::vector<ovms::Status> statuses(REQUESTS_COUNT);
+        std::atomic<size_t> ready{0};
+        std::vector<std::thread> clients;
+        for (size_t i = 0; i < REQUESTS_COUNT; ++i) {
+            clients.emplace_back([&, i]() {
+                ready.fetch_add(1);
+                while (ready.load() < REQUESTS_COUNT) {
+                    std::this_thread::yield();
+                }
+                statuses[i] = complete(i, answers[i]);
+            });
+        }
+        for (auto& client : clients) {
+            client.join();
+        }
+        for (size_t i = 0; i < REQUESTS_COUNT; ++i) {
+            EXPECT_EQ(statuses[i], ovms::StatusCode::OK) << "round " << round << ", request " << i << ": " << statuses[i].string();
+            EXPECT_EQ(answers[i], expected[i]) << "round " << round << ", request " << i;
+        }
     }
 }
 
@@ -6289,8 +6435,8 @@ TEST_F(IsolatedServableTests, PromtSizeExceedsDefaultMaxPromptLenNPU) {
     std::vector<float> randomData(dataSize);
     std::fill(randomData.begin(), randomData.end(), 1.0f);
     ov::Tensor tensor(ov::element::f32, {1, dataSize}, randomData.data());
-    executionContext.inputRequest.inputIds = tensor;
-    auto status = legacyServable.callValidateInputComplianceWithProperties(executionContext.inputRequest.inputIds);
+    executionContext.pipelineInput.inputIds = tensor;
+    auto status = legacyServable.callValidateInputComplianceWithProperties(executionContext.pipelineInput.inputIds);
     ASSERT_EQ(status, absl::InvalidArgumentError("Input length exceeds the maximum allowed length"));
 }
 
@@ -6303,8 +6449,8 @@ TEST_F(IsolatedServableTests, PromtSizeExceedsNonDefaultMaxPromptLenNPU) {
     std::vector<float> randomData(dataSize);
     std::fill(randomData.begin(), randomData.end(), 1.0f);
     ov::Tensor tensor(ov::element::f32, {1, dataSize}, randomData.data());
-    executionContext.inputRequest.inputIds = tensor;
-    auto status = legacyServable.callValidateInputComplianceWithProperties(executionContext.inputRequest.inputIds);
+    executionContext.pipelineInput.inputIds = tensor;
+    auto status = legacyServable.callValidateInputComplianceWithProperties(executionContext.pipelineInput.inputIds);
     ASSERT_EQ(status, absl::InvalidArgumentError("Input length exceeds the maximum allowed length"));
 }
 
@@ -6317,8 +6463,8 @@ TEST_F(IsolatedServableTests, PromtSizeBetweenDefaultAndNonDefaultMaxPromptLenNP
     std::vector<float> randomData(dataSize);
     std::fill(randomData.begin(), randomData.end(), 1.0f);
     ov::Tensor tensor(ov::element::f32, {1, dataSize}, randomData.data());
-    executionContext.inputRequest.inputIds = tensor;
-    auto status = legacyServable.callValidateInputComplianceWithProperties(executionContext.inputRequest.inputIds);
+    executionContext.pipelineInput.inputIds = tensor;
+    auto status = legacyServable.callValidateInputComplianceWithProperties(executionContext.pipelineInput.inputIds);
     ASSERT_EQ(status, absl::OkStatus());
 }
 

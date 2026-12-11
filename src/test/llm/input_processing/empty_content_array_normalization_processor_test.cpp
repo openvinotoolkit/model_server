@@ -19,15 +19,15 @@
 #include <openvino/genai/chat_history.hpp>
 
 #include "../../../llm/io_processing/input_processors/empty_content_array_normalization_processor.hpp"
-#include "../../../llm/io_processing/input_request.hpp"
+#include "processor_test_utils.hpp"
 
 using namespace ovms;
 
 // Helpers ----------------------------------------------------------------
 
-static InputRequest makeChatRequest(ov::genai::ChatHistory chatHistory) {
-    InputRequest req;
-    req.input = std::move(chatHistory);
+static InputProcessorTestState makeChatRequest(ov::genai::ChatHistory chatHistory) {
+    InputProcessorTestState req;
+    req.request.input = std::move(chatHistory);
     return req;
 }
 
@@ -39,12 +39,12 @@ TEST(EmptyContentArrayNormalizationProcessorTest, EmptyArrayConvertedToNull) {
     msg["content"] = ov::genai::JsonContainer::from_json_string("[]");
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     EmptyContentArrayNormalizationProcessor processor;
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    const auto& result = std::get<ov::genai::ChatHistory>(req.input);
+    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
     EXPECT_FALSE(result[0]["content"].is_array());
     EXPECT_TRUE(result[0]["content"].is_null());
 }
@@ -56,12 +56,12 @@ TEST(EmptyContentArrayNormalizationProcessorTest, NonEmptyArrayPreserved) {
         R"([{"type":"text","text":"hello"}])");
     history.push_back(msg);
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     EmptyContentArrayNormalizationProcessor processor;
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    const auto& result = std::get<ov::genai::ChatHistory>(req.input);
+    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
     ASSERT_TRUE(result[0]["content"].is_array());
     EXPECT_EQ(result[0]["content"].size(), 1u);
 }
@@ -70,20 +70,20 @@ TEST(EmptyContentArrayNormalizationProcessorTest, StringContentPassedThrough) {
     ov::genai::ChatHistory history;
     history.push_back({{"role", "user"}, {"content", "Hello, world!"}});
 
-    InputRequest req = makeChatRequest(history);
+    InputProcessorTestState req = makeChatRequest(history);
     EmptyContentArrayNormalizationProcessor processor;
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    const auto& result = std::get<ov::genai::ChatHistory>(req.input);
+    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
     EXPECT_EQ(result[0]["content"].as_string().value_or(""), "Hello, world!");
 }
 
 TEST(EmptyContentArrayNormalizationProcessorTest, RawPromptInputRejected) {
-    InputRequest req;
-    req.input = std::string("raw prompt");
+    InputProcessorTestState req;
+    req.request.input = std::string("raw prompt");
     EmptyContentArrayNormalizationProcessor processor;
-    const auto status = processor.process(req);
+    const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_EQ(status.code(), absl::StatusCode::kInternal);
 }
