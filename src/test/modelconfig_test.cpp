@@ -1448,3 +1448,11 @@ TEST(ModelConfig, ReloadRequiredWhenDisableInputCountValidationChanges) {
     rhs.setDisableInputCountValidation(true);
     EXPECT_TRUE(lhs.isReloadRequired(rhs));
 }
+
+TEST(ModelConfig, ReloadRequiredWhenExecutionPriorityChanges) {
+    ovms::ModelConfig lhs{"alpha", "/tmp/models/dummy1"};
+    ovms::ModelConfig rhs{"alpha", "/tmp/models/dummy1"};
+    EXPECT_FALSE(lhs.isReloadRequired(rhs));
+    rhs.setExecutionPriority(10);
+    EXPECT_TRUE(lhs.isReloadRequired(rhs));
+}

@@ -133,6 +133,14 @@ Status MediapipeGraphConfig::parseNode(const rapidjson::Value& v) {
             this->setGroupName(this->getGraphName());
         }
         SPDLOG_DEBUG("Mediapipe graph {} group_name set to {}", this->getGraphName(), this->getGroupName());
+        if (v.HasMember("execution_priority")) {
+            if (!v["execution_priority"].IsInt()) {
+                SPDLOG_ERROR("execution_priority must be an integer for mediapipe graph: {}", this->getGraphName());
+                return StatusCode::JSON_INVALID;
+            }
+            this->setExecutionPriority(v["execution_priority"].GetInt());
+        }
+        SPDLOG_DEBUG("Mediapipe graph {} execution_priority set to {}", this->getGraphName(), this->getExecutionPriority());
     } catch (std::logic_error& e) {
         SPDLOG_DEBUG("Relative path error: {}", e.what());
         return StatusCode::INTERNAL_ERROR;

@@ -15,6 +15,7 @@
 //*****************************************************************************
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
@@ -89,6 +90,11 @@ private:
      * @brief Group name for idle model management. Defaults to graph name.
      */
     std::string groupName;
+
+    /**
+     * @brief Device execution priority. Applied live (no graph reload) through the device execution registry.
+     */
+    int32_t executionPriority = 5;
 
 public:
     MediapipeGraphConfig(const std::string& graphName = "",
@@ -225,6 +231,14 @@ public:
 
     void setGroupName(const std::string& groupName) {
         this->groupName = groupName;
+    }
+
+    int32_t getExecutionPriority() const {
+        return this->executionPriority;
+    }
+
+    void setExecutionPriority(int32_t executionPriority) {
+        this->executionPriority = executionPriority;
     }
 
     bool isReloadRequired(const MediapipeGraphConfig& rhs) const;

@@ -50,6 +50,7 @@
 #include "src/customloaderconfig.hpp"
 #include "src/customloaderinterface.hpp"
 #include "src/customloaders.hpp"
+#include "src/device_execution_registry.hpp"
 #include "src/filesystem/filesystem.hpp"
 #include "src/filesystem/filesystemfactory.hpp"
 #include "src/logging.hpp"
@@ -330,6 +331,9 @@ Status ModelManager::startFromConfig() {
         status = ModelManager::validateUserSettingsInSingleModelCliGraphStart(config.getModelSettings());
         if (!status.ok())
             return status;
+        if (config.getModelSettings().executionPriority.has_value()) {
+            mpConfig.setExecutionPriority(config.getModelSettings().executionPriority.value());
+        }
 
         status = loadMetricsFromCLI(config);
         if (!status.ok())
@@ -511,7 +515,7 @@ bool ModelManager::CheckStartFromGraph(std::string inputPath, MediapipeGraphConf
 }
 
 Status ModelManager::validateUserSettingsInSingleModelCliGraphStart(const ModelsSettingsImpl& modelsSettings) {
-    static const std::vector<std::string> allowedUserSettings = {"model_name", "model_path", "plugin_config"};
+    static const std::vector<std::string> allowedUserSettings = {"model_name", "model_path", "plugin_config", "execution_priority"};
     std::vector<std::string> usedButDisallowedUserSettings;
     for (const std::string& userSetting : modelsSettings.userSetSingleModelArguments) {
         bool isAllowed = false;
@@ -627,6 +631,8 @@ Status ModelManager::loadMediapipeGraphsConfig(std::vector<MediapipeGraphConfig>
             if (spdlog::default_logger_raw()->level() <= spdlog::level::debug) {
                 mediapipeGraphConfig.logGraphConfigContent();
             }
+            // Updated in place so running LLM servables pick up the change without a slow graph reload.
+            getDeviceExecutionRegistry().setPriority(mediapipeGraphConfig.getGraphName(), mediapipeGraphConfig.getExecutionPriority());
             ServableLoadingTask task{ServableLoadingTaskType::LoadMediapipe, mediapipeGraphConfig.getGraphName(), mediapipeGraphConfig};
             auto future = loadingQueue->scheduleTask(std::move(task));
             auto status = future.get();

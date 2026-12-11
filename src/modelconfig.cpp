@@ -119,6 +119,10 @@ bool ModelConfig::isReloadRequired(const ModelConfig& rhs) const {
         SPDLOG_LOGGER_DEBUG(modelmanager_logger, "ModelConfig {} reload required due to group name mismatch", this->name);
         return true;
     }
+    if (this->executionPriority != rhs.executionPriority) {
+        SPDLOG_LOGGER_DEBUG(modelmanager_logger, "ModelConfig {} reload required due to execution priority mismatch", this->name);
+        return true;
+    }
     if (!isLayoutConfigurationEqual(rhs)) {
         SPDLOG_LOGGER_DEBUG(modelmanager_logger, "ModelConfig {} reload required due to named layout mismatch", this->name);
         return true;
@@ -738,6 +742,14 @@ Status ModelConfig::parseNode(const rapidjson::Value& v) {
         setGroupName(v["group_name"].GetString());
     } else {
         setGroupName(getName());
+    }
+    if (v.HasMember("execution_priority")) {
+        if (!v["execution_priority"].IsInt()) {
+            return StatusCode::JSON_INVALID;
+        }
+        setExecutionPriority(v["execution_priority"].GetInt());
+    } else {
+        setExecutionPriority(5);
     }
     SPDLOG_DEBUG("group_name: {}", getGroupName());
 

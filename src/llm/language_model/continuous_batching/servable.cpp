@@ -141,8 +141,14 @@ absl::Status ContinuousBatchingServable::scheduleExecution(std::shared_ptr<GenAi
         return absl::CancelledError();
     }
 
-    auto status = addRequestToPipeline(cbExecutionContext);
+    auto status = acquireExecutionAdmission(executionContext);
     if (!status.ok()) {
+        return status;
+    }
+
+    status = addRequestToPipeline(cbExecutionContext);
+    if (!status.ok()) {
+        cbExecutionContext->releaseExecutionAdmission();
         return status;
     }
 
@@ -167,10 +173,17 @@ static ov::genai::GenerationOutput prepareEmptyStopReasonOutput() {
 absl::Status ContinuousBatchingServable::readCompleteExecutionResults(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto cbExecutionContext = std::static_pointer_cast<ContinuousBatchingServableExecutionContext>(executionContext);
     if (cbExecutionContext->payload.client->isDisconnected()) {
+        cbExecutionContext->releaseExecutionAdmission();
         return absl::CancelledError();
     }
 
-    cbExecutionContext->generationOutputs = cbExecutionContext->generationHandle->read_all();
+    try {
+        cbExecutionContext->generationOutputs = cbExecutionContext->generationHandle->read_all();
+    } catch (...) {
+        cbExecutionContext->releaseExecutionAdmission();
+        throw;
+    }
+    cbExecutionContext->releaseExecutionAdmission();
     if (cbExecutionContext->generationHandle->get_status() == ov::genai::GenerationStatus::STOP) {
         return absl::CancelledError();
     }
@@ -184,12 +197,18 @@ absl::Status ContinuousBatchingServable::readCompleteExecutionResults(std::share
 absl::Status ContinuousBatchingServable::readPartialExecutionResults(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto cbExecutionContext = std::static_pointer_cast<ContinuousBatchingServableExecutionContext>(executionContext);
     if (cbExecutionContext->payload.client->isDisconnected()) {
+        cbExecutionContext->releaseExecutionAdmission();
         return absl::CancelledError();
     }
     // Streaming scenario
     // Each iteration is single execution of Process() method in the calculator
     if (cbExecutionContext->generationHandle->get_status() == ov::genai::GenerationStatus::STOP) {
+        cbExecutionContext->releaseExecutionAdmission();
         return absl::CancelledError();
+    }
+
+    if (cbExecutionContext->generationHandle->get_status() == ov::genai::GenerationStatus::FINISHED) {
+        cbExecutionContext->releaseExecutionAdmission();
     }
 
     if (cbExecutionContext->generationHandle->get_status() == ov::genai::GenerationStatus::RUNNING || cbExecutionContext->generationHandle->can_read()) {
@@ -204,6 +223,7 @@ absl::Status ContinuousBatchingServable::readPartialExecutionResults(std::shared
         }
         if (cbExecutionContext->generationOutputs[0].finish_reason != ov::genai::GenerationFinishReason::NONE) {
             executionContext->perfMetrics = std::make_unique<ov::genai::PerfMetrics>(cbExecutionContext->generationHandle->get_perf_metrics());
+            cbExecutionContext->releaseExecutionAdmission();
         }
     }
     return absl::OkStatus();

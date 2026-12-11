@@ -43,6 +43,7 @@
 #include "io_processing/input_processor_context.hpp"
 #include "io_processing/input_request.hpp"
 #include "runtime_chat_template_runtime_loader.hpp"
+#include "../device_execution_registry.hpp"
 
 namespace ovms {
 class OVMSTextStreamer;
@@ -145,6 +146,7 @@ struct GenAiServableExecutionContext {
     // Required for generating output and handle request on the calculator side
     std::vector<ov::genai::GenerationOutput> generationOutputs;
     std::unique_ptr<ov::genai::PerfMetrics> perfMetrics;
+    DeviceExecutionRegistry::AdmissionGuard executionAdmission;
     std::string response;
     std::shared_ptr<OVMSTextStreamer> textStreamer;
     // Loopback iterations can occur before the calculator emits its first frame.
@@ -212,6 +214,7 @@ struct GenAiServableProperties {
     std::string contentParserName;
     std::optional<bool> reasoningTagsAreSpecialTokens;
     std::string device;
+    ExecutionPriorityHandle executionPriority;
     ov::AnyMap pluginConfig;
     ov::AnyMap tokenizerPluginConfig;
     bool enableToolGuidedGeneration = false;
@@ -245,6 +248,8 @@ class GenAiServable {
 protected:
     /** Constructs the text streamer after output-parser initialization. */
     virtual void initializeTextStreamer(std::shared_ptr<GenAiServableExecutionContext>& executionContext);
+    /** Waits for device admission; returns CancelledError if the client disconnects while waiting. */
+    absl::Status acquireExecutionAdmission(std::shared_ptr<GenAiServableExecutionContext>& executionContext);
 
 public:
     GenAiServable() = default;

@@ -31,6 +31,7 @@
 #include "../../../logging.hpp"
 #include "../../../metrics/llm_metric_reporter.hpp"
 #include "../../../profiler.hpp"
+#include "../../../device_execution_registry.hpp"
 
 namespace ovms {
 struct LLMExecutor {
@@ -40,15 +41,30 @@ struct LLMExecutor {
     std::condition_variable cv;
     std::shared_ptr<ov::genai::ContinuousBatchingPipeline> pipe = nullptr;
     std::shared_ptr<LLMMetricReporter> metricReporter;
+    std::string device;
+    ExecutionPriorityHandle executionPriority;
+    DeviceExecutionRegistry::Cancellation pauseCancellation;
 
     LLMExecutor(std::shared_ptr<ov::genai::ContinuousBatchingPipeline> pipe, bool isDynamicKVCacheSet,
-        std::shared_ptr<LLMMetricReporter> metricReporter) :
+        std::shared_ptr<LLMMetricReporter> metricReporter, std::string device = "",
+        ExecutionPriorityHandle executionPriority = nullptr) :
         isDynamicKVCache(isDynamicKVCacheSet),
         pipe(std::move(pipe)),
-        metricReporter(std::move(metricReporter)) {}
+        metricReporter(std::move(metricReporter)),
+        device(std::move(device)),
+        executionPriority(std::move(executionPriority)) {}
 
     bool hasRequests() {
         return (pipe->has_non_finished_requests());
+    }
+
+    bool shouldPause() const {
+        return !device.empty() && getDeviceExecutionRegistry().shouldPause(device, loadExecutionPriority(executionPriority));
+    }
+
+    // Returns false when shutdown cancelled the pause.
+    bool waitUntilAllowed() {
+        return getDeviceExecutionRegistry().waitUntilAllowed(device, loadExecutionPriority(executionPriority), pauseCancellation);
     }
 
     void step() {
@@ -147,6 +163,12 @@ class LLMExecutorWrapper {
         while (!(*receivedEndSignal)) {
             try {
                 if (llmExecutor->hasRequests()) {
+                    if (llmExecutor->shouldPause()) {
+                        if (!llmExecutor->waitUntilAllowed()) {
+                            break;
+                        }
+                        continue;
+                    }
                     llmExecutor->step();
                     const bool refreshCacheGauges = stepCounter + 1 == metricsEveryNumberOfSteps;
                     llmExecutor->publishPipelineMetrics(false, refreshCacheGauges);
@@ -168,13 +190,16 @@ class LLMExecutorWrapper {
 
 public:
     LLMExecutorWrapper(std::shared_ptr<ov::genai::ContinuousBatchingPipeline> pipe, bool isDynamicKVCache = false,
-        std::shared_ptr<LLMMetricReporter> metricReporter = nullptr) :
-        llmExecutor(std::move(pipe), isDynamicKVCache, std::move(metricReporter)) {
+        std::shared_ptr<LLMMetricReporter> metricReporter = nullptr, std::string device = "",
+        ExecutionPriorityHandle executionPriority = nullptr) :
+        llmExecutor(std::move(pipe), isDynamicKVCache, std::move(metricReporter), std::move(device), std::move(executionPriority)) {
         llmExecutorThread = std::thread(LLMExecutorWrapper::run, &llmExecutor, &finishExecutorThread);
     }
 
     ~LLMExecutorWrapper() {
         finishExecutorThread = true;
+        // Unblock an executor paused behind higher-priority work so join() cannot hang.
+        llmExecutor.pauseCancellation.cancel();
         llmExecutor.notify();
         llmExecutorThread.join();
         // Series outlive the pipeline, so its state gauges must not keep the last published values.

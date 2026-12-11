@@ -71,6 +71,28 @@ std::shared_ptr<GenAiServableExecutionContext> createGenAiServableExecutionConte
     return servable.createExecutionContext();
 }
 
+absl::Status GenAiServable::acquireExecutionAdmission(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
+    auto cancellation = std::make_shared<DeviceExecutionRegistry::Cancellation>();
+    executionContext->payload.client->registerDisconnectionCallback(
+        [weakCancellation = std::weak_ptr<DeviceExecutionRegistry::Cancellation>(cancellation)]() {
+            if (auto c = weakCancellation.lock()) {
+                c->cancel();
+            }
+        });
+    // The callback is not invoked for a connection that closed before registration.
+    if (executionContext->payload.client->isDisconnected()) {
+        return absl::CancelledError();
+    }
+    auto properties = getProperties();
+    auto admission = getDeviceExecutionRegistry().acquire(properties->device, loadExecutionPriority(properties->executionPriority), *cancellation);
+    if (!admission.has_value()) {
+        SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Client disconnected while waiting for device admission");
+        return absl::CancelledError();
+    }
+    executionContext->executionAdmission = std::move(*admission);
+    return absl::OkStatus();
+}
+
 void GenAiServable::determineDecodingMethod() {
     getProperties()->decodingMethod = DecodingMethod::STANDARD;
     auto& pluginConfig = getProperties()->pluginConfig;
@@ -457,6 +479,7 @@ absl::Status GenAiServable::prepareCompleteResponse(std::shared_ptr<GenAiServabl
 
     executionContext->response = executionContext->apiHandler->serializeUnaryResponse(textGenerationResponse);
     SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Complete unary response: {}", executionContext->response);
+    executionContext->executionAdmission.release();
     return absl::OkStatus();
 }
 
@@ -492,6 +515,7 @@ absl::Status GenAiServable::preparePartialResponse(std::shared_ptr<GenAiServable
     }
 
     if (isFinishing) {
+        executionContext->executionAdmission.release();
         OVMS_PROFILE_SCOPE("Generation of last streaming response");
         // end() flushes held-back tokens and calls parseChunk(STOP). Any resulting
         // Document is pushed into deltaChannel by the callback.

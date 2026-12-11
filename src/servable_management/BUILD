@@ -54,6 +54,7 @@ ovms_cc_library(
         "servable_loading_queue",
         "//src:cleaner_utils",
         "//src:customloaders",
+        "//src:device_execution_registry",
         "//src:libovms_config",
         "//src:libovms_time_utils",
         "//src:libovms_model_instance_provider",

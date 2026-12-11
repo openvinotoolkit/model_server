@@ -845,6 +845,46 @@ TEST(SchemaTest, ModelConfigGroupNameValidString) {
     EXPECT_EQ(result, ovms::StatusCode::OK);
 }
 
+TEST(SchemaTest, ModelConfigExecutionPriorityValidInteger) {
+    const char* config = R"(
+    {
+        "model_config_list": [
+        {
+            "config": {
+                "name": "dummy_model",
+                "base_path": "dummy_path",
+                "execution_priority": 10
+            }
+        }
+        ]
+    })";
+
+    rapidjson::Document configDoc;
+    configDoc.Parse(config);
+    auto result = ovms::validateJsonAgainstSchema(configDoc, ovms::MODELS_CONFIG_SCHEMA.c_str());
+    EXPECT_EQ(result, ovms::StatusCode::OK);
+}
+
+TEST(SchemaTest, ModelConfigExecutionPriorityInvalidType) {
+    const char* config = R"(
+    {
+        "model_config_list": [
+        {
+            "config": {
+                "name": "dummy_model",
+                "base_path": "dummy_path",
+                "execution_priority": "high"
+            }
+        }
+        ]
+    })";
+
+    rapidjson::Document configDoc;
+    configDoc.Parse(config);
+    auto result = ovms::validateJsonAgainstSchema(configDoc, ovms::MODELS_CONFIG_SCHEMA.c_str());
+    EXPECT_EQ(result, ovms::StatusCode::JSON_INVALID);
+}
+
 TEST(SchemaTest, ModelConfigGroupNameInvalidType) {
     const char* config = R"(
     {
@@ -884,6 +924,46 @@ TEST(SchemaTest, MediapipeConfigGroupNameValidString) {
     configDoc.Parse(config);
     auto result = ovms::validateJsonAgainstSchema(configDoc, ovms::MODELS_CONFIG_SCHEMA.c_str());
     EXPECT_EQ(result, ovms::StatusCode::OK);
+}
+
+TEST(SchemaTest, MediapipeConfigExecutionPriorityValidInteger) {
+    const char* config = R"(
+    {
+        "model_config_list": [],
+        "mediapipe_config_list": [
+        {
+            "name": "dummy_graph",
+            "graph_path": "graph.pbtxt",
+            "base_path": "dummy_path",
+            "execution_priority": 10
+        }
+        ]
+    })";
+
+    rapidjson::Document configDoc;
+    configDoc.Parse(config);
+    auto result = ovms::validateJsonAgainstSchema(configDoc, ovms::MODELS_CONFIG_SCHEMA.c_str());
+    EXPECT_EQ(result, ovms::StatusCode::OK);
+}
+
+TEST(SchemaTest, MediapipeConfigExecutionPriorityInvalidType) {
+    const char* config = R"(
+    {
+        "model_config_list": [],
+        "mediapipe_config_list": [
+        {
+            "name": "dummy_graph",
+            "graph_path": "graph.pbtxt",
+            "base_path": "dummy_path",
+            "execution_priority": "high"
+        }
+        ]
+    })";
+
+    rapidjson::Document configDoc;
+    configDoc.Parse(config);
+    auto result = ovms::validateJsonAgainstSchema(configDoc, ovms::MODELS_CONFIG_SCHEMA.c_str());
+    EXPECT_EQ(result, ovms::StatusCode::JSON_INVALID);
 }
 
 TEST(SchemaTest, MediapipeConfigGroupNameInvalidType) {

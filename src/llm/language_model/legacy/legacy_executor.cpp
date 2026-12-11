@@ -46,6 +46,8 @@ void LegacyExecutor::processRequest() {
         }
         SPDLOG_LOGGER_TRACE(llm_executor_logger, "Generation ended");
     }
+    // Device work is over on every path; response readers may never release it in pooled graphs.
+    requestExecutionContext->executionAdmission.release();
     requestExecutionContext->readySignal.set_value();
     requestExecutionContext->deltaChannel.signalComplete();
     std::unique_lock<std::mutex> lock(queueMutex);
