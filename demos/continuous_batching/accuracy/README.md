@@ -125,3 +125,64 @@ cat score/openvino-qwen3-8b-int4-FC/BFCL_v4_simple_python_score.json | head -1
 {"accuracy": 0.95, "correct_count": 380, "total_count": 400}
 ```
 Those results can be compared with the reference from the [berkeley leaderbaord](https://gorilla.cs.berkeley.edu/leaderboard.html#leaderboard).
+
+
+## Running Terminal-Bench 2.1 leaderboard tasks
+
+Terminal-Bench tasks run in Docker containers using the [Harbor](https://github.com/harbor-framework/harbor) harness. Install Docker and [uv](https://docs.astral.sh/uv/), then install Harbor in the Python environment used for evaluation:
+
+```text
+pip install harbor
+```
+
+Start OVMS with the model available through its OpenAI-compatible chat completions API. The endpoint must be reachable from Harbor task containers. Use `localhost` only when the container can reach OVMS there; otherwise set `OPENAI_BASE_URL` to a host name or address reachable from the container.
+
+```text
+export OPENAI_BASE_URL=http://localhost:8000/v1
+export OPENAI_API_KEY=unused
+export OVMS_MODEL=Qwen/Qwen3.6-35B-A3B
+```
+
+Run the complete 2.1 dataset with five samples per task, as required by the leaderboard evaluation instructions. See the [Terminal-Bench 2.1 leaderboard repository](https://github.com/harbor-framework/terminal-bench-2-1) for current submission status and instructions.
+
+```text
+harbor run \
+    --dataset terminal-bench/terminal-bench-2-1 \
+    --agent terminus-2 \
+    --model "openai/${OVMS_MODEL}" \
+    --effort none \
+    --agent-kwarg 'llm_call_kwargs={"max_completion_tokens":4048}' \
+    --agent-timeout-multiplier 2 \
+    --agent-env "OPENAI_BASE_URL=${OPENAI_BASE_URL}" \
+    --agent-env "OPENAI_API_KEY=${OPENAI_API_KEY}" \
+    --allow-environment-host localhost \
+    --n-samples 5 \
+    --n-concurrent 1
+```
+
+The `--dataset` command above resolves the benchmark through Harbor's dataset registry and does not require cloning the repository. For a one-task smoke test that also runs the verifier, clone the dataset locally and pass the task directory with `--path`; this avoids the remote dataset lookup. `regex-log` below passed once with the settings shown.
+
+```text
+git clone --depth 1 https://github.com/harbor-framework/terminal-bench-2-1.git /tmp/terminal-bench-2-1
+
+harbor run \
+    --path /tmp/terminal-bench-2-1/tasks/regex-log \
+    --agent terminus-2 \
+    --model "openai/${OVMS_MODEL}" \
+    --effort none \
+    --agent-kwarg 'llm_call_kwargs={"max_completion_tokens":4048}' \
+    --agent-timeout-multiplier 2 \
+    --agent-env "OPENAI_BASE_URL=${OPENAI_BASE_URL}" \
+    --agent-env "OPENAI_API_KEY=${OPENAI_API_KEY}" \
+    --allow-environment-host localhost \
+    --n-samples 1 \
+    --n-concurrent 1 \
+    --enable-verification
+```
+
+Viewing results from the browser:
+
+```text
+harbor view --port 8080 --host 0.0.0.0 ./jobs
+
+```
