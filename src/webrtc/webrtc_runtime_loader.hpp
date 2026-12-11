@@ -30,7 +30,7 @@ public:
     const OVMS_WebRtcRuntimeApi* loadFromPathForTesting(const std::string& path, std::string& error);
 
 private:
-    const OVMS_WebRtcRuntimeApi* loadCandidate(const std::string& path, std::string& error);
+    const OVMS_WebRtcRuntimeApi* loadCandidate(const std::string& path, std::string& error, bool& notFound);
     std::mutex mutex_;
     const OVMS_WebRtcRuntimeApi* api_ = nullptr;
 };

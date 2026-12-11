@@ -31,6 +31,8 @@ public:
         size_t minimumSpeechFrames = 2;
         // 20 ms Opus frames, so 40 frames = 800 ms of trailing silence.
         size_t silenceHangoverFrames = 40;
+        // Bounds continuous speech at 30 seconds for mono 48 kHz audio.
+        size_t maxUtteranceSamples = 1440000;
     };
 
     AudioUtteranceBuffer();

@@ -822,11 +822,18 @@ ovms_cc_library(
         hdrs = [
             "ovms_internal.h",
         ],
+        copts = select({
+            "//src:webrtc_enabled": ["-DOVMS_BUILD_WITH_WEBRTC=1"],
+            "//conditions:default": [],
+        }),
         deps = [
                 "//src/python:python_runtime_loader",
                 "//src/python:python_calculators_plugin_loader",
                 "//src/utils:env_guard",
             ] + select({
+                "//src:webrtc_enabled": ["//src/webrtc:webrtc_runtime_loader"],
+                "//conditions:default": [],
+            }) + select({
             "//:not_disable_mediapipe" : [
                 "//src/audio:audio_utils",
             ],

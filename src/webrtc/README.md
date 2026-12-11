@@ -10,9 +10,10 @@ the build stage used for packaging.
 Default builds do not include the runtime. The transport and its Opus and
 libdatachannel dependencies are linked into this library, not the server.
 The loader uses a versioned C interface with opaque handles and loads the
-library on demand from the OVMS package directories. If loading fails, it
-returns a diagnostic; no endpoint behavior is implemented here. A loaded
-library remains resident for the process lifetime.
+library during serving startup from the OVMS package directories. If loading
+fails, startup continues with a warning. Server code can check
+`Server::isWebRtcRuntimeAvailable()`; no endpoint behavior is implemented here.
+A loaded library remains resident for the process lifetime.
 
 To build and run the transport tests in a Linux OVMS build container:
 

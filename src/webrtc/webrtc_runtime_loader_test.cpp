@@ -50,7 +50,7 @@ TEST(WebRtcRuntimeLoaderTest, ReportsMissingAndIncompatibleLibraries) {
     ovms::WebRtcRuntimeLoader loader;
     std::string error;
     EXPECT_EQ(loader.loadFromPathForTesting(runfile("missing-webrtc.so"), error), nullptr);
-    EXPECT_FALSE(error.empty());
+    EXPECT_NE(error.find("not found"), std::string::npos);
     EXPECT_EQ(loader.loadFromPathForTesting(runfile("libwebrtc_gtest_incompatible.so"), error), nullptr);
     EXPECT_NE(error.find("incompatible"), std::string::npos);
 }

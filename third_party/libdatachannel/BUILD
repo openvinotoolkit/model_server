@@ -33,6 +33,7 @@ cmake(
     lib_source = ":all_srcs",
     cache_entries = {
         "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_INSTALL_LIBDIR": "lib",
         "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
         "BUILD_SHARED_LIBS": "OFF",
         "USE_GNUTLS": "OFF",

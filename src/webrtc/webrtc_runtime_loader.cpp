@@ -37,12 +37,24 @@ bool validApi(const OVMS_WebRtcRuntimeApi* api) {
 }
 }  // namespace
 
-const OVMS_WebRtcRuntimeApi* WebRtcRuntimeLoader::loadCandidate(const std::string& path, std::string& error) {
+const OVMS_WebRtcRuntimeApi* WebRtcRuntimeLoader::loadCandidate(const std::string& path, std::string& error, bool& notFound) {
+    notFound = false;
 #ifdef __linux__
+    std::error_code filesystemError;
+    const bool exists = std::filesystem::exists(path, filesystemError);
+    if (filesystemError) {
+        error = path + ": cannot inspect WebRTC runtime: " + filesystemError.message();
+        return nullptr;
+    }
+    if (!exists) {
+        notFound = true;
+        error = path + ": WebRTC runtime not found";
+        return nullptr;
+    }
     void* handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!handle) {
         const char* detail = dlerror();
-        error = path + ": " + (detail ? detail : "dynamic loader failed");
+        error = path + ": failed to load WebRTC runtime: " + (detail ? detail : "dynamic loader failed");
         return nullptr;
     }
     auto getApi = reinterpret_cast<OVMS_GetWebRtcRuntimeApiFn>(dlsym(handle, "OVMS_GetWebRtcRuntimeApi"));
@@ -68,7 +80,8 @@ const OVMS_WebRtcRuntimeApi* WebRtcRuntimeLoader::loadFromPathForTesting(const s
         error.clear();
         return api_;
     }
-    return loadCandidate(path, error);
+    bool notFound = false;
+    return loadCandidate(path, error, notFound);
 }
 
 const OVMS_WebRtcRuntimeApi* WebRtcRuntimeLoader::load(std::string& error) {
@@ -89,16 +102,27 @@ const OVMS_WebRtcRuntimeApi* WebRtcRuntimeLoader::load(std::string& error) {
     const std::vector<std::filesystem::path> candidates{
         directory / "lib" / name, directory.parent_path() / "lib" / name, directory / name,
         directory / "webrtc" / name};
-    error.clear();
+    std::string searchedPaths;
+    std::string failures;
     for (const auto& candidate : candidates) {
+        if (!searchedPaths.empty())
+            searchedPaths += ", ";
+        searchedPaths += candidate.string();
         std::string detail;
-        if (const auto* api = loadCandidate(candidate.string(), detail))
+        bool notFound = false;
+        if (const auto* api = loadCandidate(candidate.string(), detail, notFound))
             return api;
-        if (!error.empty())
-            error += "; ";
-        error += detail;
+        if (!notFound) {
+            if (!failures.empty())
+                failures += "; ";
+            failures += detail;
+        }
     }
-    SPDLOG_WARN("WebRTC runtime is unavailable: {}", error);
+    if (failures.empty())
+        error = "WebRTC runtime not found in any of the locations: [" + searchedPaths + "]";
+    else
+        error = "WebRTC runtime is unavailable; searched locations: [" + searchedPaths + "]; errors: " + failures;
+    SPDLOG_WARN("{}", error);
 #else
     error = "WebRTC runtime loading is not supported on this platform";
 #endif

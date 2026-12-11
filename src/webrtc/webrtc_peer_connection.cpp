@@ -124,6 +124,7 @@ struct WebRtcPeerConnection::TrackState {
     std::shared_ptr<rtc::Track> audioTrack;
     std::vector<std::shared_ptr<rtc::Track>> remoteAudioTracks;
     bool callbacksConfigured = false;
+    bool callbacksActive = true;
     AudioFrameCallback frameCallback;
     AudioTrackCallback trackCallback;
     AudioTrackOpenCallback trackOpenCallback;
@@ -144,6 +145,8 @@ struct WebRtcPeerConnection::TrackState {
             AudioFrameCallback callback;
             {
                 std::lock_guard<std::mutex> lock(current->mutex);
+                if (!current->callbacksActive)
+                    return;
                 callback = current->frameCallback;
             }
             SPDLOG_LOGGER_TRACE(webrtc_logger,
@@ -166,6 +169,10 @@ WebRtcPeerConnection::WebRtcPeerConnection(rtc::Configuration configuration) :
 }
 
 WebRtcPeerConnection::~WebRtcPeerConnection() {
+    {
+        std::lock_guard<std::mutex> lock(tracks_->mutex);
+        tracks_->callbacksActive = false;
+    }
     try {
         peerConnection_->close();
     } catch (const std::exception& e) {
@@ -175,14 +182,32 @@ WebRtcPeerConnection::~WebRtcPeerConnection() {
 }
 
 void WebRtcPeerConnection::onLocalDescription(DescriptionCallback callback) {
-    peerConnection_->onLocalDescription([callback](rtc::Description description) {
+    const std::weak_ptr<TrackState> weakTracks = tracks_;
+    peerConnection_->onLocalDescription([weakTracks, callback](rtc::Description description) {
+        const auto tracks = weakTracks.lock();
+        if (!tracks)
+            return;
+        {
+            std::lock_guard<std::mutex> lock(tracks->mutex);
+            if (!tracks->callbacksActive)
+                return;
+        }
         SPDLOG_LOGGER_INFO(webrtc_logger, "Local description created, type: {}", description.typeString());
         callback(std::string(description), description.typeString());
     });
 }
 
 void WebRtcPeerConnection::onLocalCandidate(CandidateCallback callback) {
-    peerConnection_->onLocalCandidate([callback](rtc::Candidate candidate) {
+    const std::weak_ptr<TrackState> weakTracks = tracks_;
+    peerConnection_->onLocalCandidate([weakTracks, callback](rtc::Candidate candidate) {
+        const auto tracks = weakTracks.lock();
+        if (!tracks)
+            return;
+        {
+            std::lock_guard<std::mutex> lock(tracks->mutex);
+            if (!tracks->callbacksActive)
+                return;
+        }
         SPDLOG_LOGGER_DEBUG(webrtc_logger, "Local ICE candidate gathered, mid: {}, candidate: {}", candidate.mid(), candidate.candidate());
         callback(candidate.candidate(), candidate.mid());
     });
@@ -191,7 +216,16 @@ void WebRtcPeerConnection::onLocalCandidate(CandidateCallback callback) {
 void WebRtcPeerConnection::onStateChange(StateCallback callback) {
     // libdatachannel keeps a single onStateChange handler, so wrap the caller's
     // callback to preserve the constructor's debug logging.
-    peerConnection_->onStateChange([callback](rtc::PeerConnection::State state) {
+    const std::weak_ptr<TrackState> weakTracks = tracks_;
+    peerConnection_->onStateChange([weakTracks, callback](rtc::PeerConnection::State state) {
+        const auto tracks = weakTracks.lock();
+        if (!tracks)
+            return;
+        {
+            std::lock_guard<std::mutex> lock(tracks->mutex);
+            if (!tracks->callbacksActive)
+                return;
+        }
         SPDLOG_LOGGER_INFO(webrtc_logger, "PeerConnection state changed: {}", toString(state));
         callback(state);
     });
@@ -234,13 +268,31 @@ void WebRtcPeerConnection::onLocalAudioTrackOpen(AudioTrackOpenCallback callback
 }
 
 void WebRtcPeerConnection::onDataChannel(DataChannelCallback callback) {
-    peerConnection_->onDataChannel([callback](std::shared_ptr<rtc::DataChannel> channel) {
+    const std::weak_ptr<TrackState> weakTracks = tracks_;
+    peerConnection_->onDataChannel([weakTracks, callback](std::shared_ptr<rtc::DataChannel> channel) {
+        const auto tracks = weakTracks.lock();
+        if (!tracks)
+            return;
+        {
+            std::lock_guard<std::mutex> lock(tracks->mutex);
+            if (!tracks->callbacksActive)
+                return;
+        }
         callback(std::move(channel));
     });
 }
 
 void WebRtcPeerConnection::onGatheringComplete(GatheringCompleteCallback callback) {
-    peerConnection_->onGatheringStateChange([callback](rtc::PeerConnection::GatheringState state) {
+    const std::weak_ptr<TrackState> weakTracks = tracks_;
+    peerConnection_->onGatheringStateChange([weakTracks, callback](rtc::PeerConnection::GatheringState state) {
+        const auto tracks = weakTracks.lock();
+        if (!tracks)
+            return;
+        {
+            std::lock_guard<std::mutex> lock(tracks->mutex);
+            if (!tracks->callbacksActive)
+                return;
+        }
         if (state == rtc::PeerConnection::GatheringState::Complete) {
             SPDLOG_LOGGER_DEBUG(webrtc_logger, "Local ICE candidate gathering complete");
             callback();

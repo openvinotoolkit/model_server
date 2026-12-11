@@ -26,7 +26,7 @@ AudioUtteranceBuffer::AudioUtteranceBuffer() :
 
 AudioUtteranceBuffer::AudioUtteranceBuffer(Config config) :
     config_(config) {
-    if (config_.rmsThreshold < 0.0f || config_.minimumSpeechFrames == 0 || config_.silenceHangoverFrames == 0) {
+    if (config_.rmsThreshold < 0.0f || config_.minimumSpeechFrames == 0 || config_.silenceHangoverFrames == 0 || config_.maxUtteranceSamples == 0) {
         throw std::invalid_argument("Invalid audio utterance buffer configuration");
     }
 }
@@ -57,6 +57,16 @@ std::optional<AudioChunk> AudioUtteranceBuffer::push(const AudioChunk& frame) {
         ++silentFrames_;
     }
     samples_.insert(samples_.end(), frame.samples.begin(), frame.samples.end());
+
+    if (samples_.size() >= config_.maxUtteranceSamples) {
+        if (speechFrames_ < config_.minimumSpeechFrames) {
+            reset();
+            return std::nullopt;
+        }
+        AudioChunk utterance{std::move(samples_), sampleRate_, startTimestampUs_, channels_};
+        reset();
+        return utterance;
+    }
 
     if (silentFrames_ >= config_.silenceHangoverFrames) {
         if (speechFrames_ < config_.minimumSpeechFrames) {
