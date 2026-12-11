@@ -15,8 +15,8 @@
 //*****************************************************************************
 #pragma once
 
-#include <atomic>
 #include <condition_variable>
+#include <cstdint>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -38,18 +38,14 @@ public:
      */
     std::future<int> getIdleStream() {
         // OVMS_PROFILE_FUNCTION();
-        int value;
         std::promise<int> idleStreamPromise;
         std::future<int> idleStreamFuture = idleStreamPromise.get_future();
-        std::unique_lock<std::mutex> lk(front_mut);
+        std::unique_lock<std::mutex> queueLock(queue_mutex);
         if (streams[front_idx] < 0) {  // we need to wait for any idle stream to be returned
-            std::unique_lock<std::mutex> queueLock(queue_mutex);
             promises.push(std::move(idleStreamPromise));
         } else {  // we can give idle stream right away
-            value = streams[front_idx];
-            streams[front_idx] = -1;  // negative value indicate consumed vector index
-            front_idx = (front_idx + 1) % streams.size();
-            lk.unlock();
+            int value = popFrontLocked();
+            queueLock.unlock();
             idleStreamPromise.set_value(value);
         }
         return idleStreamFuture;
@@ -57,17 +53,13 @@ public:
 
     std::optional<int> tryToGetIdleStream() {
         // OVMS_PROFILE_FUNCTION();
-        int value;
-        std::unique_lock<std::mutex> lk(front_mut);
+        std::unique_lock<std::mutex> queueLock(queue_mutex);
         if (streams[front_idx] < 0) {  // we need to wait for any idle stream to be returned
             return std::nullopt;
-        } else {  // we can give idle stream right away
-            value = streams[front_idx];
-            streams[front_idx] = -1;  // negative value indicate consumed vector index
-            front_idx = (front_idx + 1) % streams.size();
-            lk.unlock();  // unlock before unique_lock destructor just in case to unlock asap
-            return value;
         }
+        int value = popFrontLocked();
+        queueLock.unlock();  // unlock before unique_lock destructor just in case to unlock asap
+        return value;
     }
 
     /**
@@ -83,13 +75,8 @@ public:
             promise.set_value(streamID);
             return;
         }
-        std::uint32_t old_back = back_idx.load();
-        while (!back_idx.compare_exchange_weak(
-            old_back,
-            (old_back + 1) % streams.size(),
-            std::memory_order_relaxed)) {
-        }
-        streams[old_back] = streamID;
+        streams[back_idx] = streamID;
+        back_idx = (back_idx + 1) % streams.size();
     }
 
     /**
@@ -125,17 +112,24 @@ protected:
     /**
      * @brief Index of the back of the idle streams list
      */
-    std::atomic<std::uint32_t> back_idx;
+    std::uint32_t back_idx;
 
     /**
-     * @brief Vector representing OV streams and used for notification about completed inference operations
+     * @brief Mutex protecting streams, indices, and waiting promises
      */
-    std::mutex front_mut;
     std::mutex queue_mutex;
     /**
      *
      */
     std::vector<T> inferRequests;
     std::queue<std::promise<int>> promises;
+
+private:
+    int popFrontLocked() {
+        int value = streams[front_idx];
+        streams[front_idx] = -1;  // negative value indicate consumed vector index
+        front_idx = (front_idx + 1) % streams.size();
+        return value;
+    }
 };
 }  // namespace ovms
