@@ -271,7 +271,7 @@ struct HasCacheRetention : std::false_type {};
 
 template <typename T>
 struct HasCacheRetention<T, std::void_t<decltype(std::declval<T&>().cache_retention)>> : std::true_type {};
-}
+}  // namespace
 
 void BaseGenerationConfigBuilder::parseConfigFromRequest(const TextGenerationOptions& requestOptions) {
     // Generic
