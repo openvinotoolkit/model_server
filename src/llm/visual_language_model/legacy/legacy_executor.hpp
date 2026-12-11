@@ -24,9 +24,13 @@
 #include <thread>
 #include <utility>
 #include <queue>
+#include <string>
 
 #include <openvino/genai/visual_language/pipeline.hpp>
 
+#include "absl/status/status.h"
+
+#include "../../../executor_failure.hpp"
 #include "../../../logging.hpp"
 #include "../../../profiler.hpp"
 
@@ -40,6 +44,7 @@ struct VisualLanguageModelLegacyExecutor {
     std::condition_variable cv;
     std::queue<std::shared_ptr<VisualLanguageModelLegacyServableExecutionContext>> requests;
     std::mutex queueMutex;
+    ExecutorFailureState failure;
     std::shared_ptr<ov::genai::VLMPipeline> pipe;
 
     VisualLanguageModelLegacyExecutor(std::shared_ptr<ov::genai::VLMPipeline> pipe);
@@ -51,7 +56,7 @@ struct VisualLanguageModelLegacyExecutor {
 
     void waitForRequests(std::atomic<bool>* receivedEndSignal);
 
-    void addRequest(std::shared_ptr<VisualLanguageModelLegacyServableExecutionContext> request);
+    absl::Status addRequest(std::shared_ptr<VisualLanguageModelLegacyServableExecutionContext> request);
 
     void notify();
 };
@@ -66,6 +71,8 @@ class VisualLanguageModelLegacyExecutorWrapper {
 public:
     VisualLanguageModelLegacyExecutorWrapper(std::shared_ptr<ov::genai::VLMPipeline> pipe);
     ~VisualLanguageModelLegacyExecutorWrapper();
-    void addRequest(std::shared_ptr<VisualLanguageModelLegacyServableExecutionContext> request);
+    absl::Status addRequest(std::shared_ptr<VisualLanguageModelLegacyServableExecutionContext> request);
+    bool isFailed() const;
+    std::string failureReason() const;
 };
 }  // namespace ovms

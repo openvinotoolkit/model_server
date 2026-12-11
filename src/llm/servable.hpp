@@ -163,6 +163,7 @@ struct LegacyServableExecutionContextBase : public GenAiServableExecutionContext
     std::promise<void> readySignal;
     std::future<void> finished = readySignal.get_future();
     bool success{true};
+    bool executorFailed{false};
 
     // Returns the first finish reason from the concrete results, defaulting to STOP
     // when the finish_reasons list is empty (e.g. cancelled or error path).

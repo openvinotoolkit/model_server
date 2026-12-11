@@ -25,6 +25,7 @@
 #include "openvino/genai/automatic_speech_recognition/pipeline.hpp"
 
 #include "src/audio/speech_to_text/s2t_calculator.pb.h"
+#include "src/executor_failure.hpp"
 #include "src/http_payload.hpp"
 #include "src/json_parser.hpp"
 #include "src/logging.hpp"
@@ -69,7 +70,10 @@ void SttServable::addRequest(std::shared_ptr<SttServableExecutionContext> execut
     if (!streamingExecutor) {
         throw std::runtime_error("Cannot schedule STT streaming job - executor not initialized");
     }
-    streamingExecutor->addRequest(std::move(executionContext));
+    auto status = streamingExecutor->addRequest(std::move(executionContext));
+    if (!status.ok()) {
+        throw ExecutorFailedError(std::string(status.message()));
+    }
 }
 
 absl::Status SttServable::parseTemperature(const HttpPayload& payload, ov::genai::ASRGenerationConfig& config) {
