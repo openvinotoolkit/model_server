@@ -169,7 +169,8 @@ else
   OV_TRACING_PARAMS = ""
 endif
 
-OV_USE_BINARY ?= 1
+# TEMPORARY: source build so GenAI PR #4680 pinned in versions.mk is used. Was 1
+OV_USE_BINARY ?= 0
 
 ifeq ($(findstring ubuntu,$(BASE_OS)),ubuntu)
   TARGET_DISTRO_PARAMS = " --//:distro=ubuntu"

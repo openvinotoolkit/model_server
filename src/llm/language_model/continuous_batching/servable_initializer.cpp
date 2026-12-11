@@ -14,14 +14,17 @@
 // limitations under the License.
 //*****************************************************************************
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 #include <openvino/genai/cache_eviction.hpp>
+#include <openvino/genai/cache_offload.hpp>
 #include <openvino/genai/sparse_attention.hpp>
 #include <openvino/genai/continuous_batching_pipeline.hpp>
 #include <openvino/openvino.hpp>
@@ -125,6 +128,102 @@ ov::genai::CacheEvictionConfig prepareCacheEvictionConfig(const mediapipe::LLMCa
     return ov::genai::CacheEvictionConfig(startSize, recentSize, maxCacheSize, aggregationMode, applyRotation, snapkvWindowSize, kvCrushConfig);
 }
 
+static std::string resolveAgainstGraphPath(const std::string& path, const std::string& graphPath) {
+    std::filesystem::path fsPath(path);
+    if (fsPath.is_relative()) {
+        return (std::filesystem::path(graphPath) / fsPath).string();
+    }
+    return fsPath.string();
+}
+
+// LoadLibraryA on Windows requires native separators
+static std::string resolvePluginPath(const std::string& path, const std::string& graphPath) {
+    return std::filesystem::path(resolveAgainstGraphPath(path, graphPath)).make_preferred().string();
+}
+
+static Status parseCacheStorePluginConfig(const std::string& pluginConfigJson, const std::string& graphPath, ov::genai::CacheStorePluginConfig& pluginConfig) {
+    auto fail = [](const std::string& message) {
+        SPDLOG_ERROR("Invalid cache_offload_config plugin_config: {}", message);
+        return Status(StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED, message);
+    };
+    rapidjson::Document document;
+    document.Parse(pluginConfigJson.c_str());
+    if (document.HasParseError() || !document.IsObject()) {
+        return fail("expected a JSON object, got: " + pluginConfigJson);
+    }
+    for (auto member = document.MemberBegin(); member != document.MemberEnd(); ++member) {
+        const std::string key = member->name.GetString();
+        const auto& value = member->value;
+        if (key == "library_path" || key == "provider_name" || key == "debug_log_path") {
+            if (!value.IsString()) {
+                return fail(key + " must be a string");
+            }
+            const std::string text = value.GetString();
+            if (key == "library_path") {
+                pluginConfig.library_path = text.empty() ? text : resolvePluginPath(text, graphPath);
+            } else if (key == "provider_name") {
+                pluginConfig.provider_name = text;
+            } else {
+                pluginConfig.debug_log_path = text.empty() ? text : resolvePluginPath(text, graphPath);
+            }
+        } else if (key == "timeout_ms") {
+            if (!value.IsUint() || value.GetUint() == 0) {
+                return fail("timeout_ms must be an integer greater than 0");
+            }
+            pluginConfig.timeout_ms = value.GetUint();
+        } else if (key == "properties") {
+            if (!value.IsObject()) {
+                return fail("properties must be a JSON object");
+            }
+            for (auto property = value.MemberBegin(); property != value.MemberEnd(); ++property) {
+                if (!property->value.IsString()) {
+                    return fail(std::string("properties value of ") + property->name.GetString() + " must be a string");
+                }
+                pluginConfig.properties[property->name.GetString()] = property->value.GetString();
+            }
+        } else {
+            return fail("unknown key: " + key + "; supported keys: library_path, provider_name, debug_log_path, timeout_ms, properties");
+        }
+    }
+    if (pluginConfig.library_path.empty()) {
+        return fail("library_path is required");
+    }
+    return StatusCode::OK;
+}
+
+static Status prepareCacheOffloadConfig(const mediapipe::LLMCalculatorOptions& nodeOptions, const std::string& graphPath, ov::genai::CacheOffloadConfig& cacheOffloadConfig) {
+    const auto& options = nodeOptions.cache_offload_config();
+    cacheOffloadConfig.ssd_cache_capacity_gb = options.ssd_cache_capacity_gb();
+    cacheOffloadConfig.dram_cache_capacity_gb = options.dram_cache_capacity_gb();
+    cacheOffloadConfig.reuse_ssd_cache = options.reuse_ssd_cache();
+    if (options.write_policy() == mediapipe::LLMCalculatorOptions::CacheOffloadConfig::WRITE_THROUGH) {
+        cacheOffloadConfig.write_policy = ov::genai::CacheOffloadWritePolicy::WRITE_THROUGH;
+    } else {
+        cacheOffloadConfig.write_policy = ov::genai::CacheOffloadWritePolicy::ON_EVICT;
+    }
+    if (!options.kv_cache_dir().empty()) {
+        const std::string kvCacheDir = resolveAgainstGraphPath(options.kv_cache_dir(), graphPath);
+        // GenAI requires the directory to exist
+        std::error_code ec;
+        std::filesystem::create_directories(kvCacheDir, ec);
+        if (ec) {
+            SPDLOG_ERROR("Failed to create cache_offload_config kv_cache_dir: {} error: {}", kvCacheDir, ec.message());
+            return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
+        }
+        cacheOffloadConfig.kv_cache_dir = kvCacheDir;
+    }
+    if (options.has_plugin_config()) {
+        SPDLOG_WARN("cache_offload_config plugin_config is experimental; its location may move to a server-wide setting");
+        ov::genai::CacheStorePluginConfig pluginConfig;
+        auto status = parseCacheStorePluginConfig(options.plugin_config(), graphPath, pluginConfig);
+        if (!status.ok()) {
+            return status;
+        }
+        cacheOffloadConfig.plugin = std::move(pluginConfig);
+    }
+    return StatusCode::OK;
+}
+
 ov::genai::SchedulerConfig ContinuousBatchingServableInitializer::prepareDraftPipelineSchedulerConfig(const mediapipe::LLMCalculatorOptions& nodeOptions) {
     ov::genai::SchedulerConfig config;
     config.max_num_batched_tokens = nodeOptions.has_draft_max_num_batched_tokens() ? nodeOptions.draft_max_num_batched_tokens() : nodeOptions.max_num_batched_tokens();
@@ -194,6 +293,15 @@ Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiSe
         properties->schedulerConfig.sparse_attention_config = prepareSparseAttentionConfig(nodeOptions);
     } else {
         properties->schedulerConfig.use_sparse_attention = false;
+    }
+
+    if (nodeOptions.has_cache_offload_config()) {
+        ov::genai::CacheOffloadConfig cacheOffloadConfig;
+        status = prepareCacheOffloadConfig(nodeOptions, graphPath, cacheOffloadConfig);
+        if (!status.ok()) {
+            return status;
+        }
+        properties->schedulerConfig.cache_offload = std::move(cacheOffloadConfig);
     }
 
     properties->device = nodeOptions.device();

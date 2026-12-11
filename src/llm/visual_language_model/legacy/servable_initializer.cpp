@@ -84,6 +84,9 @@ Status VisualLanguageModelLegacyServableInitializer::initialize(std::shared_ptr<
     properties->schedulerConfig.dynamic_split_fuse = nodeOptions.dynamic_split_fuse();
     properties->schedulerConfig.max_num_seqs = nodeOptions.max_num_seqs();
     properties->schedulerConfig.enable_prefix_caching = nodeOptions.enable_prefix_caching();
+    if (nodeOptions.has_cache_offload_config()) {
+        SPDLOG_WARN("cache_offload_config is ignored for VLM pipeline type; it is supported only by LM_CB and VLM_CB");
+    }
 
     properties->device = nodeOptions.device();
     if (properties->device.empty()) {

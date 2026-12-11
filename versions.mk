@@ -21,11 +21,13 @@
 # Source repository git commits / branches (used for source builds)
 OV_BRANCH ?= d2f7798fef84e1edaecde78bebdc39aa405a3103
 OV_TOKENIZERS_BRANCH ?= f7999c4078db739a920eba72c6049892e7aabfbd
-OV_GENAI_BRANCH ?= 8b11acf7a1690a3e6cc015eb3a3f0565bceecd5e
+# TEMPORARY: head of GenAI PR #4680 (KV cache offload); only used with OV_USE_BINARY=0. Was 8b11acf7a1690a3e6cc015eb3a3f0565bceecd5e
+OV_GENAI_BRANCH ?= 428b1f5c566f4f6a0a76bda430f1afcf0db9d3c4
 
 # Source repositories (GitHub owner/repository)
 OV_REPO ?= openvinotoolkit/openvino
-OV_GENAI_REPO ?= openvinotoolkit/openvino.genai
+# TEMPORARY: fork carrying GenAI PR #4680. Was openvinotoolkit/openvino.genai
+OV_GENAI_REPO ?= zaixing-wang/openvino.genai
 OV_TOKENIZERS_REPO ?= openvinotoolkit/openvino_tokenizers
 
 # Binary package URLs for each supported platform.

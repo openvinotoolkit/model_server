@@ -119,6 +119,57 @@ static Status validateGraphConfig(const std::string& pbtxtContent) {
     return StatusCode::OK;
 }
 
+static Status createCacheStorePluginConfigJson(const TextGenGraphSettingsImpl& graphSettings, std::string& pluginConfigJson) {
+    rapidjson::Document d;
+    d.SetObject();
+    if (graphSettings.kvCacheOffloadPluginConfig.has_value()) {
+        if (d.Parse(graphSettings.kvCacheOffloadPluginConfig.value().c_str()).HasParseError() || !d.IsObject()) {
+            return Status(StatusCode::PLUGIN_CONFIG_WRONG_FORMAT, "kv_cache_offload_plugin_config must be a JSON object");
+        }
+        for (const char* pathKey : {"library_path", "debug_log_path"}) {
+            auto it = d.FindMember(pathKey);
+            if (it != d.MemberEnd() && it->value.IsString()) {
+                setJsonStringFromPath(it->value, it->value.GetString(), d);
+            }
+        }
+    }
+    auto addMember = [&d](const char* key, rapidjson::Value& value) -> Status {
+        if (d.HasMember(key)) {
+            return Status(StatusCode::PLUGIN_CONFIG_CONFLICTING_PARAMETERS,
+                std::string("Doubled ") + key + " in kv_cache_offload_plugin_config and its kv_cache_offload_plugin_ option.");
+        }
+        d.AddMember(rapidjson::StringRef(key), value, d.GetAllocator());
+        return StatusCode::OK;
+    };
+    Status status = StatusCode::OK;
+    if (graphSettings.kvCacheOffloadPluginPath.has_value()) {
+        rapidjson::Value value;
+        setJsonStringFromPath(value, graphSettings.kvCacheOffloadPluginPath.value(), d);
+        status = addMember("library_path", value);
+    }
+    if (status.ok() && graphSettings.kvCacheOffloadPluginProvider.has_value()) {
+        rapidjson::Value value(graphSettings.kvCacheOffloadPluginProvider.value().c_str(), d.GetAllocator());
+        status = addMember("provider_name", value);
+    }
+    if (status.ok() && graphSettings.kvCacheOffloadPluginTimeoutMs.has_value()) {
+        rapidjson::Value value(graphSettings.kvCacheOffloadPluginTimeoutMs.value());
+        status = addMember("timeout_ms", value);
+    }
+    if (status.ok() && graphSettings.kvCacheOffloadPluginDebugLogPath.has_value()) {
+        rapidjson::Value value;
+        setJsonStringFromPath(value, graphSettings.kvCacheOffloadPluginDebugLogPath.value(), d);
+        status = addMember("debug_log_path", value);
+    }
+    if (!status.ok()) {
+        return status;
+    }
+    rapidjson::StringBuffer buffer;
+    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+    d.Accept(writer);
+    pluginConfigJson = buffer.GetString();
+    return StatusCode::OK;
+}
+
 static Status createTextGenerationGraphTemplate(const std::string& directoryPath, const HFSettingsImpl& hfSettings, std::string& outPbtxt) {
     if (!std::holds_alternative<TextGenGraphSettingsImpl>(hfSettings.graphSettings)) {
         SPDLOG_ERROR("Graph options not initialized for text generation.");
@@ -220,6 +271,43 @@ static Status createTextGenerationGraphTemplate(const std::string& directoryPath
     if (graphSettings.dynamicSplitFuse != "true") {
         oss << R"(
             dynamic_split_fuse: false,)";
+    }
+    if (graphSettings.hasKvCacheOffload()) {
+        oss << R"(
+            cache_offload_config: {)";
+        if (graphSettings.kvCacheOffloadSsdCapacityGb.has_value()) {
+            oss << R"(
+                ssd_cache_capacity_gb: )" << graphSettings.kvCacheOffloadSsdCapacityGb.value() << R"(,)";
+        }
+        if (graphSettings.kvCacheOffloadDramCapacityGb.has_value()) {
+            oss << R"(
+                dram_cache_capacity_gb: )" << graphSettings.kvCacheOffloadDramCapacityGb.value() << R"(,)";
+        }
+        if (graphSettings.kvCacheOffloadDir.has_value()) {
+            oss << R"(
+                kv_cache_dir: )" << std::quoted(toGenericPath(graphSettings.kvCacheOffloadDir.value())) << R"(,)";
+        }
+        if (graphSettings.kvCacheOffloadReuseSsdCache.has_value()) {
+            oss << R"(
+                reuse_ssd_cache: )" << graphSettings.kvCacheOffloadReuseSsdCache.value() << R"(,)";
+        }
+        if (graphSettings.kvCacheOffloadWritePolicy.has_value()) {
+            oss << R"(
+                write_policy: )" << graphSettings.kvCacheOffloadWritePolicy.value() << R"(,)";
+        }
+        if (graphSettings.hasKvCacheOffloadPlugin()) {
+            std::string pluginConfigJson;
+            auto status = createCacheStorePluginConfigJson(graphSettings, pluginConfigJson);
+            if (!status.ok()) {
+                SPDLOG_ERROR("Failed to create KV cache store plugin config: {}", status.string());
+                return status;
+            }
+            oss << R"(
+                # EXPERIMENTAL: may move to a server-wide setting
+                plugin_config: )" << std::quoted(pluginConfigJson) << R"(,)";
+        }
+        oss << R"(
+            },)";
     }
     if (graphSettings.draftModelDirName.has_value() || graphSettings.draftModelPath.has_value()) {
         oss << R"(
