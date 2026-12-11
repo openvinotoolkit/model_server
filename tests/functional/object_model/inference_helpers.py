@@ -441,7 +441,7 @@ class LLMInferenceRequest(InferenceRequest):
                 timeout=timeout,
             )
         if self.stream:
-            return self._collect_audio_stream_text(transcript)
+            return self._collect_audio_stream_text(transcript, return_done_event=return_response)
         return transcript if return_response else transcript.text
 
     def create_audio_translation(self, audio_file_path, model_name=None, timeout=None, return_response=False):
@@ -456,20 +456,25 @@ class LLMInferenceRequest(InferenceRequest):
         return translation if return_response else translation.text
 
     @staticmethod
-    def _collect_audio_stream_text(stream):
+    def _collect_audio_stream_text(stream, return_done_event=False):
         """Accumulate text from an OpenAI audio transcription/translation stream.
 
         Concatenates ``delta`` from ``transcript.text.delta`` events and prefers
         the final ``text`` from ``transcript.text.done`` when present.
+        With ``return_done_event`` returns the ``transcript.text.done`` event (text and usage) instead.
         """
         collected_delta_chunks = []
-        final_text = None
+        done_event = None
         for event in stream:
             event_type = getattr(event, "type", None)
             if event_type == "transcript.text.delta":
                 collected_delta_chunks.append(getattr(event, "delta", "") or "")
             elif event_type == "transcript.text.done":
-                final_text = getattr(event, "text", None)
+                done_event = event
+        if return_done_event:
+            assert done_event is not None, "No transcript.text.done event in the audio stream"
+            return done_event
+        final_text = getattr(done_event, "text", None)
         return final_text if final_text is not None else "".join(collected_delta_chunks)
 
 
@@ -1206,14 +1211,14 @@ def run_audio_inference(
                 )
                 if validate_output_text and endpoint == OpenAIWrapper.AUDIO_TRANSCRIPTIONS:
                     GenerativeAIValidationUtils.validate_asr_error_rate(
-                        dataset.reference_text, [output_text], dataset.output_language,
+                        reference_text, [output_text], dataset.output_language,
                     )
                 if validate_output_text and endpoint == OpenAIWrapper.AUDIO_TRANSLATIONS:
                     GenerativeAIValidationUtils.validate_text_language(
                         [output_text], dataset.output_language, dataset.candidate_languages,
                     )
                     GenerativeAIValidationUtils.validate_text_length_and_repetition(
-                        dataset.reference_text, [output_text], dataset.output_language,
+                        reference_text, [output_text], dataset.output_language,
                     )
         else:
             raise NotImplementedError

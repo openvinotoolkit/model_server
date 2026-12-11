@@ -82,7 +82,7 @@ def _language_identifier(languages):
     return identifier
 
 
-class GenerativeAIValidationUtils:
+class GenerativeAIValidationUtils:  # pylint: disable=too-many-public-methods
 
     @staticmethod
     def validate_llm_outputs(
