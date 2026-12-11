@@ -441,7 +441,7 @@ class LLMInferenceRequest(InferenceRequest):
                 timeout=timeout,
             )
         if self.stream:
-            return self._collect_audio_stream_text(transcript)
+            return self._collect_audio_stream_text(transcript, return_done_event=return_response)
         return transcript if return_response else transcript.text
 
     def create_audio_translation(self, audio_file_path, model_name=None, timeout=None, return_response=False):
@@ -456,20 +456,25 @@ class LLMInferenceRequest(InferenceRequest):
         return translation if return_response else translation.text
 
     @staticmethod
-    def _collect_audio_stream_text(stream):
+    def _collect_audio_stream_text(stream, return_done_event=False):
         """Accumulate text from an OpenAI audio transcription/translation stream.
 
         Concatenates ``delta`` from ``transcript.text.delta`` events and prefers
         the final ``text`` from ``transcript.text.done`` when present.
+        With ``return_done_event`` returns the ``transcript.text.done`` event (text and usage) instead.
         """
         collected_delta_chunks = []
-        final_text = None
+        done_event = None
         for event in stream:
             event_type = getattr(event, "type", None)
             if event_type == "transcript.text.delta":
                 collected_delta_chunks.append(getattr(event, "delta", "") or "")
             elif event_type == "transcript.text.done":
-                final_text = getattr(event, "text", None)
+                done_event = event
+        if return_done_event:
+            assert done_event is not None, "No transcript.text.done event in the audio stream"
+            return done_event
+        final_text = getattr(done_event, "text", None)
         return final_text if final_text is not None else "".join(collected_delta_chunks)
 
 
@@ -1149,11 +1154,10 @@ def run_audio_inference(
         endpoint,
         dataset=None,
         validate_outputs=True,
-        validate_output_wer=False,
+        validate_output_text=False,
         allow_empty_response=False,
         timeout=None,
         log_request=True,
-        wer_threshold=0.4,
         return_response=False,
         **kwargs,
 ):
@@ -1165,6 +1169,11 @@ def run_audio_inference(
         )
 
         model_name = kwargs.get("model_base_path") or model.name
+        if dataset is None:
+            # The graph node keeps the default dataset of its model type in its inputs.
+            dataset = model.inputs[model.input_names[0]]["dataset"]
+        if isinstance(dataset, type):
+            dataset = dataset()
         reference_text, reference_audio_file = AudioApi.prepare_audio_input_content(
             model.prepare_input_data(dataset=dataset)
         )
@@ -1201,8 +1210,17 @@ def run_audio_inference(
                     outputs=output_text,
                     allow_empty_response=allow_empty_response,
                 )
-                if validate_output_wer and reference_text:
-                    GenerativeAIValidationUtils.validate_wer(reference_text, output_text, threshold=wer_threshold)
+                if validate_output_text and endpoint == OpenAIWrapper.AUDIO_TRANSCRIPTIONS:
+                    GenerativeAIValidationUtils.validate_asr_error_rate(
+                        reference_text, [output_text], dataset.output_language,
+                    )
+                if validate_output_text and endpoint == OpenAIWrapper.AUDIO_TRANSLATIONS:
+                    GenerativeAIValidationUtils.validate_text_language(
+                        [output_text], dataset.output_language, dataset.candidate_languages,
+                    )
+                    GenerativeAIValidationUtils.validate_text_length_and_repetition(
+                        reference_text, [output_text], dataset.output_language,
+                    )
         else:
             raise NotImplementedError
 

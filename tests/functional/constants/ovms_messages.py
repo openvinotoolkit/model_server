@@ -482,6 +482,10 @@ class OvmsMessages:
     AUDIO_INVALID_TIMESTAMP_GRANULARITIES = 'Invalid timestamp_granularities type. Allowed types: "segment", "word"'
     AUDIO_VOICE_NOT_AVAILABLE = "not found in available voices"
     AUDIO_STREAMING_NOT_SUPPORTED = "streaming is not supported"
+    AUDIO_UNSUPPORTED_RESPONSE_FORMAT = "Unsupported response_format. Supported formats are wav and pcm"
+    # Debug logs of the speech2text and text2speech calculators.
+    AUDIO_CALCULATOR_PROCESS_START = "] Process start"
+    AUDIO_CLIENT_DISCONNECTED = "Client disconnected"
     AUDIO_WORD_TIMESTAMPS_NOT_SUPPORTED = "Word timestamps not supported for this model"
 
 
