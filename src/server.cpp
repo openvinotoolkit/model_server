@@ -75,6 +75,9 @@
 #include "utils/env_guard.hpp"
 #include "ov_version.hpp"
 #include "version.hpp"
+#ifdef OVMS_BUILD_WITH_WEBRTC
+#include "webrtc/webrtc_runtime_loader.hpp"
+#endif
 
 using grpc::ServerBuilder;
 
@@ -441,6 +444,12 @@ Status Server::startModules(ovms::Config& config) {
         std::cout << "Graph: graph.pbtxt created in: " << modelPath << std::endl;
         return status;
     }
+
+#ifdef OVMS_BUILD_WITH_WEBRTC
+    static WebRtcRuntimeLoader webrtcRuntimeLoader;
+    std::string webrtcError;
+    webrtcRuntimeAvailable.store(webrtcRuntimeLoader.load(webrtcError) != nullptr);
+#endif
 
     auto pythonModule = this->createModule(PYTHON_INTERPRETER_MODULE_NAME);
     if (pythonModule == nullptr) {

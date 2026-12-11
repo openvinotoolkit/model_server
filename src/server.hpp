@@ -14,6 +14,7 @@
 // limitations under the License.
 //*****************************************************************************
 #pragma once
+#include <atomic>
 #include <csignal>
 #include <memory>
 #include <mutex>
@@ -36,6 +37,7 @@ class Server {
     mutable std::mutex shutdownMtx;
     std::once_flag globalInitFlag;
     bool curlGlobalInitialized = false;
+    std::atomic<bool> webrtcRuntimeAvailable{false};
 
 protected:
     std::unordered_map<std::string, std::unique_ptr<Module>> modules;
@@ -50,6 +52,7 @@ public:
     Status startFromSettings(ServerSettingsImpl*, ModelsSettingsImpl*);
     ModuleState getModuleState(const std::string& name) const;
     const Module* getModule(const std::string& name) const;
+    bool isWebRtcRuntimeAvailable() const { return webrtcRuntimeAvailable.load(); }
     bool isReady() const;
     bool isLive(const std::string& moduleName) const;
 

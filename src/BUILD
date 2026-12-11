@@ -49,6 +49,23 @@ config_setting(
     visibility = ["//visibility:public"],
 )
 
+more_selects.config_setting_negation(
+    name = "not_windows",
+    negate = ":windows",
+)
+
+config_setting(
+    name = "build_with_webrtc",
+    define_values = {"BUILD_WITH_WEBRTC": "1"},
+    visibility = ["//visibility:public"],
+)
+
+selects.config_setting_group(
+    name = "webrtc_enabled",
+    match_all = [":build_with_webrtc", ":not_windows"],
+    visibility = ["//visibility:public"],
+)
+
 config_setting(
     name = "windows_with_mediapipe",
     values = {"cpu": "x64_windows"},
@@ -66,8 +83,18 @@ ovms_cc_library(
 )
 
 filegroup(
+    name = "webrtc_optional_plugin",
+    srcs = select({
+        "//src:webrtc_enabled": ["//src/webrtc:libovms_webrtc.so"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
     name = "ovms_optional_plugins",
     srcs = [
+        ":webrtc_optional_plugin",
         "//src/image_utils:opencv_image_decoder",
         "//src/lib:ovms_opencv_calculators_plugin",
     ],
@@ -795,11 +822,18 @@ ovms_cc_library(
         hdrs = [
             "ovms_internal.h",
         ],
+        copts = select({
+            "//src:webrtc_enabled": ["-DOVMS_BUILD_WITH_WEBRTC=1"],
+            "//conditions:default": [],
+        }),
         deps = [
                 "//src/python:python_runtime_loader",
                 "//src/python:python_calculators_plugin_loader",
                 "//src/utils:env_guard",
             ] + select({
+                "//src:webrtc_enabled": ["//src/webrtc:webrtc_runtime_loader"],
+                "//conditions:default": [],
+            }) + select({
             "//:not_disable_mediapipe" : [
                 "//src/audio:audio_utils",
             ],
