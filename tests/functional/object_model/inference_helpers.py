@@ -1170,7 +1170,8 @@ def run_audio_inference(
 
         model_name = kwargs.get("model_base_path") or model.name
         if dataset is None:
-            dataset = model.get_default_dataset()
+            # The graph node keeps the default dataset of its model type in its inputs.
+            dataset = model.inputs[model.input_names[0]]["dataset"]
         if isinstance(dataset, type):
             dataset = dataset()
         reference_text, reference_audio_file = AudioApi.prepare_audio_input_content(
