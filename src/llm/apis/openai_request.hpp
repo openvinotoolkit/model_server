@@ -117,10 +117,8 @@ struct OpenAIRequest {
         TextGenerationOptions options;
         options.priority = serviceTier == OpenAIServiceTier::FAST ? 1 : 0;
         if (promptCacheOptions.has_value()) {
-            ov::genai::CacheRetentionConfig cacheRetention;
-            cacheRetention.priority = options.priority;
-            cacheRetention.ttl = promptCacheOptions->ttl;
-            options.cacheRetention = cacheRetention;
+            options.cacheRetentionSet = true;
+            options.cacheRetentionTtl = promptCacheOptions->ttl;
         }
         options.maxTokens = maxTokens;
         options.returnLogprobs = logprobs || logprobschat;

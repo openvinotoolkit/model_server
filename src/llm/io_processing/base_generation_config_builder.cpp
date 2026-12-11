@@ -19,6 +19,7 @@
 #include <random>
 #include <string>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 #include <openvino/genai/generation_config.hpp>
 #include "src/port/rapidjson_document.hpp"
@@ -264,12 +265,26 @@ void BaseGenerationConfigBuilder::applyResponseFormatGuidance(const TextGenerati
     setStructuralTagsConfig(answerFormat);
 }
 
+namespace {
+template <typename T, typename = void>
+struct HasCacheRetention : std::false_type {};
+
+template <typename T>
+struct HasCacheRetention<T, std::void_t<decltype(std::declval<T&>().cache_retention)>> : std::true_type {};
+}
+
 void BaseGenerationConfigBuilder::parseConfigFromRequest(const TextGenerationOptions& requestOptions) {
     // Generic
     config.apply_chat_template = false;  // template is applied on the serving side
     config.priority = requestOptions.priority;
-    if (requestOptions.cacheRetention.has_value())
-        config.cache_retention = requestOptions.cacheRetention;
+    if constexpr (HasCacheRetention<ov::genai::GenerationConfig>::value) {
+        if (requestOptions.cacheRetentionSet) {
+            typename decltype(config.cache_retention)::value_type cacheRetention;
+            cacheRetention.priority = requestOptions.priority;
+            cacheRetention.ttl = requestOptions.cacheRetentionTtl;
+            config.cache_retention = cacheRetention;
+        }
+    }
     if (requestOptions.maxTokens.has_value())
         config.max_new_tokens = requestOptions.maxTokens.value();
     if (requestOptions.maxModelLength.has_value())
