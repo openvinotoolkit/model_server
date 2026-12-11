@@ -304,3 +304,5 @@ class HfImportParams:
     IMAGE_GENERATION = "image_generation"
     EMBEDDINGS = "embeddings"
     RERANK = "rerank"
+    SPEECH2TEXT = "speech2text"
+    TEXT2SPEECH = "text2speech"

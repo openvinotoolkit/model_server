@@ -19,16 +19,20 @@
 # pylint: disable=unused-argument
 
 import base64
+import functools
 import inspect
 import os
 import shutil
 import sys
+import unicodedata
+import zlib
 from io import BytesIO
 
+import jiwer
 import numpy as np
 import soundfile as sf
-from jiwer import wer, wer_standardize, Compose, RemovePunctuation
 from PIL import Image
+from py3langid.langid import MODEL_FILE, LanguageIdentifier
 
 from tests.functional.utils.logger import get_logger, step
 from tests.functional.utils.inference.serving.openai import OpenAIWrapper, OpenAIFinishReason
@@ -38,8 +42,47 @@ from tests.functional.models.models_datasets import FeatureExtractionModelDatase
 
 logger = get_logger(__name__)
 
+# ISO 639-1 codes of languages written without spaces between words, scored with CER instead of WER.
+_CER_LANGUAGES = ("zh",)
+# Highest measured on the test samples: WER 0.17 (Qwen3-ASR es on GPU), CER 0.075 (whisper-large-v3 zh).
+_MAX_WER = 0.25
+_MAX_CER = 0.1
+# Measured translations are 0.96-1.43 of the reference length
+_MIN_LENGTH_RATIO = 0.75
+_MAX_LENGTH_RATIO = 2.0
+# Measured outputs compress up to 1.09x better than the reference, a "na na na" loop 2.29x.
+_MAX_COMPRESSION_GAIN = 1.5
 
-class GenerativeAIValidationUtils:
+
+class _PunctuationToSpace(jiwer.AbstractTransform):
+    """Drop apostrophes ("wizard's"), turn other punctuation, symbols and whitespace into a space ("rabbit-hole")."""
+
+    def process_string(self, s):
+        # Unicode categories keep combining marks, so "है" and "हूँ" stay different words.
+        return "".join(
+            "" if c in "'’" else " " if c.isspace() or unicodedata.category(c)[0] in "PS" else c for c in s
+        )
+
+
+_WER_TRANSFORM = jiwer.Compose([
+    jiwer.ToLowerCase(), _PunctuationToSpace(), jiwer.RemoveMultipleSpaces(), jiwer.Strip(),
+    jiwer.ReduceToListOfListOfWords(),
+])
+_CER_TRANSFORM = jiwer.Compose([
+    jiwer.ToLowerCase(), _PunctuationToSpace(), jiwer.RemoveWhiteSpace(replace_by_space=False), jiwer.Strip(),
+    jiwer.ReduceToListOfListOfChars(),
+])
+
+
+@functools.cache
+def _language_identifier(languages):
+    identifier = LanguageIdentifier.from_model_file(MODEL_FILE)
+    # Unrestricted py3langid takes unaccented Spanish for Aragonese, so it is limited to the candidate languages.
+    identifier.set_languages(list(languages))
+    return identifier
+
+
+class GenerativeAIValidationUtils:  # pylint: disable=too-many-public-methods
 
     @staticmethod
     def validate_llm_outputs(
@@ -524,18 +567,56 @@ class GenerativeAIValidationUtils:
         return outputs
 
     @staticmethod
-    def validate_wer(reference, hypothesis, threshold=0.4):
-        """Calculate Word Error Rate (WER) and assert it is below the threshold."""
-        normalize_text = Compose([
-            RemovePunctuation(),
-            wer_standardize
-        ])
-        error_rate = wer(reference, hypothesis, reference_transform=normalize_text, hypothesis_transform=normalize_text)
-        assert error_rate < threshold, (
-            f"Output WER is too high. "
-            f"threshold={threshold}, error_rate={error_rate:.4f}. "
-            f"Reference: '{str(reference)[:100]}'. "
-            f"Hypothesis: '{str(hypothesis)[:100]}'."
+    def validate_asr_error_rate(reference_text, hypothesis_texts, language, max_wer=_MAX_WER, max_cer=_MAX_CER):
+        """Assert that WER of every hypothesis, or CER for languages written without spaces, is within the limit."""
+        if language in _CER_LANGUAGES:
+            metric, measure, transform, limit = "CER", jiwer.cer, _CER_TRANSFORM, max_cer
+        else:
+            metric, measure, transform, limit = "WER", jiwer.wer, _WER_TRANSFORM, max_wer
+        failures = []
+        for text in hypothesis_texts:
+            assert text.strip(), "Empty transcription"
+            rate = measure(reference_text, text, reference_transform=transform, hypothesis_transform=transform)
+            logger.info(f"{metric}={rate:.3f} (limit {limit}) for {text[:100]!r}")
+            if rate > limit:
+                failures.append(f"{metric}={rate:.3f}: {text!r}")
+        assert not failures, (
+            f"{len(failures)}/{len(hypothesis_texts)} transcriptions above {metric} limit {limit}, "
+            f"reference: {reference_text!r}, failed: {failures}"
+        )
+
+    @staticmethod
+    def validate_text_language(texts, language, candidate_languages):
+        """Assert that every text is detected as written in the expected language."""
+        identifier = _language_identifier(tuple(candidate_languages))
+        detected = [identifier.classify(text)[0] if text.strip() else None for text in texts]
+        logger.info(f"Detected languages: {detected}")
+        wrong = [(lang, text) for lang, text in zip(detected, texts) if lang != language]
+        assert not wrong, f"Expected text in '{language}', got (language, text): {wrong}"
+
+    @staticmethod
+    def validate_text_length_and_repetition(
+            reference_text, texts, language, min_length_ratio=_MIN_LENGTH_RATIO, max_length_ratio=_MAX_LENGTH_RATIO,
+            max_compression_gain=_MAX_COMPRESSION_GAIN):
+        """Assert that every text is about as long as the reference and not as compressible as looped text."""
+        def length(text):
+            return len("".join(text.split())) if language in _CER_LANGUAGES else len(text.split())
+
+        def compression_ratio(text):
+            data = text.encode("utf-8")
+            return len(data) / len(zlib.compress(data))
+
+        failures = []
+        for text in texts:
+            length_ratio = length(text) / length(reference_text)
+            compression_gain = compression_ratio(text) / compression_ratio(reference_text)
+            logger.info(f"Length ratio={length_ratio:.2f}, compression gain={compression_gain:.2f} for {text[:100]!r}")
+            if not min_length_ratio <= length_ratio <= max_length_ratio or compression_gain > max_compression_gain:
+                failures.append(f"length ratio={length_ratio:.2f}, compression gain={compression_gain:.2f}: {text!r}")
+        assert not failures, (
+            f"{len(failures)}/{len(texts)} texts outside length ratio [{min_length_ratio}, {max_length_ratio}] "
+            f"or above compression gain {max_compression_gain} of the reference {reference_text!r}, "
+            f"failed: {failures}"
         )
 
     @staticmethod
