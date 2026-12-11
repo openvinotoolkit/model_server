@@ -25,8 +25,8 @@ CPU and GPU use automatic device selection. NPU uses a separate config file and 
 **Using docker image**
 ```bash
 mkdir -p ${HOME}/models
-docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:weekly --pull --model_repository_path /models --source_model OpenVINO/Qwen3-Embedding-0.6B-int8-ov
-docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:weekly --add_to_config --config_path /models/config.json --model_name Qwen3-Embedding-0.6B-int8-ov --model_path OpenVINO/Qwen3-Embedding-0.6B-int8-ov
+docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:2026.5.1 --pull --model_repository_path /models --source_model OpenVINO/Qwen3-Embedding-0.6B-int8-ov
+docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:2026.5.1 --add_to_config --config_path /models/config.json --model_name Qwen3-Embedding-0.6B-int8-ov --model_path OpenVINO/Qwen3-Embedding-0.6B-int8-ov
 ```
 
 **On Bare Metal (Windows)**
@@ -40,9 +40,9 @@ ovms --add_to_config --config_path C:/models/config.json --model_name OpenVINO/Q
 :sync: bge-base-en-v1.5-int8-ov
 **Using docker image**
 ```bash
-docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:weekly --pull --model_repository_path /models --source_model OpenVINO/bge-base-en-v1.5-int8-ov
+docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:2026.5.1 --pull --model_repository_path /models --source_model OpenVINO/bge-base-en-v1.5-int8-ov
 
-docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:weekly --add_to_config --config_path /models/config.json --model_name bge-base-en-v1.5-int8-ov --model_path OpenVINO/bge-base-en-v1.5-int8-ov
+docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:2026.5.1 --add_to_config --config_path /models/config.json --model_name bge-base-en-v1.5-int8-ov --model_path OpenVINO/bge-base-en-v1.5-int8-ov
 ```
 
 **On Bare Metal (Windows)**
@@ -56,9 +56,9 @@ ovms --add_to_config --config_path C:/models/config.json --model_name bge-base-e
 :sync: bge-m3-int4-ov
 **Using docker image**
 ```bash
-docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:weekly --pull --model_repository_path /models --source_model OpenVINO/bge-m3-int4-ov
+docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:2026.5.1 --pull --model_repository_path /models --source_model OpenVINO/bge-m3-int4-ov
 
-docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:weekly --add_to_config --config_path /models/config.json --model_name bge-m3-int4-ov --model_path OpenVINO/bge-m3-int4-ov
+docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:2026.5.1 --add_to_config --config_path /models/config.json --model_name bge-m3-int4-ov --model_path OpenVINO/bge-m3-int4-ov
 ```
 
 **On Bare Metal (Windows)**
@@ -75,17 +75,17 @@ ovms --add_to_config --config_path C:/models/config.json --model_name bge-m3-int
 :::{tab-item} Qwen/Qwen3-Embedding-0.6B
 :sync: Qwen3-Embedding-0.6B-int8
 ```bash
-docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:weekly --pull --model_repository_path /models --source_model OpenVINO/Qwen3-Embedding-0.6B-int8-ov --pooling LAST --target_device NPU --max_length 1000
+docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:2026.5.1 --pull --model_repository_path /models --source_model OpenVINO/Qwen3-Embedding-0.6B-int8-ov --pooling LAST --target_device NPU --max_length 1000
 
-docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:weekly --add_to_config --config_path /models/config-npu.json --model_name Qwen3-Embedding-0.6B-int8-ov --model_path OpenVINO/Qwen3-Embedding-0.6B-int8-ov
+docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:2026.5.1 --add_to_config --config_path /models/config-npu.json --model_name Qwen3-Embedding-0.6B-int8-ov --model_path OpenVINO/Qwen3-Embedding-0.6B-int8-ov
 ```
 :::
 :::{tab-item} OpenVINO/bge-base-en-v1.5-int8-ov
 :sync: OpenVINO/bge-base-en-v1.5-int8-ov
 ```bash
-docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:weekly --pull --model_repository_path /models --source_model OpenVINO/bge-base-en-v1.5-int8-ov --pooling LAST --target_device NPU --max_length 400
+docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:2026.5.1 --pull --model_repository_path /models --source_model OpenVINO/bge-base-en-v1.5-int8-ov --pooling LAST --target_device NPU --max_length 400
 
-docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:weekly --add_to_config --config_path /models/config-npu.json --model_name bge-base-en-v1.5-int8-ov --model_path OpenVINO/bge-base-en-v1.5-int8-ov
+docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:2026.5.1 --add_to_config --config_path /models/config-npu.json --model_name bge-base-en-v1.5-int8-ov --model_path OpenVINO/bge-base-en-v1.5-int8-ov
 ```
 :::
 ::::
@@ -103,7 +103,7 @@ The script below downloads only that directory and generates the tokenizer and d
 
 Download the script and install its dependencies:
 ```console
-curl https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/releases/2026/5/demos/embeddings/download_ir_with_tokenizer.py -o download_ir_with_tokenizer.py
+curl https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/releases/2026/5.1/demos/embeddings/download_ir_with_tokenizer.py -o download_ir_with_tokenizer.py
 pip install huggingface_hub "openvino-tokenizers[transformers]"
 ```
 
@@ -117,9 +117,9 @@ Then create `graph.pbtxt` and add the model to `config.json`:
 
 **Using docker image**
 ```bash
-docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:weekly --configure --model_path /models/thenlper/gte-small --task embeddings
+docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:2026.5.1 --configure --model_path /models/thenlper/gte-small --task embeddings
 
-docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:weekly --add_to_config --config_path /models/config.json --model_name thenlper/gte-small --model_path thenlper/gte-small
+docker run --user $(id -u):$(id -g) --rm -v ${HOME}/models:/models:rw openvino/model_server:2026.5.1 --add_to_config --config_path /models/config.json --model_name thenlper/gte-small --model_path thenlper/gte-small
 ```
 
 **On Bare Metal (Windows)**
@@ -137,7 +137,7 @@ ovms --add_to_config --config_path C:/models/config.json --model_name thenlper/g
 ```bash
 export GPU_ARGS=$(if ls /dev/dri/render* >/dev/null 2>&1; then echo "--device /dev/dri --group-add $(stat -c '%g' /dev/dri/render* | head -n1)"; fi)
 
-docker run -d ${GPU_ARGS} -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/workspace:ro openvino/model_server:weekly --rest_port 8000 --config_path /workspace/config.json
+docker run -d ${GPU_ARGS} -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/workspace:ro openvino/model_server:2026.5.1 --rest_port 8000 --config_path /workspace/config.json
 ```
 **NPU**
 NOTE: NPU execution for embeddings model is a preview feature.
@@ -145,7 +145,7 @@ In case you want to use NPU device to run the embeddings model, add extra docker
 to `docker run` command, use the image with NPU support and make sure set the target_device in subconfig.json to NPU. Also make sure the export model quantization level and cache size fit to the NPU memory. All of that can be applied with the commands:
 
 ```bash
-docker run -d --user $(id -u):$(id -g) --rm -p 8000:8000 --device /dev/accel --group-add=$(stat -c "%g" /dev/dri/render*  | head -1) -v ${HOME}/models:/workspace:ro openvino/model_server:weekly --rest_port 8000 --config_path /workspace/config-npu.json
+docker run -d --user $(id -u):$(id -g) --rm -p 8000:8000 --device /dev/accel --group-add=$(stat -c "%g" /dev/dri/render*  | head -1) -v ${HOME}/models:/workspace:ro openvino/model_server:2026.5.1 --rest_port 8000 --config_path /workspace/config-npu.json
 ```
 :::
 
@@ -246,17 +246,17 @@ see [Text Embeddings](../benchmark/openai/README.md#text-embeddings) in the benc
 ## RAG with Model Server
 
 Embeddings endpoint can be applied in RAG chains to delegated text feature extraction both for documented vectorization and in context retrieval.
-Check this demo to see the langchain code example which is using OpenVINO Model Server both for text generation and embedding endpoint in [RAG application demo](https://github.com/openvinotoolkit/model_server/tree/releases/2026/5/demos/continuous_batching/rag)
+Check this demo to see the langchain code example which is using OpenVINO Model Server both for text generation and embedding endpoint in [RAG application demo](https://github.com/openvinotoolkit/model_server/tree/releases/2026/5.1/demos/continuous_batching/rag)
 
 
 ## Testing the model accuracy over serving API
 
 A simple method of testing the response accuracy is via comparing the response for a sample prompt from the model server and with local python execution based on HuggingFace python code.
 
-The script [compare_results.py](https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/releases/2026/5/demos/embeddings/compare_results.py) can assist with such experiment.
+The script [compare_results.py](https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/releases/2026/5.1/demos/embeddings/compare_results.py) can assist with such experiment.
 ```bash
 pip install torch transformers openai numpy --extra-index-url "https://download.pytorch.org/whl/cpu"
-curl -fL https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/releases/2026/5/demos/embeddings/compare_results.py -o compare_results.py
+curl -fL https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/releases/2026/5.1/demos/embeddings/compare_results.py -o compare_results.py
 python compare_results.py --model_name Qwen3-Embedding-0.6B-int8-ov --hf_model_name Qwen/Qwen3-Embedding-0.6B --service_url http://localhost:8000/v1 --pooling LAST --input "hello world" --input "goodbye world"
 ```
 
@@ -293,7 +293,7 @@ Difference score with HF AutoModel: 0.047366423460541866
 It is easy also to run model evaluation using [MTEB](https://github.com/embeddings-benchmark/mteb) framework using a custom class based on openai model:
 ```console
 pip install mteb tiktoken einops openai --extra-index-url "https://download.pytorch.org/whl/cpu"
-curl https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/releases/2026/5/demos/embeddings/ovms_mteb.py -o ovms_mteb.py
+curl https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/releases/2026/5.1/demos/embeddings/ovms_mteb.py -o ovms_mteb.py
 python ovms_mteb.py --model_name bge-base-en-v1.5-int8-ov --service_url http://localhost:8000/v1
 ```
 Results will be stored in `results` folder:

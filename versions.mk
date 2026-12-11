@@ -19,9 +19,9 @@
 # Any variable can be overridden by the environment or command-line.
 
 # Source repository git commits / branches (used for source builds)
-OV_BRANCH ?= f36b4c17f38cabca6d928606a1a0c996698fa5eb
-OV_TOKENIZERS_BRANCH ?= 988c2f45876c5006025a4ebb7cd2d7253b7452b5
-OV_GENAI_BRANCH ?= 2de7224b8031aaecf173ed98ecb890dbaac5b2b4
+OV_BRANCH ?= ab249a03430353404a8946c3dca889f7a469d78f
+OV_TOKENIZERS_BRANCH ?= 6d67bea4e22f70b2bc3776f613e11a2f73479544
+OV_GENAI_BRANCH ?= bda821b6f4fb26872878624fcf503cf1d0e1317e
 
 # Source repositories (GitHub owner/repository)
 OV_REPO ?= openvinotoolkit/openvino
@@ -29,16 +29,16 @@ OV_GENAI_REPO ?= openvinotoolkit/openvino.genai
 OV_TOKENIZERS_REPO ?= openvinotoolkit/openvino_tokenizers
 
 # Binary package URLs for each supported platform.
-DLDT_PACKAGE_URL_UBUNTU26 ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/pre-release/2026.5.1.0rc3/openvino_genai_ubuntu26_2026.5.1.0rc3_x86_64.tar.gz
-DLDT_PACKAGE_SHA256_UBUNTU26 ?= b1afc9c21ee1bbaa86074ed71bbd0236db326ff030da5cb1a47e41e9606db5b3
-DLDT_PACKAGE_URL_UBUNTU24 ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/pre-release/2026.5.1.0rc3/openvino_genai_ubuntu24_2026.5.1.0rc3_x86_64.tar.gz
-DLDT_PACKAGE_SHA256_UBUNTU24 ?= 7e9505af2286d2557d5664f0ba12fa5409b22e98f9a8bf74ac63d69e7d007da7
-DLDT_PACKAGE_URL_UBUNTU22 ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/pre-release/2026.5.1.0rc3/openvino_genai_ubuntu22_2026.5.1.0rc3_x86_64.tar.gz
-DLDT_PACKAGE_SHA256_UBUNTU22 ?= 49ad46ba01f0655effbee1be93387d125e71cfa0e5081e77409d85191451be77
-DLDT_PACKAGE_URL_RHEL ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/pre-release/2026.5.1.0rc3/openvino_genai_rhel9_2026.5.1.0rc3_x86_64.tar.gz
-DLDT_PACKAGE_SHA256_RHEL ?= b5f08b118b6e919fe2bb815cd8aa8da3ef99b49aa3c984ddc90f839abd7ed75c
-GENAI_PACKAGE_URL_WINDOWS ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/pre-release/2026.5.1.0rc3/openvino_genai_windows_2026.5.1.0rc3_x86_64.zip
-GENAI_PACKAGE_SHA256_WINDOWS ?= 6eb1384a9bd6aa8c8bc9c19871d0a4c3ec9a97c8985c850c371e01feb10c379c
+DLDT_PACKAGE_URL_UBUNTU26 ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/2026.5.1/linux/openvino_genai_ubuntu26_2026.5.1.0_x86_64.tar.gz
+DLDT_PACKAGE_SHA256_UBUNTU26 ?= 596d263796bb52849ca792784a00d78af6e7e50abf3116bc4281b5df3fe1bb25
+DLDT_PACKAGE_URL_UBUNTU24 ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/2026.5.1/linux/openvino_genai_ubuntu24_2026.5.1.0_x86_64.tar.gz
+DLDT_PACKAGE_SHA256_UBUNTU24 ?= 82448ac2dd1f89af7e69eb53885ef176ca3aae59e2c23d875fa23271116577b3
+DLDT_PACKAGE_URL_UBUNTU22 ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/2026.5.1/linux/openvino_genai_ubuntu22_2026.5.1.0_x86_64.tar.gz
+DLDT_PACKAGE_SHA256_UBUNTU22 ?= 9617b0bbc5802221f1f3f1571ceffa847321666d44d86043e3c3d51e7f6628a5
+DLDT_PACKAGE_URL_RHEL ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/2026.5.1/linux/openvino_genai_rhel9_2026.5.1.0_x86_64.tar.gz
+DLDT_PACKAGE_SHA256_RHEL ?= 211b0e5e26fa7f1ccf12a32be646d9eef7f95de398a816d6b0cd294e6a893276
+GENAI_PACKAGE_URL_WINDOWS ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/2026.5.1/windows/openvino_genai_windows_2026.5.1.0_x86_64.zip
+GENAI_PACKAGE_SHA256_WINDOWS ?= 2b256746069443dacf4e90437ee824a6f0ae2a0ff691fefdda20f4df23aa3b64
 # Third-party dependency versions (used for binary builds)
 OPENCV_VERSION ?= 4.14.0
 CURL_VERSION ?= 8.22.0_2

@@ -18,7 +18,7 @@ The following example serves the INT4 [OpenVINO/Qwen3.6-35B-A3B-int4-ov](https:/
 
 Prerequisites:
 
-- Docker Engine, a supported Intel GPU and its drivers, and an OVMS image whose OpenVINO GPU plugin supports MoE offloading. The example uses `openvino/model_server:2026.5.0`; verify that the image version includes this support.
+- Docker Engine, a supported Intel GPU and its drivers, and an OVMS image whose OpenVINO GPU plugin supports MoE offloading. The example uses `openvino/model_server:2026.5.1`; verify that the image version includes this support.
 - Internet access and sufficient disk space for the model download. Keep the model repository on a fast local disk.
 - Access to `/dev/dri` and its render device from the container.
 
@@ -29,7 +29,7 @@ docker run -d --rm \
 	--device /dev/dri --group-add "$(stat -c '%g' /dev/dri/render* | head -n1)" \
 	--user "$(id -u):$(id -g)" \
 	-p 8000:8000 -v "${HOME}/models:/models:rw" \
-	openvino/model_server:weekly \
+	openvino/model_server:2026.5.1 \
 	--model_repository_path /models \
 	--source_model OpenVINO/Qwen3.6-35B-A3B-int4-ov \
 	--target_device GPU \
