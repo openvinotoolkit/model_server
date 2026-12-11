@@ -30,7 +30,6 @@ struct ModelGenerationContext {
         std::optional<bool> tagsAreSpecialTokens;
     };
     struct ToolState {
-        // Set at pipeline initialization; nullopt means not detected.
         std::optional<bool> tagsAreSpecialTokens;
     };
 

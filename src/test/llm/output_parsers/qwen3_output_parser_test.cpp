@@ -37,7 +37,6 @@ const std::string tokenizerPath = getWindowsRepoRootPath() + "\\src\\test\\llm_t
 const std::string tokenizerPath = "/ovms/src/test/llm_testing/OpenVINO/Qwen3-8B-int4-ov";
 #endif
 
-// TODO @przepeck: change the model when it will be accessible
 #ifdef _WIN32
 const std::string specialThinkTokenizerPath = getWindowsRepoRootPath() + "\\src\\test\\llm_testing\\OpenVINO\\Qwen4-35B-A3B-int4-ov";
 #else

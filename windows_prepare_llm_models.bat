@@ -30,8 +30,7 @@ IF /I EXIST c:\opt\llm_testing (
   )
   mklink /d "%~1" c:\opt\llm_testing
   if !errorlevel! neq 0 exit /b !errorlevel!
-  echo Created link to existing in c:\opt\llm_testing. Skipping downloading models.
-  exit /b 0
+  echo Created link to existing in c:\opt\llm_testing. Downloading only missing models.
 )
 
 set "EMBEDDING_MODEL=OpenVINO/bge-base-en-v1.5-int8-ov"
