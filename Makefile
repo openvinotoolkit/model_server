@@ -234,13 +234,10 @@ ifneq ($(filter redhat redhat9 redhat10,$(BASE_OS)),)
 	INSTALL_DRIVER_VERSION ?= $(GPU_DRIVER_VERSION_REDHAT)
 endif
 
-# DLDT_PACKAGE_URL may carry the expected checksum as a suffix: <url>#sha256=<hash>
-# (lets CI pass URL and checksum together through the single DLDT_PACKAGE_URL parameter).
-# An explicitly given DLDT_PACKAGE_SHA256 still takes precedence.
-HASH := \#
-ifneq ($(findstring $(HASH)sha256=,$(DLDT_PACKAGE_URL)),)
-  DLDT_PACKAGE_SHA256 := $(lastword $(subst $(HASH)sha256=, ,$(DLDT_PACKAGE_URL)))
-  override DLDT_PACKAGE_URL := $(firstword $(subst $(HASH)sha256=, ,$(DLDT_PACKAGE_URL)))
+
+# An empty DLDT_PACKAGE_SHA256 (e.g. an unset Jenkins parameter exported as env) falls back to versions.mk
+ifeq ($(strip $(DLDT_PACKAGE_SHA256)),)
+  DLDT_PACKAGE_SHA256 := $(strip $(or $(and $(filter ubuntu24,$(OS)),$(DLDT_PACKAGE_SHA256_UBUNTU24)),$(and $(filter ubuntu26,$(OS)),$(DLDT_PACKAGE_SHA256_UBUNTU26)),$(and $(filter ubuntu22,$(OS)),$(DLDT_PACKAGE_SHA256_UBUNTU22)),$(and $(filter redhat9 redhat10,$(OS)),$(DLDT_PACKAGE_SHA256_RHEL))))
 endif
 
 OVMS_CPP_DOCKER_IMAGE ?= openvino/model_server
