@@ -136,9 +136,9 @@ class VisionLanguageModelImageDataset(ZebraImageDataset):
 
 
 class VisionLanguageModelDataset(LargeLanguageModelDataset):
-    image_datasets = [ZebraImageDataset]
+    datasets = [ZebraImageDataset]
     user_content_text = "Describe what is in the picture."
-    user_content_image_url = {"url": "data:image/jpeg;base64,CONVERT_IMAGE_0"}
+    user_content_image_url = {"url": "data:image/jpeg;base64,CONVERT_CONTENT_0"}
     user_content = [
         {
             ChatCompletionsApi.CONTENT_TYPE: ChatCompletionsApi.CONTENT_TYPE_TEXT,
@@ -153,9 +153,9 @@ class VisionLanguageModelDataset(LargeLanguageModelDataset):
 
     def __init__(self, data_sample=0):
         input_data_str = json.dumps(self.input_data)
-        for i, image_dataset in enumerate(self.image_datasets):
-            convert_image_text = self.convert_image(image_dataset().data_path)
-            input_data_str = input_data_str.replace(f"CONVERT_IMAGE_{i}", convert_image_text)
+        for i, dt in enumerate(self.datasets):
+            convert_text = self.convert_image(dt().data_path)
+            input_data_str = input_data_str.replace(f"CONVERT_CONTENT_{i}", convert_text)
         self.input_data = json.loads(input_data_str)
         self.default_input_data = self.input_data
 
@@ -164,6 +164,24 @@ class VisionLanguageModelDataset(LargeLanguageModelDataset):
         with open(image_path, "rb") as file:
             base64_image = base64.b64encode(file.read()).decode("utf-8")
         return base64_image
+
+
+class VideoLanguageModelDataset(VisionLanguageModelDataset):
+    datasets = ["https://storage.openvinotoolkit.org/repositories/openvino_notebooks/data/data/video/"
+                "Sheldon%20Cooper%20Jim%20Parsons%20at%20Intels%20Lab.mp4"]
+    user_content_text = "Describe this video. What happens in it?"
+    user_content_video_url = {"url": "data:image/jpeg;base64,CONVERT_CONTENT_0"}
+    user_content = [
+        {
+            ChatCompletionsApi.CONTENT_TYPE: ChatCompletionsApi.CONTENT_TYPE_TEXT,
+            ChatCompletionsApi.CONTENT_TYPE_TEXT: user_content_text,
+        }, {
+            ChatCompletionsApi.CONTENT_TYPE: ChatCompletionsApi.CONTENT_TYPE_VIDEO_URL,
+            ChatCompletionsApi.CONTENT_TYPE_VIDEO_URL: user_content_video_url,
+        }
+    ]
+    user_data = [ChatCompletionsApi.ROLE_USER, user_content]
+    input_data = [user_data]
 
 
 class FeatureExtractionModelDataset(LargeLanguageModelDataset):
