@@ -648,6 +648,12 @@ Status determinePipelineTypeFromIR(const std::filesystem::path& irPath, const me
             return StatusCode::INTERNAL_ERROR;
         }
     }
+    // GenAI selects its embedding-input backend when a separate text embeddings model is present.
+    if (hasTextEmbeddingsModel && (pipelineType == PipelineType::LM || pipelineType == PipelineType::LM_CB)) {
+        SPDLOG_LOGGER_ERROR(modelmanager_logger, "Model at {} requires inputs_embeds, but the {} pipeline supplies input_ids. Use VLM or VLM_CB with a compatible multimodal export, or a text-only export accepting input_ids.",
+            parsedModelsPath, pipelineType == PipelineType::LM ? "LM" : "LM_CB");
+        return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
+    }
     return StatusCode::OK;
 }
 

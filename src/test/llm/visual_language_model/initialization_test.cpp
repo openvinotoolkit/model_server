@@ -121,12 +121,10 @@ TEST_F(PipelineTypeSelectionTest, OmniWithoutSpeechOutputRejectsMultimodalModel)
     EXPECT_EQ(selectPipeline(mediapipe::LLMCalculatorOptions::OMNI, selected), StatusCode::INTERNAL_ERROR);
 }
 
-TEST_F(PipelineTypeSelectionTest, ExplicitPipelinesAcceptedForOmniCapableModel) {
+TEST_F(PipelineTypeSelectionTest, MultimodalPipelinesAcceptedForOmniCapableModel) {
     addVisionModelFiles();
     addTalkerModel();
     const std::pair<mediapipe::LLMCalculatorOptions::PipelineType, PipelineType> cases[] = {
-        {mediapipe::LLMCalculatorOptions::LM, PipelineType::LM},
-        {mediapipe::LLMCalculatorOptions::LM_CB, PipelineType::LM_CB},
         {mediapipe::LLMCalculatorOptions::VLM, PipelineType::VLM},
         {mediapipe::LLMCalculatorOptions::VLM_CB, PipelineType::VLM_CB},
         {mediapipe::LLMCalculatorOptions::OMNI, PipelineType::OMNI},
@@ -135,6 +133,38 @@ TEST_F(PipelineTypeSelectionTest, ExplicitPipelinesAcceptedForOmniCapableModel) 
         PipelineType selected;
         ASSERT_EQ(selectPipeline(testCase.first, selected), StatusCode::OK);
         EXPECT_EQ(selected, testCase.second);
+    }
+}
+
+TEST_F(PipelineTypeSelectionTest, LanguageModelPipelinesRejectEmbeddingInputExportsDuringLoad) {
+    addTextEmbeddingsModel();
+    for (const bool multimodal : {false, true}) {
+        if (multimodal) {
+            addVisionModelFiles();
+            addTalkerModel();
+        }
+        for (const auto requested : {mediapipe::LLMCalculatorOptions::LM, mediapipe::LLMCalculatorOptions::LM_CB}) {
+            SCOPED_TRACE(mediapipe::LLMCalculatorOptions_PipelineType_Name(requested));
+            PipelineType selected;
+            EXPECT_EQ(selectPipeline(requested, selected), StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
+
+            mediapipe::LLMCalculatorOptions options;
+            options.set_models_path(directoryPath);
+            options.set_pipeline_type(requested);
+            mediapipe::CalculatorGraphConfig::Node node;
+            node.add_node_options()->PackFrom(options);
+            std::shared_ptr<GenAiServable> servable;
+            EXPECT_EQ(initializeGenAiServable(servable, node, ""), StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
+            EXPECT_EQ(servable, nullptr);
+        }
+    }
+}
+
+TEST_F(PipelineTypeSelectionTest, LanguageModelPipelinesAcceptTokenInputExports) {
+    addModelFile("openvino_vision_embeddings_model.bin");
+    for (const auto requested : {mediapipe::LLMCalculatorOptions::LM, mediapipe::LLMCalculatorOptions::LM_CB}) {
+        PipelineType selected;
+        EXPECT_EQ(selectPipeline(requested, selected), StatusCode::OK);
     }
 }
 
@@ -269,7 +299,7 @@ TEST_F(VLMServableInitializationTest, determinePipelineType_VLM_Specified) {
     ASSERT_EQ(pipelineType, PipelineType::VLM);
 }
 
-TEST_F(VLMServableInitializationTest, determinePipelineType_LM_CB_Specified) {
+TEST_F(VLMServableInitializationTest, determinePipelineType_LM_CB_RejectedForVlm) {
     std::string testPbtxt = R"(
         input_stream: "HTTP_REQUEST_PAYLOAD:input"
         output_stream: "HTTP_RESPONSE_PAYLOAD:output"
@@ -307,8 +337,7 @@ TEST_F(VLMServableInitializationTest, determinePipelineType_LM_CB_Specified) {
     adjustConfigForTargetPlatform(testPbtxt);
     PipelineType pipelineType;
     auto status = callDeterminePipelineType(pipelineType, testPbtxt);
-    ASSERT_EQ(status, StatusCode::OK);
-    ASSERT_EQ(pipelineType, PipelineType::LM_CB);
+    ASSERT_EQ(status, StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
 }
 
 // Fast Draft (draft_models_path without draft_eagle3_mode) is not supported for VLM pipelines.
