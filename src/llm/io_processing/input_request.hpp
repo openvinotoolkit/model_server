@@ -15,6 +15,7 @@
 //*****************************************************************************
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -39,6 +40,9 @@ enum class ToolChoiceMode {
 };
 
 struct TextGenerationOptions {
+    int64_t priority = 0;
+    bool cacheRetentionSet = false;
+    std::optional<std::chrono::milliseconds> cacheRetentionTtl;
     std::optional<int> maxTokens;
     bool returnLogprobs = false;
     bool skipSpecialTokens = true;

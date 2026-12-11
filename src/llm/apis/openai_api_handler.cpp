@@ -17,10 +17,13 @@
 #include "openai_api_handler.hpp"
 
 #include <algorithm>
+#include <charconv>
+#include <cctype>
 #include <cmath>
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 #include <unordered_map>
 #include "src/port/rapidjson_stringbuffer.hpp"
 #include "src/port/rapidjson_writer.hpp"
@@ -42,6 +45,40 @@ constexpr char TOOL_CHOICE_FIELD[] = "tool_choice";
 constexpr char TOOL_CHOICE_NONE[] = "none";
 constexpr char TOOL_CHOICE_AUTO[] = "auto";
 constexpr char TOOL_CHOICE_REQUIRED[] = "required";
+
+std::optional<std::chrono::milliseconds> parsePromptCacheTtl(std::string_view ttl) {
+    size_t suffixStart = ttl.size();
+    while (suffixStart > 0 && std::isalpha(static_cast<unsigned char>(ttl[suffixStart - 1]))) {
+        --suffixStart;
+    }
+    if (suffixStart == 0 || suffixStart == ttl.size()) {
+        return std::nullopt;
+    }
+
+    uint64_t amount = 0;
+    const auto [end, error] = std::from_chars(ttl.data(), ttl.data() + suffixStart, amount);
+    if (error != std::errc{} || end != ttl.data() + suffixStart || amount == 0) {
+        return std::nullopt;
+    }
+
+    const std::string_view unit = ttl.substr(suffixStart);
+    uint64_t multiplier = 0;
+    if (unit == "ms") {
+        multiplier = 1;
+    } else if (unit == "s") {
+        multiplier = 1000;
+    } else if (unit == "m") {
+        multiplier = 60 * 1000;
+    } else if (unit == "h") {
+        multiplier = 60 * 60 * 1000;
+    } else {
+        return std::nullopt;
+    }
+    if (amount > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) / multiplier) {
+        return std::nullopt;
+    }
+    return std::chrono::milliseconds(static_cast<int64_t>(amount * multiplier));
+}
 }  // namespace
 
 constexpr size_t DEFAULT_MAX_STOP_WORDS = 16;  // same as deep-seek
@@ -625,6 +662,53 @@ absl::Status OpenAIApiHandler::parseCommonPart(std::optional<uint32_t> maxTokens
         if (streamOptionsObj.MemberCount() > streamOptionsFound) {
             return absl::InvalidArgumentError("Found unexpected stream options. Properties accepted in stream_options: include_usage");
         }
+    }
+
+    const auto serviceTierIt = doc.FindMember("service_tier");
+    if (serviceTierIt != doc.MemberEnd() && !serviceTierIt->value.IsNull()) {
+        if (endpoint != Endpoint::CHAT_COMPLETIONS && endpoint != Endpoint::RESPONSES)
+            return absl::InvalidArgumentError("service_tier is supported only for chat/completions and responses");
+        if (!serviceTierIt->value.IsString())
+            return absl::InvalidArgumentError("service_tier is not a string");
+        const std::string serviceTier = serviceTierIt->value.GetString();
+        if (serviceTier == "normal" || serviceTier == "default" || serviceTier == "auto") {
+            request.serviceTier = OpenAIServiceTier::NORMAL;
+        } else if (serviceTier == "fast" || serviceTier == "priority") {
+            request.serviceTier = OpenAIServiceTier::FAST;
+        } else {
+            return absl::InvalidArgumentError("service_tier must be one of: normal, fast");
+        }
+    }
+
+    const auto promptCacheOptionsIt = doc.FindMember("prompt_cache_options");
+    if (promptCacheOptionsIt != doc.MemberEnd() && !promptCacheOptionsIt->value.IsNull()) {
+        if (endpoint != Endpoint::CHAT_COMPLETIONS && endpoint != Endpoint::RESPONSES) {
+            return absl::InvalidArgumentError("prompt_cache_options is supported only for chat/completions and responses");
+        }
+        if (!promptCacheOptionsIt->value.IsObject()) {
+            return absl::InvalidArgumentError("prompt_cache_options is not an object");
+        }
+
+        PromptCacheOptions options;
+        const auto modeIt = promptCacheOptionsIt->value.FindMember("mode");
+
+        const auto ttlIt = promptCacheOptionsIt->value.FindMember("ttl");
+        if (ttlIt != promptCacheOptionsIt->value.MemberEnd() && !ttlIt->value.IsNull()) {
+            if (!ttlIt->value.IsString()) {
+                return absl::InvalidArgumentError("prompt_cache_options.ttl must be a duration string");
+            }
+            options.ttl = parsePromptCacheTtl(ttlIt->value.GetString());
+            if (!options.ttl.has_value()) {
+                return absl::InvalidArgumentError("prompt_cache_options.ttl must be a positive duration such as 30m, 1h, 45s, or 500ms");
+            }
+        }
+
+        if (promptCacheOptionsIt->value.MemberCount() != static_cast<rapidjson::SizeType>(
+                                                             (modeIt != promptCacheOptionsIt->value.MemberEnd() ? 1 : 0) +
+                                                             (ttlIt != promptCacheOptionsIt->value.MemberEnd() ? 1 : 0))) {
+            return absl::InvalidArgumentError("prompt_cache_options supports only: mode, ttl");
+        }
+        request.promptCacheOptions = options;
     }
 
     // model: string; required

@@ -130,6 +130,11 @@ struct TextGenGraphSettingsImpl {
     std::optional<std::string> chatTemplateEngine;
     std::string enableToolGuidedGeneration = "false";
     std::optional<uint64_t> cacheIntervalMultiplier;
+    std::optional<std::string> prioritySchedulingPreemptionMode;
+    std::optional<int64_t> prioritySchedulingPreemptionThreshold;
+    std::optional<uint64_t> prioritySchedulingMaxLowerPriorityTokensPerStep;
+    std::optional<std::string> shareInFlightPrefix;
+    std::optional<std::string> linearAttentionCheckpointMode;
     std::optional<float> inputVideoFps;
     std::optional<uint32_t> inputVideoMaxFrames;
     std::optional<std::string> offloadMoeRatio;
@@ -252,6 +257,7 @@ struct ServerSettingsImpl {
     std::string allowedMethods{"*"};
     std::string allowedHeaders{"*"};
     std::string apiKey;
+    std::string priorityApiKey;
 #ifdef MTR_ENABLED
     std::string tracePath;
 #endif

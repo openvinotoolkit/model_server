@@ -17,6 +17,7 @@
 // Type that holds vector of pairs where first element is chat turn index and second is image tensor
 // this way we store information about which image is associated with which chat turn
 #pragma once
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -34,6 +35,15 @@
 #include "tool_schema_wrapper.hpp"
 
 namespace ovms {
+enum class OpenAIServiceTier {
+    NORMAL,
+    FAST,
+};
+
+struct PromptCacheOptions {
+    std::optional<std::chrono::milliseconds> ttl;
+};
+
 struct StreamOptions {
     bool includeUsage = false;
 };
@@ -43,6 +53,8 @@ struct OpenAIRequest {
     std::optional<std::string> prompt{std::nullopt};
     bool stream{false};
     StreamOptions streamOptions;
+    OpenAIServiceTier serviceTier{OpenAIServiceTier::NORMAL};
+    std::optional<PromptCacheOptions> promptCacheOptions;
     std::string model;
     std::optional<int> maxTokens{std::nullopt};
     bool logprobs{false};
@@ -103,6 +115,11 @@ struct OpenAIRequest {
 
     TextGenerationOptions toTextGenerationOptions() const {
         TextGenerationOptions options;
+        options.priority = serviceTier == OpenAIServiceTier::FAST ? 1 : 0;
+        if (promptCacheOptions.has_value()) {
+            options.cacheRetentionSet = true;
+            options.cacheRetentionTtl = promptCacheOptions->ttl;
+        }
         options.maxTokens = maxTokens;
         options.returnLogprobs = logprobs || logprobschat;
         options.skipSpecialTokens = skipSpecialTokens;

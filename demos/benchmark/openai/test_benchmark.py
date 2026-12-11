@@ -20,7 +20,9 @@ import asyncio
 import base64
 from contextlib import redirect_stdout, redirect_stderr
 import io
+import json
 from pathlib import Path
+import random
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -30,6 +32,149 @@ from aiohttp import web
 from datasets import Audio, Features, IterableDataset, Value
 
 import benchmark
+import scheduler_benchmark
+
+
+class PrioritySchedulingTests(unittest.IsolatedAsyncioTestCase):
+    def options(self, seed):
+        return SimpleNamespace(seed=seed, prefix_words=5, user_words=20, background_words=20,
+                               background_clients=0, background_max_tokens=1, warmup=0,
+                               probes=4, reuse_probe_prefix=False, max_tokens=1,
+                               service_tier='fast', prompt_cache_ttl=None, pause=0, require_uncached=True)
+
+    async def test_unique_prompts_across_runs(self):
+        prompts = []
+
+        async def stream(session, url, messages, max_tokens, service_tier=None, prompt_cache_ttl=None):
+            prompts.append(messages[0]['content'])
+            return {'start': scheduler_benchmark.time.perf_counter(), 'e2e': 0.1, 'ttft': 0.1, 'tpot': None,
+                    'prompt_tokens': 100, 'cached_tokens': 0, 'cache_usage_reported': True, 'completion_tokens': 1}
+
+        with patch.object(scheduler_benchmark, 'stream_chat', stream):
+            for seed in range(1, 5):
+                args = self.options(seed)
+                args.url = ''
+                await scheduler_benchmark.priority(args, None)
+        self.assertEqual(len(prompts), 16)
+        self.assertEqual(len(set(prompts)), 16)
+
+    async def test_rejects_cached_or_unreported_tokens(self):
+        for cached_tokens, reported in ((1, True), (0, False)):
+            async def stream(session, url, messages, max_tokens, service_tier=None, prompt_cache_ttl=None):
+                return {'start': scheduler_benchmark.time.perf_counter(), 'e2e': 0.1, 'ttft': 0.1, 'tpot': None,
+                        'prompt_tokens': 100, 'cached_tokens': cached_tokens, 'cache_usage_reported': reported,
+                        'completion_tokens': 1}
+
+            args = self.options(1)
+            args.url = ''
+            with self.subTest(cached_tokens=cached_tokens, reported=reported), \
+                    patch.object(scheduler_benchmark, 'stream_chat', stream), self.assertRaises(RuntimeError):
+                await scheduler_benchmark.priority(args, None)
+
+    async def test_rejects_cached_background_requests(self):
+        async def stream(session, url, messages, max_tokens, service_tier=None, prompt_cache_ttl=None):
+            await asyncio.sleep(0.001)
+            return {'start': scheduler_benchmark.time.perf_counter(), 'e2e': 0, 'ttft': 0.1, 'tpot': None,
+                    'prompt_tokens': 100, 'cached_tokens': int(service_tier is None), 'cache_usage_reported': True,
+                    'completion_tokens': 1}
+
+        args = self.options(1)
+        args.url = ''
+        args.background_clients = 1
+        args.warmup = 0.01
+        with patch.object(scheduler_benchmark, 'stream_chat', stream), self.assertRaisesRegex(RuntimeError, 'cached tokens'):
+            await scheduler_benchmark.priority(args, None)
+
+
+class PriorityRetentionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_token_sized_prompt(self):
+        async def tokenize(request):
+            payload = await request.json()
+            self.assertEqual(payload['model'], 'qwen')
+            self.assertFalse(payload['add_special_tokens'])
+            return web.json_response({'tokens': list(range(len(payload['text'].split())))})
+
+        app = web.Application()
+        app.router.add_post('/v1/tokenize', tokenize)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        try:
+            await web.TCPSite(runner, '127.0.0.1', 0).start()
+            url = f'http://127.0.0.1:{runner.addresses[0][1]}'
+            async with scheduler_benchmark.aiohttp.ClientSession() as session:
+                prompt = await scheduler_benchmark.priority_cache_prompt(session, url, 5000, random.Random(1))
+            self.assertEqual(len(prompt.split()), 5000)
+        finally:
+            await runner.cleanup()
+
+    async def test_warm_pressure_and_identical_replay(self):
+        for tier, ttl in (('fast', None), ('normal', '30m'), ('fast', '30m')):
+            calls = []
+            active = 0
+            maximum = 0
+
+            async def stream(session, url, messages, max_tokens, service_tier=None, prompt_cache_ttl=None):
+                nonlocal active, maximum
+                calls.append((messages, service_tier, prompt_cache_ttl))
+                active += 1
+                maximum = max(maximum, active)
+                await asyncio.sleep(0)
+                active -= 1
+                return {'ttft': 1.0, 'prompt_tokens': 5000, 'cached_tokens': 4000, 'completion_tokens': 1}
+
+            args = SimpleNamespace(seed=1, prompt_tokens=5000, url='', max_tokens=32, service_tier=tier,
+                                   prompt_cache_ttl=ttl, background_clients=4, background_requests=10,
+                                   background_words=20, background_max_tokens=32)
+            with self.subTest(tier=tier, ttl=ttl), patch.object(scheduler_benchmark, 'stream_chat', stream), \
+                    patch.object(scheduler_benchmark, 'priority_cache_prompt', return_value='retained prompt'):
+                result = await scheduler_benchmark.priority_cache(args, None)
+                self.assertEqual(len(calls), 12)
+                self.assertEqual(calls[0], calls[-1])
+                self.assertEqual(calls[0][1:], (tier, ttl))
+                self.assertTrue(all(call[1:] == ('normal', None) for call in calls[1:-1]))
+                self.assertEqual(len({call[0][0]['content'] for call in calls[1:-1]}), 10)
+                self.assertEqual(maximum, 4)
+                self.assertEqual(result['background_completed'], 10)
+                self.assertEqual(result['replay_cache_hit_rate'], 0.8)
+
+    async def test_rejects_missing_pressure(self):
+        args = SimpleNamespace(background_clients=0, background_requests=1)
+        with self.assertRaisesRegex(ValueError, 'positive background'):
+            await scheduler_benchmark.priority_cache(args, None)
+
+    async def test_background_failure_aborts_replay(self):
+        calls = []
+
+        async def stream(session, url, messages, max_tokens, service_tier=None, prompt_cache_ttl=None):
+            calls.append(service_tier)
+            if service_tier == 'normal':
+                raise RuntimeError('background failed')
+            return {'ttft': 1.0, 'prompt_tokens': 10, 'cached_tokens': 0, 'completion_tokens': 1}
+
+        args = SimpleNamespace(seed=1, prompt_tokens=5000, url='', max_tokens=1, service_tier='fast',
+                               prompt_cache_ttl='30m', background_clients=1, background_requests=1,
+                               background_words=2, background_max_tokens=1)
+        with patch.object(scheduler_benchmark, 'stream_chat', stream), \
+            patch.object(scheduler_benchmark, 'priority_cache_prompt', return_value='retained prompt'), \
+            self.assertRaisesRegex(RuntimeError, 'background failed'):
+            await scheduler_benchmark.priority_cache(args, None)
+        self.assertEqual(calls, ['fast', 'normal'])
+
+    def test_priority_cache_report(self):
+        result = {'scenario': 'priority_cache', 'label': 'fast', 'service_tier': 'fast',
+                  'params': {'prompt_cache_ttl': '30m'}, 'records': [{'prompt_tokens': 5000}],
+                  'initial_ttft': 2.0, 'replay_ttft': 0.1, 'initial_cache_hit_rate': 0,
+                  'replay_cache_hit_rate': 0.9, 'initial_cached_tokens': 0, 'replay_cached_tokens': 4500,
+                  'background_completed': 16, 'background_prompt_tokens': 80000,
+                  'server_metrics': {'kv_util_max': 100}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'result.json'
+            path.write_text(json.dumps(result))
+            with redirect_stdout(io.StringIO()) as output:
+                scheduler_benchmark.report(SimpleNamespace(results=[str(path)]))
+        self.assertIn('| Initial TTFT [s] | 2.00 |', output.getvalue())
+        self.assertIn('| Replay TTFT [s] | 0.10 |', output.getvalue())
+        self.assertIn('| Replay cache hit rate | 90.0% |', output.getvalue())
 
 
 class WordTokenizer:

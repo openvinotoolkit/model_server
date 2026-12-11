@@ -343,6 +343,7 @@ public:
     const std::string& allowedMethods() const;
     const std::string& allowedHeaders() const;
     const std::string& apiKey() const;
+    const std::string& priorityApiKey() const;
 
     /**
      * @brief Model cache directory

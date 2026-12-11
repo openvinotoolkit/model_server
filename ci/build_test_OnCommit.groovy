@@ -284,10 +284,10 @@ pipeline {
                     sh "echo test:linux --test_env https_proxy=${env.HTTPS_PROXY} >> .user.bazelrc"
                     sh "echo test:linux --test_env http_proxy=${env.HTTP_PROXY} >> .user.bazelrc"
                     withCredentials([usernamePassword(credentialsId: 'workflow_lab_mediapipe', usernameVariable: 'GIT_USERNAME', passwordVariable: 'TOKEN')]) {
-                      sh "make ovms_builder_image BASE_OS=ubuntu24 RUN_TESTS=${runTestsFlag} OPTIMIZE_BUILDING_TESTS=1 OVMS_CPP_IMAGE_TAG=${shortCommit} BUILD_IMAGE=openvino/model_server-build:${shortCommit}"
+                      sh "make ovms_builder_image OV_USE_BINARY=0 BASE_OS=ubuntu24 RUN_TESTS=${runTestsFlag} OPTIMIZE_BUILDING_TESTS=1 OVMS_CPP_IMAGE_TAG=${shortCommit} BUILD_IMAGE=openvino/model_server-build:${shortCommit}"
 
                       // release_image
-                      sh "make release_image BASE_OS=ubuntu24 RUN_TESTS=0 GPU=1 NPU=1 OVMS_CPP_IMAGE_TAG=${shortCommit} BUILD_IMAGE=openvino/model_server-build:${shortCommit}"
+                      sh "make release_image OV_USE_BINARY=0 BASE_OS=ubuntu24 RUN_TESTS=0 GPU=1 NPU=1 OVMS_CPP_IMAGE_TAG=${shortCommit} BUILD_IMAGE=openvino/model_server-build:${shortCommit}"
                       sh "make run_lib_files_test OVMS_CPP_IMAGE_TAG=${shortCommit}"
                       if ( test_doc_files_linux ) {
                           sh "docker save openvino/model_server:${shortCommit} | gzip > ovms_release_image.tar.gz"
@@ -306,9 +306,9 @@ pipeline {
               }
               when { expression { win_image_build_needed == "true" } }
               // Uncomment to build OV from source
-              // environment {
-              //   OV_USE_BINARY = "0"
-              // }
+              environment {
+                OV_USE_BINARY = "0"
+              }
               steps {
                   script {
                   timeout(time: 4, unit: 'HOURS') {

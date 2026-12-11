@@ -21,11 +21,11 @@
 # Source repository git commits / branches (used for source builds)
 OV_BRANCH ?= d2f7798fef84e1edaecde78bebdc39aa405a3103
 OV_TOKENIZERS_BRANCH ?= f7999c4078db739a920eba72c6049892e7aabfbd
-OV_GENAI_BRANCH ?= 8b11acf7a1690a3e6cc015eb3a3f0565bceecd5e
+OV_GENAI_BRANCH ?= aafefecd70602644b04861a421885fba4232951f
 
 # Source repositories (GitHub owner/repository)
 OV_REPO ?= openvinotoolkit/openvino
-OV_GENAI_REPO ?= openvinotoolkit/openvino.genai
+OV_GENAI_REPO ?= as-suvorov/openvino.genai
 OV_TOKENIZERS_REPO ?= openvinotoolkit/openvino_tokenizers
 
 # Binary package URLs for each supported platform.
