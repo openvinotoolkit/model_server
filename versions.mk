@@ -36,7 +36,7 @@ DLDT_PACKAGE_SHA256_UBUNTU24 ?= 696841de7875782c4b97eaa62ee81748895ac60fdc3037ed
 DLDT_PACKAGE_URL_UBUNTU22 ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/nightly/2027.0.0.0.dev20261211/openvino_genai_ubuntu22_2027.0.0.0.dev20261211_x86_64.tar.gz
 DLDT_PACKAGE_SHA256_UBUNTU22 ?= 698b86ad2f3a425514ce6c235a29b46263745516e89a5094283b766132de4c36
 DLDT_PACKAGE_URL_RHEL ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/nightly/2027.0.0.0.dev20261211/openvino_genai_rhel9_2027.0.0.0.dev20261211_x86_64.tar.gz
-DLDT_PACKAGE_SHA256_RHEL ?= e5f726c83066824e048cca54205f5a51ec20f1529474e65b1474eaaefb8fb35
+DLDT_PACKAGE_SHA256_RHEL ?= e5f726c83066824e0488cca54205f5a51ec20f1529474e65b1474eaaefb8fb35
 GENAI_PACKAGE_URL_WINDOWS ?= https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/nightly/2027.0.0.0.dev20261211/openvino_genai_windows_2027.0.0.0.dev20261211_x86_64.zip
 GENAI_PACKAGE_SHA256_WINDOWS ?= 6d1386297cd22c205fa8df0fbef345184873be6813fb936d4bdcebff73bd8ee3
 # Third-party dependency versions (used for binary builds)
