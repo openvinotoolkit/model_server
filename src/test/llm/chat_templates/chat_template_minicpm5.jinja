@@ -71,8 +71,8 @@
                             {%- set args_dict = tool_call.arguments %}
                             {%- for param_name, param_value in args_dict.items() %}
                                 {{- '<param name="' ~ param_name ~ '">' }}
-                                {%- if param_value is string and ('<' in param_value or '&' in param_value or '\n' in param_value) %}
-                                    {{- '<![CDATA[' + param_value + ']]>' }}
+                                {%- if param_value is string and ('<' in param_value or '&' in param_value or '\n' in param_value or ']]>' in param_value) %}
+                                    {{- '<![CDATA[' + param_value.replace(']]>', ']]]]><![CDATA[>') + ']]>' }}
                                 {%- else %}
                                     {{- param_value }}
                                 {%- endif %}
@@ -99,8 +99,8 @@
                             {%- set args_dict = tool_call.arguments %}
                             {%- for param_name, param_value in args_dict.items() %}
                                 {{- '<param name="' ~ param_name ~ '">' }}
-                                {%- if param_value is string and ('<' in param_value or '&' in param_value or '\n' in param_value) %}
-                                    {{- '<![CDATA[' + param_value + ']]>' }}
+                                {%- if param_value is string and ('<' in param_value or '&' in param_value or '\n' in param_value or ']]>' in param_value) %}
+                                    {{- '<![CDATA[' + param_value.replace(']]>', ']]]]><![CDATA[>') + ']]>' }}
                                 {%- else %}
                                     {{- param_value }}
                                 {%- endif %}
@@ -139,8 +139,8 @@
                     {%- set args_dict = tool_call.arguments %}
                     {%- for param_name, param_value in args_dict.items() %}
                         {{- '<param name="' ~ param_name ~ '">' }}
-                        {%- if param_value is string and ('<' in param_value or '&' in param_value or '\n' in param_value) %}
-                            {{- '<![CDATA[' + param_value + ']]>' }}
+                        {%- if param_value is string and ('<' in param_value or '&' in param_value or '\n' in param_value or ']]>' in param_value) %}
+                            {{- '<![CDATA[' + param_value.replace(']]>', ']]]]><![CDATA[>') + ']]>' }}
                         {%- else %}
                             {{- param_value }}
                         {%- endif %}

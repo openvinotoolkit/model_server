@@ -17,6 +17,7 @@
 #include <openvino/genai/tokenizer.hpp>
 #include <algorithm>
 #include <string>
+#include <string_view>
 #include <stack>
 #include <vector>
 
@@ -28,6 +29,11 @@
 #include "minicpm5_tool_parser.hpp"
 
 namespace ovms {
+
+namespace {
+constexpr std::string_view cdataStart = "<![CDATA[";
+constexpr std::string_view cdataEnd = "]]>";
+}  // namespace
 
 // ---- Tag string constants ----
 const std::string Minicpm5ToolParser::FUNCTION_START_TAG = "<function name=\"";
@@ -53,8 +59,29 @@ Minicpm5ToolParserImpl::Minicpm5ToolParserImpl(const ToolsParameterTypeMap_t& to
  */
 
 void Minicpm5ToolParserImpl::addParameterToCurrentFunctionDoc(std::string& parameterValueAsString) {
-    if (this->removeNewlineAroundParameters)
-        trimNewline(parameterValueAsString);
+    if (this->removeNewlineAroundParameters) {
+        if (!this->insideCdata) {
+            trimNewline(parameterValueAsString);
+        } else if (!parameterValueAsString.empty() && parameterValueAsString.front() == '\n') {
+            parameterValueAsString.erase(parameterValueAsString.begin());
+        }
+    }
+
+    if (this->currentParameterHasCdata) {
+        size_t writePosition = 0;
+        size_t readPosition = 0;
+        bool readingCdata = false;
+        while (readPosition < parameterValueAsString.size()) {
+            const std::string_view marker = readingCdata ? cdataEnd : cdataStart;
+            if (parameterValueAsString.compare(readPosition, marker.size(), marker) == 0) {
+                readingCdata = !readingCdata;
+                readPosition += marker.size();
+            } else {
+                parameterValueAsString[writePosition++] = parameterValueAsString[readPosition++];
+            }
+        }
+        parameterValueAsString.resize(writePosition);
+    }
 
     auto paramIt = this->toolsParametersTypeMap.find(this->currentFunction.name);
     auto& currentFunctionArgsDoc = this->currentFunction.argumentsAsDocument;
@@ -74,36 +101,40 @@ void Minicpm5ToolParserImpl::addParameterToCurrentFunctionDoc(std::string& param
         isStringParameter = paramJt != paramIt->second.end() && paramJt->second == ParameterType::STRING;
     }
 
-    temp.Parse(parameterValueAsString.c_str());
-    rapidjson::Document retryDoc;
-    bool parsingSucceeded = !temp.HasParseError();
-
-    if (!parsingSucceeded) {
-        // A string parameter keeps the model's text as is, so the quote-conversion retry is skipped for it.
-        if (!isStringParameter && !parameterValueAsString.empty() &&
-            (parameterValueAsString.front() == '{' || parameterValueAsString.front() == '[')) {
-            std::string converted = replaceSingleWithDoubleQuotes(parameterValueAsString);
-            retryDoc.Parse(converted.c_str());
-            if (!retryDoc.HasParseError()) {
-                SPDLOG_TRACE("Minicpm5: successfully parsed after single-to-double quote conversion: {}", converted);
-                parameterValueAsString = std::move(converted);
-                valueCopy.CopyFrom(retryDoc, allocator);
-                parsingSucceeded = true;
-            }
-        }
-        if (!parsingSucceeded) {
-            rapidjson::ParseErrorCode errorCode = temp.GetParseError();
-            size_t errorOffset = temp.GetErrorOffset();
-            SPDLOG_TRACE("Minicpm5: RapidJSON cannot parse param: {} value: {}; error offset: {}; code: {}; falling back to string",
-                this->currentParameterName, parameterValueAsString, errorOffset, rapidjson::GetParseError_En(errorCode));
-            valueCopy.SetString(parameterValueAsString.c_str(), static_cast<rapidjson::SizeType>(parameterValueAsString.size()), allocator);
-        }
+    if (this->currentParameterHasCdata && isStringParameter) {
+        valueCopy.SetString(parameterValueAsString.c_str(), static_cast<rapidjson::SizeType>(parameterValueAsString.size()), allocator);
     } else {
-        valueCopy.CopyFrom(temp, allocator);
-        if (paramIt != this->toolsParametersTypeMap.end()) {
-            auto paramJt = paramIt->second.find(currentParameterName);
-            if (paramJt != paramIt->second.end() && paramJt->second == ParameterType::STRING) {
-                enforceStringValue(valueCopy, parameterValueAsString, allocator);
+        temp.Parse(parameterValueAsString.c_str());
+        rapidjson::Document retryDoc;
+        bool parsingSucceeded = !temp.HasParseError();
+
+        if (!parsingSucceeded) {
+            // A string parameter keeps the model's text as is, so the quote-conversion retry is skipped for it.
+            if (!isStringParameter && !parameterValueAsString.empty() &&
+                (parameterValueAsString.front() == '{' || parameterValueAsString.front() == '[')) {
+                std::string converted = replaceSingleWithDoubleQuotes(parameterValueAsString);
+                retryDoc.Parse(converted.c_str());
+                if (!retryDoc.HasParseError()) {
+                    SPDLOG_TRACE("Minicpm5: successfully parsed after single-to-double quote conversion: {}", converted);
+                    parameterValueAsString = std::move(converted);
+                    valueCopy.CopyFrom(retryDoc, allocator);
+                    parsingSucceeded = true;
+                }
+            }
+            if (!parsingSucceeded) {
+                rapidjson::ParseErrorCode errorCode = temp.GetParseError();
+                size_t errorOffset = temp.GetErrorOffset();
+                SPDLOG_TRACE("Minicpm5: RapidJSON cannot parse param: {} value: {}; error offset: {}; code: {}; falling back to string",
+                    this->currentParameterName, parameterValueAsString, errorOffset, rapidjson::GetParseError_En(errorCode));
+                valueCopy.SetString(parameterValueAsString.c_str(), static_cast<rapidjson::SizeType>(parameterValueAsString.size()), allocator);
+            }
+        } else {
+            valueCopy.CopyFrom(temp, allocator);
+            if (paramIt != this->toolsParametersTypeMap.end()) {
+                auto paramJt = paramIt->second.find(currentParameterName);
+                if (paramJt != paramIt->second.end() && paramJt->second == ParameterType::STRING) {
+                    enforceStringValue(valueCopy, parameterValueAsString, allocator);
+                }
             }
         }
     }
@@ -180,21 +211,43 @@ void Minicpm5ToolParserImpl::handleInsideParamNameState() {
     }
     this->currentParameterName = streamContent.substr(this->lastProcessedPosition, pos - this->lastProcessedPosition);
     this->lastProcessedPosition = pos + Minicpm5ToolParser::XML_TAG_END.length();
+    this->parameterValueStart = this->lastProcessedPosition;
+    this->insideCdata = false;
+    this->currentParameterHasCdata = false;
     this->currentState = State::InsideParam;
 }
 
 void Minicpm5ToolParserImpl::handleInsideParamState() {
-    // Read until </param>
-    auto endPos = this->streamContent.find(Minicpm5ToolParser::PARAM_END_TAG, this->lastProcessedPosition);
-    if (endPos == std::string::npos) {
-        SPDLOG_TRACE("Minicpm5: waiting for </param>");
-        return;
+    while (this->lastProcessedPosition < this->streamContent.size()) {
+        const size_t remaining = this->streamContent.size() - this->lastProcessedPosition;
+        const std::string_view marker = this->insideCdata ? cdataEnd : cdataStart;
+        if (remaining < marker.size() &&
+            this->streamContent.compare(this->lastProcessedPosition, remaining, marker.data(), remaining) == 0) {
+            return;
+        }
+        if (this->streamContent.compare(this->lastProcessedPosition, marker.size(), marker) == 0) {
+            this->insideCdata = !this->insideCdata;
+            this->currentParameterHasCdata = true;
+            this->lastProcessedPosition += marker.size();
+            continue;
+        }
+        if (!this->insideCdata) {
+            const auto& paramEnd = Minicpm5ToolParser::PARAM_END_TAG;
+            if (remaining < paramEnd.size() &&
+                this->streamContent.compare(this->lastProcessedPosition, remaining, paramEnd, 0, remaining) == 0) {
+                return;
+            }
+            if (this->streamContent.compare(this->lastProcessedPosition, paramEnd.size(), paramEnd) == 0) {
+                std::string paramValue = this->streamContent.substr(this->parameterValueStart, this->lastProcessedPosition - this->parameterValueStart);
+                SPDLOG_TRACE("Minicpm5: adding parameter {} with value {}", this->currentParameterName, paramValue);
+                addParameterToCurrentFunctionDoc(paramValue);
+                this->lastProcessedPosition += paramEnd.size();
+                this->currentState = State::InsideFunction;
+                return;
+            }
+        }
+        ++this->lastProcessedPosition;
     }
-    std::string paramValue = this->streamContent.substr(this->lastProcessedPosition, endPos - this->lastProcessedPosition);
-    SPDLOG_TRACE("Minicpm5: adding parameter {} with value {}", this->currentParameterName, paramValue);
-    addParameterToCurrentFunctionDoc(paramValue);
-    this->lastProcessedPosition = endPos + Minicpm5ToolParser::PARAM_END_TAG.size();
-    this->currentState = State::InsideFunction;
 }
 
 bool Minicpm5ToolParserImpl::parseUntilStateChange(ToolCalls_t& toolCalls) {
@@ -251,9 +304,12 @@ std::optional<ToolCalls_t> Minicpm5ToolParserImpl::finalizeOnGenerationEnd() {
         this->currentState = State::InsideFunction;
     }
     if (this->currentState == State::InsideParam) {
-        this->streamContent += Minicpm5ToolParser::PARAM_END_TAG;
+        std::string paramValue = this->streamContent.substr(this->parameterValueStart);
+        addParameterToCurrentFunctionDoc(paramValue);
+        this->lastProcessedPosition = this->streamContent.size();
+        this->currentState = State::InsideFunction;
     }
-    if (this->currentState == State::InsideParam || this->currentState == State::InsideFunction) {
+    if (this->currentState == State::InsideFunction) {
         this->streamContent += Minicpm5ToolParser::FUNCTION_END_TAG;
     }
 

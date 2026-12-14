@@ -104,12 +104,18 @@ private:
         currentState = State::Content;
         currentFunction.clear();
         currentParameterName.clear();
+        currentParameterHasCdata = false;
+        insideCdata = false;
+        parameterValueStart = 0;
         streamContent.clear();
         lastProcessedPosition = 0;
     }
     State currentState = State::Content;
     Minicpm5Functool currentFunction;
     std::string currentParameterName;
+    bool currentParameterHasCdata{false};
+    bool insideCdata{false};
+    size_t parameterValueStart{0};
     std::string streamContent;
     size_t lastProcessedPosition{0};
 
