@@ -469,8 +469,8 @@ private:
         // Assistant role with buffered function_calls: merge into one message
         // (so the tool_calls field rides on the same assistant turn).
         if (role == "assistant" && !pendingFunctionCalls.empty()) {
-            assistantMessageOpen = false;
             flushPendingFunctionCalls(contentText);
+            assistantMessageOpen = true;
             return absl::OkStatus();
         }
 
@@ -689,7 +689,15 @@ public:
         auto& alloc = scratchDoc.GetAllocator();
         rapidjson::Value toolCallsArray(rapidjson::kArrayType);
         buildToolCallsArray(toolCalls, toolCallsArray, alloc);
-        chatHistory.last()["tool_calls"] = rapidJsonValueToJsonContainer(toolCallsArray);
+        auto newToolCalls = rapidJsonValueToJsonContainer(toolCallsArray);
+        auto message = chatHistory.last();
+        if (!message.contains("tool_calls")) {
+            message["tool_calls"] = newToolCalls;
+            return;
+        }
+        auto existingToolCalls = message["tool_calls"];
+        for (size_t i = 0; i < newToolCalls.size(); ++i)
+            existingToolCalls.push_back(newToolCalls[i]);
     }
 
     bool isEmptyTextContent(const std::string& contentText) const {

@@ -5869,7 +5869,8 @@ struct ResponsesStreamItemEvent {
     std::string itemType;
 };
 
-static std::vector<ResponsesStreamItemEvent> collectOutputItemEvents(const std::string& serialized, std::vector<std::string>* completedOutputTypes = nullptr) {
+static std::vector<ResponsesStreamItemEvent> collectOutputItemEvents(const std::string& serialized, std::vector<std::string>* completedOutputTypes = nullptr,
+    std::string* completedOutputJson = nullptr) {
     std::vector<ResponsesStreamItemEvent> events;
     size_t start = 0;
     while (start < serialized.size()) {
@@ -5887,6 +5888,12 @@ static std::vector<ResponsesStreamItemEvent> collectOutputItemEvents(const std::
             } else if (type == "response.completed" && completedOutputTypes != nullptr) {
                 for (const auto& item : parsed["response"]["output"].GetArray())
                     completedOutputTypes->push_back(item["type"].GetString());
+                if (completedOutputJson != nullptr) {
+                    rapidjson::StringBuffer buffer;
+                    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+                    parsed["response"]["output"].Accept(writer);
+                    *completedOutputJson = buffer.GetString();
+                }
             }
         }
         if (end == std::string::npos)
@@ -5907,7 +5914,8 @@ protected:
         return apiHandler;
     }
 
-    std::vector<ResponsesStreamItemEvent> stream(std::vector<ovms::Delta> deltas, std::vector<std::string>* completedOutputTypes) {
+    std::vector<ResponsesStreamItemEvent> stream(std::vector<ovms::Delta> deltas, std::vector<std::string>* completedOutputTypes,
+        std::string* completedOutputJson = nullptr) {
         auto apiHandler = createStreamingHandler();
         std::string all;
         for (size_t i = 0; i < deltas.size(); ++i) {
@@ -5916,7 +5924,7 @@ protected:
             if (!chunk.empty())
                 all += (all.empty() ? "" : "\n\ndata: ") + chunk;
         }
-        return collectOutputItemEvents(all, completedOutputTypes);
+        return collectOutputItemEvents(all, completedOutputTypes, completedOutputJson);
     }
 
     static void expectEachItemHasOneStableIndex(const std::vector<ResponsesStreamItemEvent>& events) {
@@ -5956,10 +5964,29 @@ TEST_F(HttpOpenAIHandlerResponsesStreamingIndexTest, InterleavedToolCallTextTool
     deltas.push_back(makeToolCallArgsDelta("{}", 1));
     deltas.push_back(makeFinishChunk());
     std::vector<std::string> completedOutput;
-    auto events = stream(std::move(deltas), &completedOutput);
+    std::string completedOutputJson;
+    auto events = stream(std::move(deltas), &completedOutput, &completedOutputJson);
     expectEachItemHasOneStableIndex(events);
     expectCompletedOutputFollowsIndices(events, completedOutput);
     EXPECT_EQ(completedOutput, (std::vector<std::string>{"function_call", "message", "function_call"}));
+
+    ASSERT_GT(completedOutputJson.size(), 2u);
+    const std::string replayedItems = completedOutputJson.substr(1, completedOutputJson.size() - 2);
+    expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
+        R"({"model":"llama","input":[{"role":"user","content":"go"},)" + replayedItems +
+            R"(,{"type":"function_call_output","call_id":"call_1","output":"1"},
+               {"type":"function_call_output","call_id":"call_2","output":"2"}]})",
+        R"({
+            "messages": [
+                {"role":"user","content":"go"},
+                {"role":"assistant","content":[{"type":"text","text":"between"}],"tool_calls":[
+                    {"id":"call_1","type":"function","function":{"name":"a","arguments":"{}"}},
+                    {"id":"call_2","type":"function","function":{"name":"b","arguments":"{}"}}
+                ]},
+                {"role":"tool","tool_call_id":"call_1","content":"1"},
+                {"role":"tool","tool_call_id":"call_2","content":"2"}
+            ]
+        })");
 }
 
 TEST_F(HttpOpenAIHandlerResponsesStreamingIndexTest, PreambleBeforeTwoToolCallsUsesDistinctIndices) {
