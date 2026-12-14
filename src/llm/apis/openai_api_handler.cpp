@@ -419,29 +419,25 @@ ov::genai::ChatHistory& OpenAIApiHandler::getChatHistory() {
     return request.chatHistory;
 }
 
-absl::StatusOr<TextGenerationRequest> OpenAITextGenerationHandler::extractRequest() {
-    TextGenerationRequest textRequest;
-    textRequest.options = request.toTextGenerationOptions();
+absl::StatusOr<CompletionOrConversationRequest> OpenAITextGenerationHandler::extractRequest() {
     if (endpoint == Endpoint::COMPLETIONS) {
-        textRequest.input = request.prompt.value_or("");
-    } else {
-        auto toolsResult = parseToolsToJsonContainer();
-        if (!toolsResult.ok()) {
-            return toolsResult.status();
-        }
-        if (toolsResult.value().has_value()) {
-            request.chatHistory.set_tools(toolsResult.value().value());
-        }
-        auto kwargsResult = parseChatTemplateKwargsToJsonContainer();
-        if (!kwargsResult.ok()) {
-            return kwargsResult.status();
-        }
-        if (kwargsResult.value().has_value()) {
-            request.chatHistory.set_extra_context(kwargsResult.value().value());
-        }
-        textRequest.input = std::move(request.chatHistory);
+        return CompletionOrConversationRequest{CompletionRequest{request.prompt.value_or(""), request.toCompletionOptions()}};
     }
-    return std::move(textRequest);
+    auto toolsResult = parseToolsToJsonContainer();
+    if (!toolsResult.ok()) {
+        return toolsResult.status();
+    }
+    if (toolsResult.value().has_value()) {
+        request.chatHistory.set_tools(toolsResult.value().value());
+    }
+    auto kwargsResult = parseChatTemplateKwargsToJsonContainer();
+    if (!kwargsResult.ok()) {
+        return kwargsResult.status();
+    }
+    if (kwargsResult.value().has_value()) {
+        request.chatHistory.set_extra_context(kwargsResult.value().value());
+    }
+    return CompletionOrConversationRequest{ConversationRequest{std::move(request.chatHistory), request.toConversationOptions()}};
 }
 
 std::optional<int> OpenAIApiHandler::getMaxTokens() const {
@@ -490,7 +486,11 @@ void OpenAIApiHandler::incrementProcessedTokens(size_t numTokens) {
     usage.completionTokens += numTokens;
 }
 
-std::string OpenAIApiHandler::serializeUnaryResponse(const TextGenerationResponse& response) {
+std::string OpenAIApiHandler::serializeUnaryResponse(const CompletionResponse& response) {
+    return serializeUnaryResponse(response.choices, response.finishReasons, response.logprobs);
+}
+
+std::string OpenAIApiHandler::serializeUnaryResponse(const ConversationResponse& response) {
     return serializeUnaryResponse(response.choices, response.finishReasons, response.logprobs);
 }
 

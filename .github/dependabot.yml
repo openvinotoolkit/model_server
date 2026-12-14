@@ -1,0 +1,45 @@
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directories:
+      - "/**"
+    schedule:
+      interval: "weekly"
+    groups:
+      pip-all:
+        patterns:
+          - "*"
+    exclude-paths:
+      - "tests/**"
+      - "ci/**"
+
+  - package-ecosystem: "docker"
+    directories:
+      - "/**"
+    schedule:
+      interval: "weekly"
+    groups:
+      docker-all:
+        patterns:
+          - "*"
+    exclude-paths:
+      - "tests/**"
+      - "ci/**"
+
+  - package-ecosystem: "gomod"
+    directory: "/client/go/kserve-api"
+    schedule:
+      interval: "weekly"
+    groups:
+      gomod-all:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "maven"
+    directory: "/client/java/kserve-api"
+    schedule:
+      interval: "weekly"
+    groups:
+      maven-all:
+        patterns:
+          - "*"

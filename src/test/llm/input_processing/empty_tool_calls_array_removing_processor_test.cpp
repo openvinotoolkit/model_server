@@ -27,7 +27,7 @@ using namespace ovms;
 
 static InputProcessorTestState makeChatRequest(ov::genai::ChatHistory chatHistory) {
     InputProcessorTestState req;
-    req.request.input = std::move(chatHistory);
+    req.request.chatHistory = std::move(chatHistory);
     return req;
 }
 
@@ -45,7 +45,7 @@ TEST(EmptyToolCallsArrayRemovingProcessorTest, EmptyToolCallsArrayRemoved) {
     const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& result = req.request.chatHistory;
     EXPECT_FALSE(result[0].contains("tool_calls"));
     EXPECT_TRUE(result[0]["content"].is_string());
     EXPECT_EQ(result[0]["content"].as_string().value_or(""), "What is the weather in Szczecin?");
@@ -64,7 +64,7 @@ TEST(EmptyToolCallsArrayRemovingProcessorTest, NonEmptyArrayPreserved) {
     const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& result = req.request.chatHistory;
     ASSERT_TRUE(result[0]["tool_calls"].is_array());
     EXPECT_EQ(result[0]["tool_calls"].size(), 1u);
     EXPECT_EQ(result[0]["tool_calls"][0]["name"].as_string().value_or(""), "get_weather");
