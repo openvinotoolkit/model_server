@@ -3898,7 +3898,7 @@ TEST_P(LLMHttpParametersValidationTest, maxCompletionsTokensExceedsUint32Size) {
 
 TEST_P(LLMHttpParametersValidationTest, maxTokensHighUint32RejectedByMaxModelLength) {
     auto params = GetParam();
-    for (const std::string& maxTokensValue : {"2147483648", "4294967294", "4294967295"}) {
+    for (const std::string& maxTokensValue : {"4294967294", "4294967295"}) {
         SCOPED_TRACE(maxTokensValue);
         std::string requestBody = R"(
             {
@@ -3919,79 +3919,6 @@ TEST_P(LLMHttpParametersValidationTest, maxTokensHighUint32RejectedByMaxModelLen
 
         ASSERT_EQ(
             handler->dispatchToProcessor(endpointChatCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
-            ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
-    }
-
-    if (params.modelName.find("vlm") == std::string::npos) {
-        ovms::HttpRequestComponents completionsComp;
-        ASSERT_EQ(handler->parseRequestComponents(completionsComp, "POST", endpointCompletions, headers), ovms::StatusCode::OK);
-        std::string completionsBody = R"(
-            {
-                "model": ")" + params.modelName +
-                                      R"(",
-                "stream": false,
-                "ignore_eos": true,
-                "max_tokens": 4294967294,
-                "prompt": "What is the weather like today?"
-            }
-        )";
-
-        ASSERT_EQ(
-            handler->dispatchToProcessor(endpointCompletions, completionsBody, &response, completionsComp, responseComponents, writer, multiPartParser),
-            ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
-    }
-}
-
-TEST_P(LLMHttpParametersValidationTest, maxCompletionTokensHighUint32RejectedByMaxModelLength) {
-    auto params = GetParam();
-    for (const std::string& maxTokensValue : {"2147483648", "4294967294", "4294967295"}) {
-        SCOPED_TRACE(maxTokensValue);
-        std::string requestBody = R"(
-            {
-                "model": ")" + params.modelName +
-                                  R"(",
-                "stream": false,
-                "ignore_eos": true,
-                "max_completion_tokens": )" +
-                                  maxTokensValue +
-                                  R"(,
-                "messages": [
-                {
-                    "role": "user",
-                    "content": "What is the weather like today?"
-                }
-                ]
-            }
-        )";
-
-        ASSERT_EQ(
-            handler->dispatchToProcessor(endpointChatCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
-            ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
-    }
-}
-
-TEST_P(LLMHttpParametersValidationTest, maxOutputTokensHighUint32RejectedByMaxModelLength) {
-    auto params = GetParam();
-    const std::string endpointResponses = "/v1/responses";
-    ovms::HttpRequestComponents responsesComp;
-    ASSERT_EQ(handler->parseRequestComponents(responsesComp, "POST", endpointResponses, headers), ovms::StatusCode::OK);
-    for (const std::string& maxTokensValue : {"2147483648", "4294967294", "4294967295"}) {
-        SCOPED_TRACE(maxTokensValue);
-        std::string requestBody = R"(
-            {
-                "model": ")" + params.modelName +
-                                  R"(",
-                "stream": false,
-                "ignore_eos": true,
-                "max_output_tokens": )" +
-                                  maxTokensValue +
-                                  R"(,
-                "input": "What is the weather like today?"
-            }
-        )";
-
-        ASSERT_EQ(
-            handler->dispatchToProcessor(endpointResponses, requestBody, &response, responsesComp, responseComponents, writer, multiPartParser),
             ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
     }
 }

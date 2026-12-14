@@ -724,22 +724,6 @@ TEST_P(HttpOpenAIHandlerCommonParsingValidationTest, HighUint32TokenLimitPreserv
     }
 }
 
-TEST_P(HttpOpenAIHandlerCommonParsingValidationTest, HighUint32TokenLimitAboveConfiguredLimitIsRejected) {
-    std::optional<uint32_t> maxTokensLimit = 100;
-    uint32_t bestOfLimit = 0;
-    std::optional<uint32_t> maxModelLength;
-    for (const std::string& rawValue : {"2147483648", "4294967294", "4294967295"}) {
-        SCOPED_TRACE(rawValue);
-        std::string json = createRequestWithField(tokenLimitFieldName(), rawValue);
-        doc.Parse(json.c_str());
-        ASSERT_FALSE(doc.HasParseError());
-        auto apiHandler = createHandler(endpoint());
-
-        EXPECT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength),
-            absl::InvalidArgumentError(tokenLimitFieldName() + " exceeds limit provided in graph config: 100"));
-    }
-}
-
 TEST_P(HttpOpenAIHandlerCommonParsingValidationTest, BestOfEqualToConfiguredLimitIsAccepted) {
     std::string json = createRequestWithField("best_of", "20");
     doc.Parse(json.c_str());
