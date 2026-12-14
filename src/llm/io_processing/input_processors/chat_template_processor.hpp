@@ -28,7 +28,7 @@ class PreparedChatTemplateRuntime;
 // Applies the chat template to ChatHistory, producing pipelineInput.promptText.
 // Active when: input is ChatHistory variant (CHAT_COMPLETIONS and RESPONSES).
 // Uses Python Jinja when a processor is available; otherwise use Minja.
-class ChatTemplateProcessor : public BaseInputProcessor, public BaseSpeechToTextInputProcessor {
+class ChatTemplateProcessor : public BaseConversationInputProcessor, public BaseSpeechToTextInputProcessor {
 public:
     ChatTemplateProcessor(ov::genai::Tokenizer& tokenizer,
         PreparedChatTemplateRuntime* templateProcessor = nullptr);

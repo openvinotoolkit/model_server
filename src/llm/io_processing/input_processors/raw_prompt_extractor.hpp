@@ -23,9 +23,9 @@ namespace ovms {
 
 // Moves the raw prompt string from the consumed task input into PipelineInput::promptText.
 // Active for completion requests.
-class RawPromptExtractor {
+class RawPromptExtractor : public BaseCompletionInputProcessor {
 public:
-    absl::Status process(CompletionRequest& request, PipelineInput& pipelineInput) {
+    absl::Status process(CompletionRequest& request, PipelineInput& pipelineInput) override {
         pipelineInput.promptText = std::move(request.prompt);
         return absl::OkStatus();
     }

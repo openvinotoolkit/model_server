@@ -626,6 +626,8 @@ TEST_F(InputProcessingIntegrationTest, CompletionRequestPreservedAfterPreparatio
 
     const auto status = servable.prepareInputs(context);
     ASSERT_TRUE(status.ok()) << status.message();
+    EXPECT_EQ(context->pipelineInput.promptText, "Hello");
+    EXPECT_GT(context->pipelineInput.inputIds.get_size(), 0u);
     ASSERT_TRUE(context->request.has_value());
     ASSERT_TRUE(std::holds_alternative<CompletionRequest>(*context->request));
     const auto& retained = std::get<CompletionRequest>(*context->request);

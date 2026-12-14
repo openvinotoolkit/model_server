@@ -40,7 +40,7 @@ void removeResponseFromToolDefinition(ov::genai::ChatHistory& chatHistory);
 
 // Input processor that applies chat template adaptations to ChatHistory.
 // Runs before ChatTemplateProcessor so the template receives corrected input.
-class ChatTemplateAdapter : public BaseInputProcessor {
+class ChatTemplateAdapter : public BaseConversationInputProcessor {
 public:
     explicit ChatTemplateAdapter(const ChatTemplateCaps& caps);
 

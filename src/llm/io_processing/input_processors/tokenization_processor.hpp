@@ -26,10 +26,10 @@ namespace ovms {
 // inputIds are used for max-length checks and prompt token usage statistics only;
 // the VLM pipeline tokenizes internally and does not receive inputIds.
 // addSpecialTokens: false for chat path (template already added them), true for completions.
-class TokenizationProcessor : public BaseInputProcessor, public BaseSpeechToTextInputProcessor {
+class TokenizationProcessor : public BaseCompletionInputProcessor, public BaseConversationInputProcessor, public BaseSpeechToTextInputProcessor {
 public:
     TokenizationProcessor(ov::genai::Tokenizer& tokenizer, bool addSpecialTokens);
-    absl::Status process(CompletionRequest& request, PipelineInput& pipelineInput);
+    absl::Status process(CompletionRequest& request, PipelineInput& pipelineInput) override;
     absl::Status process(ConversationRequest& request, PipelineInput& pipelineInput) override;
     absl::Status process(const SpeechToTextRequest& request, PipelineInput& pipelineInput) override;
 

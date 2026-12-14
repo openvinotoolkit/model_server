@@ -40,29 +40,56 @@
 
 namespace ovms {
 
+namespace {
+
+template <typename Processor, typename Request>
+absl::Status runProcessorChain(const std::vector<std::unique_ptr<Processor>>& processors, Request& request, PipelineInput& pipelineInput) {
+    for (const auto& processor : processors) {
+        if (llm_calculator_logger->should_log(spdlog::level::trace)) {
+            SPDLOG_LOGGER_TRACE(llm_calculator_logger, "InputProcessor: executing {}", typeid(*processor).name());
+        }
+        if (llm_calculator_logger->should_log(spdlog::level::debug)) {
+            const auto start = std::chrono::steady_clock::now();
+            auto status = processor->process(request, pipelineInput);
+            const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now() - start);
+            SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "InputProcessor: {} took {} us",
+                typeid(*processor).name(), elapsed.count());
+            if (!status.ok()) {
+                return status;
+            }
+        } else {
+            auto status = processor->process(request, pipelineInput);
+            if (!status.ok()) {
+                return status;
+            }
+        }
+    }
+    return absl::OkStatus();
+}
+
+}  // namespace
+
 InputProcessor::InputProcessor(InputProcessorContext& context) :
     context(context) {}
 
 absl::StatusOr<PipelineInput> InputProcessor::process(CompletionRequest request) {
     PipelineInput pipelineInput;
-    RawPromptExtractor extractor;
-    auto status = extractor.process(request, pipelineInput);
+    std::vector<std::unique_ptr<BaseCompletionInputProcessor>> processors;
+    processors.emplace_back(std::make_unique<RawPromptExtractor>());
+    if (!context.config.visionInputConfig.has_value()) {
+        processors.emplace_back(std::make_unique<TokenizationProcessor>(context.tokenizer, true));
+    }
+    auto status = runProcessorChain(processors, request, pipelineInput);
     if (!status.ok()) {
         return status;
-    }
-    if (!context.config.visionInputConfig.has_value()) {
-        TokenizationProcessor tokenizer(context.tokenizer, true);
-        status = tokenizer.process(request, pipelineInput);
-        if (!status.ok()) {
-            return status;
-        }
     }
     return pipelineInput;
 }
 
 absl::StatusOr<PipelineInput> InputProcessor::process(ConversationRequest request) {
     PipelineInput pipelineInput;
-    std::vector<std::unique_ptr<BaseInputProcessor>> processors;
+    std::vector<std::unique_ptr<BaseConversationInputProcessor>> processors;
 
     // Normalize empty content arrays to null before any content-aware processor runs.
     processors.emplace_back(std::make_unique<EmptyContentArrayNormalizationProcessor>());
@@ -97,26 +124,9 @@ absl::StatusOr<PipelineInput> InputProcessor::process(ConversationRequest reques
         context.templateProcessor));
     processors.emplace_back(std::make_unique<TokenizationProcessor>(context.tokenizer, false));
 
-    for (auto& processor : processors) {
-        if (llm_calculator_logger->should_log(spdlog::level::trace)) {
-            SPDLOG_LOGGER_TRACE(llm_calculator_logger, "InputProcessor: executing {}", typeid(*processor).name());
-        }
-        if (llm_calculator_logger->should_log(spdlog::level::debug)) {
-            const auto start = std::chrono::steady_clock::now();
-            auto status = processor->process(request, pipelineInput);
-            const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
-                std::chrono::steady_clock::now() - start);
-            SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "InputProcessor: {} took {} us",
-                typeid(*processor).name(), elapsed.count());
-            if (!status.ok()) {
-                return status;
-            }
-        } else {
-            auto status = processor->process(request, pipelineInput);
-            if (!status.ok()) {
-                return status;
-            }
-        }
+    auto status = runProcessorChain(processors, request, pipelineInput);
+    if (!status.ok()) {
+        return status;
     }
     return pipelineInput;
 }
@@ -134,26 +144,9 @@ absl::StatusOr<PipelineInput> InputProcessor::process(const SpeechToTextRequest&
     processors.emplace_back(std::make_unique<ChatTemplateProcessor>(context.tokenizer, context.templateProcessor));
     processors.emplace_back(std::make_unique<TokenizationProcessor>(context.tokenizer, false));
 
-    for (auto& processor : processors) {
-        if (llm_calculator_logger->should_log(spdlog::level::trace)) {
-            SPDLOG_LOGGER_TRACE(llm_calculator_logger, "InputProcessor: executing {}", typeid(*processor).name());
-        }
-        if (llm_calculator_logger->should_log(spdlog::level::debug)) {
-            const auto start = std::chrono::steady_clock::now();
-            auto status = processor->process(request, pipelineInput);
-            const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
-                std::chrono::steady_clock::now() - start);
-            SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "InputProcessor: {} took {} us",
-                typeid(*processor).name(), elapsed.count());
-            if (!status.ok()) {
-                return status;
-            }
-        } else {
-            auto status = processor->process(request, pipelineInput);
-            if (!status.ok()) {
-                return status;
-            }
-        }
+    auto status = runProcessorChain(processors, request, pipelineInput);
+    if (!status.ok()) {
+        return status;
     }
     return pipelineInput;
 }
