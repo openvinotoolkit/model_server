@@ -1146,11 +1146,15 @@ void OpenAIResponsesHandler::serializeResponseObject(Writer<StringBuffer>& write
         writer.EndObject();
     };
     // Keep output[] in the same order as the streamed output_index values.
-    const bool messageFirst = responsesState.messageBeforeToolCalls();
-    if (messageFirst)
-        writeMessageItem();
+    bool messageWritten = false;
     // Include function_call output items if tool calls were produced during streaming
-    for (const auto& toolCall : responsesState.toolCalls) {
+    for (size_t i = 0; i < responsesState.toolCalls.size(); ++i) {
+        const auto& toolCall = responsesState.toolCalls[i];
+        if (!messageWritten && responsesState.messageOutputIndex.has_value() &&
+            *responsesState.messageOutputIndex < responsesState.toolCallOutputIndex(i)) {
+            writeMessageItem();
+            messageWritten = true;
+        }
         writer.StartObject();
         writer.String("id");
         writer.String(toolCall.id.c_str());
@@ -1166,7 +1170,7 @@ void OpenAIResponsesHandler::serializeResponseObject(Writer<StringBuffer>& write
         writer.String(toolCall.arguments.c_str());
         writer.EndObject();
     }
-    if (!messageFirst)
+    if (!messageWritten)
         writeMessageItem();
     writer.EndArray();
 

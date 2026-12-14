@@ -46,9 +46,6 @@ struct ResponsesStreamingState {
             return toolCallOutputIndices[toolCallIndex];
         return (reasoningInitialized ? 1 : 0) + toolCallIndex;
     }
-    bool messageBeforeToolCalls() const {
-        return messageOutputIndex.has_value() && !toolCallOutputIndices.empty() && *messageOutputIndex < toolCallOutputIndices.front();
-    }
 };
 
 // Handler for OpenAI Responses API (/v3/responses).

@@ -5935,7 +5935,52 @@ protected:
             }
         }
     }
+
+    static void expectCompletedOutputFollowsIndices(const std::vector<ResponsesStreamItemEvent>& events,
+        const std::vector<std::string>& completedOutput) {
+        std::map<uint64_t, std::string> addedByIndex;
+        for (const auto& event : events)
+            if (event.eventType == "response.output_item.added")
+                addedByIndex.emplace(event.outputIndex, event.itemType);
+        std::vector<std::string> streamedOrder;
+        for (uint64_t i = 0; i < addedByIndex.size(); ++i) {
+            ASSERT_TRUE(addedByIndex.count(i)) << "output_index " << i << " was never opened";
+            streamedOrder.push_back(addedByIndex[i]);
+        }
+        EXPECT_EQ(completedOutput, streamedOrder);
+    }
 };
+
+TEST_F(HttpOpenAIHandlerResponsesStreamingIndexTest, InterleavedToolCallTextToolCallKeepsCompletedOrder) {
+    std::vector<ovms::Delta> deltas;
+    deltas.push_back(makeToolCallFirstDelta("call_1", "a", 0));
+    deltas.push_back(makeToolCallArgsDelta("{}", 0));
+    deltas.push_back(makeContentDelta("between"));
+    deltas.push_back(makeToolCallFirstDelta("call_2", "b", 1));
+    deltas.push_back(makeToolCallArgsDelta("{}", 1));
+    deltas.push_back(makeFinishChunk());
+    std::vector<std::string> completedOutput;
+    auto events = stream(std::move(deltas), &completedOutput);
+    expectEachItemHasOneStableIndex(events);
+    expectCompletedOutputFollowsIndices(events, completedOutput);
+    EXPECT_EQ(completedOutput, (std::vector<std::string>{"function_call", "message", "function_call"}));
+}
+
+TEST_F(HttpOpenAIHandlerResponsesStreamingIndexTest, PreambleBeforeTwoToolCallsUsesDistinctIndices) {
+    std::vector<ovms::Delta> deltas;
+    deltas.push_back(makeReasoningDelta("plan"));
+    deltas.push_back(makeContentDelta("Calling two tools."));
+    deltas.push_back(makeToolCallFirstDelta("call_1", "a", 0));
+    deltas.push_back(makeToolCallArgsDelta("{}", 0));
+    deltas.push_back(makeToolCallFirstDelta("call_2", "b", 1));
+    deltas.push_back(makeToolCallArgsDelta("{}", 1));
+    deltas.push_back(makeFinishChunk());
+    std::vector<std::string> completedOutput;
+    auto events = stream(std::move(deltas), &completedOutput);
+    expectEachItemHasOneStableIndex(events);
+    expectCompletedOutputFollowsIndices(events, completedOutput);
+    EXPECT_EQ(completedOutput, (std::vector<std::string>{"reasoning", "message", "function_call", "function_call"}));
+}
 
 TEST_F(HttpOpenAIHandlerResponsesStreamingIndexTest, PreambleBeforeToolCallUsesDistinctIndices) {
     std::vector<ovms::Delta> deltas;
