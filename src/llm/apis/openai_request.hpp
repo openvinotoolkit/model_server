@@ -94,8 +94,7 @@ struct OpenAIRequest {
     bool textOutputRequested{true};  // false when modalities is ["audio"] without "text"
     std::string audioVoice;          // maps to OmniTalkerSpeechConfig::speaker
     AudioFormat audioFormat{DEFAULT_AUDIO_FORMAT};
-    static constexpr size_t DEFAULT_AUDIO_CHUNK_FRAMES = AudioOutputOptions::DEFAULT_CHUNK_FRAMES;
-    size_t audioChunkFrames{DEFAULT_AUDIO_CHUNK_FRAMES};  // Number of codec frames per streaming audio chunk (each frame = 80ms @ 24kHz)
+    size_t audioChunkFrames{AudioOutputOptions::DEFAULT_CHUNK_FRAMES};  // Number of codec frames per streaming audio chunk (each frame = 80ms @ 24kHz)
 
     OpenAIRequest() = default;
     ~OpenAIRequest() = default;
