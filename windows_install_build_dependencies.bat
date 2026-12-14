@@ -361,12 +361,17 @@ set "level_zero_build=%BAZEL_SHORT_PATH%\level-zero-build-%level_zero_version%"
 
 if not exist "%level_zero_archive%" (
     curl -fL -o "%level_zero_archive%" "https://github.com/oneapi-src/level-zero/archive/refs/tags/v%level_zero_version%.tar.gz"
-    if !errorlevel! neq 0 exit /b !errorlevel!
+    if !errorlevel! neq 0 (
+        set "level_zero_download_error=!errorlevel!"
+        if exist "%level_zero_archive%" del /Q "%level_zero_archive%"
+        exit /b !level_zero_download_error!
+    )
 )
 set "actual_hash="
 for /f "skip=1 tokens=*" %%H in ('certutil -hashfile "%level_zero_archive%" SHA256') do if not defined actual_hash set "actual_hash=%%H"
 if /I not "!actual_hash!"=="%level_zero_sha256%" (
-    echo [ERROR] SHA-256 mismatch for %level_zero_archive%.
+    echo [ERROR] SHA-256 mismatch for %level_zero_archive%. Removing cached archive; rerun the installer.
+    del /Q "%level_zero_archive%"
     exit /b 1
 )
 if not exist "%level_zero_source%\CMakeLists.txt" (

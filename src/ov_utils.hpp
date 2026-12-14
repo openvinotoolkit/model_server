@@ -40,6 +40,7 @@ using plugin_config_t = std::map<std::string, ov::Any>;
 namespace ovms {
 class Status;
 class TensorInfo;
+struct GpuMemoryInfoResult;
 
 Status createSharedTensor(ov::Tensor& destinationTensor, ov::element::Type_t precision, const ov::Shape& shape);
 ov::Tensor createTensorWithNoDataOwnership(ov::element::Type_t precision, const shape_t& shape, void* data);
@@ -69,6 +70,7 @@ std::string recommendTargetDevice();
 
 // Testable overload accepting pre-collected GPU device info instead of querying ov::Core.
 std::string recommendTargetDevice(const std::vector<GpuDeviceInfo>& gpuDevices);
+std::string recommendTargetDevice(const GpuMemoryInfoResult& memoryInfo);
 
 // Applies resource-aware CPU defaults to an OpenVINO property map.
 // Sets inference_num_threads and (on Linux) enable_cpu_pinning only when not

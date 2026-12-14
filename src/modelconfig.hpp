@@ -74,6 +74,7 @@ private:
      * @brief Target device
      */
     std::string targetDevice;
+    std::string resolvedTargetDevice;
 
     /**
      * @brief Batching mode
@@ -375,6 +376,19 @@ public:
      */
     void setTargetDevice(const std::string& targetDevice) {
         this->targetDevice = targetDevice;
+    }
+
+    const std::string& getResolvedTargetDevice() const {
+        return resolvedTargetDevice;
+    }
+
+    void setResolvedTargetDevice(const std::string& device) {
+        resolvedTargetDevice = device;
+    }
+
+    void reuseAutomaticTargetDevice(const ModelConfig& previous) {
+        if (targetDevice.empty() && previous.targetDevice.empty())
+            resolvedTargetDevice = previous.resolvedTargetDevice;
     }
 
     /**
