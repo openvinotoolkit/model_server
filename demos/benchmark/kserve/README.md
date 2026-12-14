@@ -49,11 +49,11 @@ Use Python 3.12. Download the client files into the same writable directory as
 the model files:
 
 ```console
-curl -fL https://raw.githubusercontent.com/openvinotoolkit/model_server/bench-update/demos/benchmark/kserve/benchmark.py -O
+curl -fL https://raw.githubusercontent.com/openvinotoolkit/model_server/releases/2026/5.1/demos/benchmark/kserve/benchmark.py -O
 ```
 
 ```console
-pip install -r https://raw.githubusercontent.com/openvinotoolkit/model_server/bench-update/demos/benchmark/kserve/requirements.txt
+pip install -r https://raw.githubusercontent.com/openvinotoolkit/model_server/releases/2026/5.1/demos/benchmark/kserve/requirements.txt
 ```
 
 Print help on either OS:
@@ -316,7 +316,7 @@ server-side, so this measures a different workload from tensor-only inference.
 Download an image:
 
 ```console
-curl -fL https://raw.githubusercontent.com/openvinotoolkit/model_server/releases/2026/5/demos/common/static/images/bee.jpeg -o image.jpeg
+curl -fL https://raw.githubusercontent.com/openvinotoolkit/model_server/releases/2026/5.1/demos/common/static/images/bee.jpeg -o image.jpeg
 ```
 
 Benchmark it over gRPC:

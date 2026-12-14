@@ -9,8 +9,8 @@ VLM mode uses streamed `/v1/chat/completions` requests and asks for the final
 usage event with `stream_options.include_usage=true`.
 
 ```console
-curl -fL https://raw.githubusercontent.com/openvinotoolkit/model_server/bench-update/demos/benchmark/openai/benchmark.py -O
-pip install -r https://raw.githubusercontent.com/openvinotoolkit/model_server/bench-update/demos/benchmark/openai/requirements.txt
+curl -fL https://raw.githubusercontent.com/openvinotoolkit/model_server/releases/2026/5.1/demos/benchmark/openai/benchmark.py -O
+pip install -r https://raw.githubusercontent.com/openvinotoolkit/model_server/releases/2026/5.1/demos/benchmark/openai/requirements.txt
 ```
 
 On Linux, create the model repository:
@@ -75,7 +75,7 @@ export GPU_ARGS=$(if ls /dev/dri/render* >/dev/null 2>&1; then echo "--device /d
 docker run -d ${GPU_ARGS} --rm --name ovms \
 	--user "$(id -u):$(id -g)" -p 8000:8000 \
 	-v "${HOME}/models:/models:rw" \
-	openvino/model_server:weekly \
+	openvino/model_server:2026.5.1 \
 	--rest_port 8000 --source_model OpenVINO/LFM3-VL-2B-int4-ov \
 	--model_name vlm --model_repository_path /models
 ```
@@ -96,7 +96,7 @@ curl -f http://localhost:8000/v1/models
 Download an image on the client:
 
 ```console
-curl -fL https://raw.githubusercontent.com/openvinotoolkit/model_server/releases/2026/5/demos/common/static/images/bee.jpeg -o image.jpeg
+curl -fL https://raw.githubusercontent.com/openvinotoolkit/model_server/releases/2026/5.1/demos/common/static/images/bee.jpeg -o image.jpeg
 ```
 
 The local image is sent as a data URI, so no server media-domain allowlist is
@@ -173,7 +173,7 @@ Start a server with the preconfigured Stable Diffusion 1.5 int8 model:
 docker run -d --rm --name ovms \
 	--user "$(id -u):$(id -g)" -p 8000:8000 \
 	-v "${HOME}/models:/models:rw" \
-	openvino/model_server:weekly --rest_port 8000 \
+	openvino/model_server:2026.5.1 --rest_port 8000 \
 	--model_repository_path /models --task image_generation \
 	--source_model OpenVINO/stable-diffusion-v1-5-int8-ov
 ```
@@ -203,7 +203,7 @@ pull step. Qwen3 embeddings use `LAST` pooling as described in the
 ```bash
 docker run -d --rm --name ovms \
 	--user "$(id -u):$(id -g)" -p 8000:8000 -v "${HOME}/models:/models:rw" \
-	openvino/model_server:weekly --rest_port 8000 \
+	openvino/model_server:2026.5.1 --rest_port 8000 \
 	--source_model OpenVINO/Qwen3-Embedding-0.6B-int8-ov \
 	--model_repository_path /models
 ```
@@ -245,7 +245,7 @@ the API and model details:
 docker run -d --rm --name ovms \
 	--user "$(id -u):$(id -g)" -p 8000:8000 \
 	-v "${HOME}/models:/models:rw" \
-	openvino/model_server:weekly --rest_port 8000 \
+	openvino/model_server:2026.5.1 --rest_port 8000 \
 	--source_model OpenVINO/bge-reranker-base-int8-ov \
 	--model_repository_path /models
 ```
@@ -285,7 +285,7 @@ Use the direct Kokoro deployment from the [audio demo](../../audio/README.md):
 docker run -d --rm --name ovms \
 	--user "$(id -u):$(id -g)" -p 8000:8000 \
 	-v "${HOME}/models:/models:rw" \
-	openvino/model_server:weekly --rest_port 8000 \
+	openvino/model_server:2026.5.1 --rest_port 8000 \
 	--source_model OpenVINO/Kokoro-82M-int8-ov \
 	--model_repository_path /models --target_device CPU
 ```
@@ -329,7 +329,7 @@ Start the pre-converted Whisper model using the direct-download pattern from the
 docker run -d --rm --name ovms \
 	--user "$(id -u):$(id -g)" -p 8000:8000 \
 	-v "${HOME}/models:/models:rw" \
-	openvino/model_server:weekly --rest_port 8000 \
+	openvino/model_server:2026.5.1 --rest_port 8000 \
 	--source_model OpenVINO/whisper-large-v3-turbo-fp16-ov \
 	--model_repository_path /models
 ```
@@ -406,7 +406,7 @@ Start the pre-converted LFM3 model from Hugging Face.
 docker run -d --rm --name ovms \
 	--user "$(id -u):$(id -g)" -p 8000:8000 \
 	-v "${HOME}/models:/models:rw" \
-	openvino/model_server:weekly --rest_port 8000 \
+	openvino/model_server:2026.5.1 --rest_port 8000 \
 	--source_model OpenVINO/LFM3-VL-2B-int4-ov \
 	--model_repository_path /models
 ```

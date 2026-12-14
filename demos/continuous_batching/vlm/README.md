@@ -23,7 +23,7 @@ Running this command starts the container:
 mkdir -p models
 # in case GPU is available
 export GPU_ARGS=$(if ls /dev/dri/render* >/dev/null 2>&1; then echo "--device /dev/dri --group-add $(stat -c '%g' /dev/dri/render* | head -n1)"; fi)
-docker run -d ${GPU_ARGS} -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/models:rw -e OVMS_MEDIA_URL_ALLOW_REDIRECTS=1 openvino/model_server:2026.5.0 --rest_port 8000 --source_model OpenVINO/LFM3-VL-2B-int4-ov --model_repository_path /models --allowed_media_domains raw.githubusercontent.com,storage.openvinotoolkit.org
+docker run -d ${GPU_ARGS} -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/models:rw -e OVMS_MEDIA_URL_ALLOW_REDIRECTS=1 openvino/model_server:2026.5.1 --rest_port 8000 --source_model OpenVINO/LFM3-VL-2B-int4-ov --model_repository_path /models --allowed_media_domains raw.githubusercontent.com,storage.openvinotoolkit.org
 ```
 :::
 
@@ -84,7 +84,7 @@ curl http://localhost:8000/v1/chat/completions \
           {
             "type": "image_url",
             "image_url": {
-              "url": "http://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/releases/2026/5/demos/common/static/images/zebra.jpeg"
+              "url": "http://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/releases/2026/5.1/demos/common/static/images/zebra.jpeg"
             }
           }
         ]
@@ -142,7 +142,7 @@ curl http://localhost:8000/v1/responses \
           },
           {
             "type": "input_image",
-            "image_url": "http://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/releases/2026/5/demos/common/static/images/zebra.jpeg"
+            "image_url": "http://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/releases/2026/5.1/demos/common/static/images/zebra.jpeg"
           }
         ]
       }
@@ -213,7 +213,7 @@ curl http://localhost:8000/v1/responses \
 
 ```console
 pip3 install requests
-curl https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/releases/2026/5/demos/common/static/images/zebra.jpeg -o zebra.jpeg
+curl https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/releases/2026/5.1/demos/common/static/images/zebra.jpeg -o zebra.jpeg
 ```
 ```python
 import requests
