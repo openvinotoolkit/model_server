@@ -701,6 +701,45 @@ TEST_P(HttpOpenAIHandlerCommonParsingValidationTest, TokenLimitNullFallsBackToCo
     EXPECT_EQ(apiHandler->getMaxTokens().value(), 100);
 }
 
+TEST_P(HttpOpenAIHandlerCommonParsingValidationTest, HighUint32TokenLimitPreservesUnsignedValue) {
+    const std::vector<std::pair<std::string, uint32_t>> cases = {
+        {"2147483647", 2147483647u},
+        {"2147483648", 2147483648u},
+        {"4294967294", 4294967294u},
+        {"4294967295", 4294967295u},
+    };
+    std::optional<uint32_t> maxTokensLimit;
+    uint32_t bestOfLimit = 0;
+    std::optional<uint32_t> maxModelLength;
+    for (const auto& [rawValue, expected] : cases) {
+        SCOPED_TRACE(rawValue);
+        std::string json = createRequestWithField(tokenLimitFieldName(), rawValue);
+        doc.Parse(json.c_str());
+        ASSERT_FALSE(doc.HasParseError());
+        auto apiHandler = createHandler(endpoint());
+
+        ASSERT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength), absl::OkStatus());
+        ASSERT_TRUE(apiHandler->getMaxTokens().has_value());
+        EXPECT_EQ(apiHandler->getMaxTokens().value(), expected);
+    }
+}
+
+TEST_P(HttpOpenAIHandlerCommonParsingValidationTest, HighUint32TokenLimitAboveConfiguredLimitIsRejected) {
+    std::optional<uint32_t> maxTokensLimit = 100;
+    uint32_t bestOfLimit = 0;
+    std::optional<uint32_t> maxModelLength;
+    for (const std::string& rawValue : {"2147483648", "4294967294", "4294967295"}) {
+        SCOPED_TRACE(rawValue);
+        std::string json = createRequestWithField(tokenLimitFieldName(), rawValue);
+        doc.Parse(json.c_str());
+        ASSERT_FALSE(doc.HasParseError());
+        auto apiHandler = createHandler(endpoint());
+
+        EXPECT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength),
+            absl::InvalidArgumentError(tokenLimitFieldName() + " exceeds limit provided in graph config: 100"));
+    }
+}
+
 TEST_P(HttpOpenAIHandlerCommonParsingValidationTest, BestOfEqualToConfiguredLimitIsAccepted) {
     std::string json = createRequestWithField("best_of", "20");
     doc.Parse(json.c_str());
@@ -1155,6 +1194,23 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ParsingTokenLimitSetsMaxTok
 
     EXPECT_TRUE(apiHandler->getMaxTokens().has_value());
     EXPECT_EQ(apiHandler->getMaxTokens().value(), 7);
+}
+
+TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ParsingHighUint32TokenLimitPreservesUnsignedValue) {
+    const std::string tokenField = endpoint() == ovms::Endpoint::RESPONSES ? "max_output_tokens" : "max_completion_tokens";
+    const std::vector<std::pair<std::string, uint32_t>> cases = {
+        {"2147483648", 2147483648u},
+        {"4294967294", 4294967294u},
+        {"4294967295", 4294967295u},
+    };
+    for (const auto& [rawValue, expected] : cases) {
+        SCOPED_TRACE(rawValue);
+        std::string json = createTextRequest("valid prompt", ",\"" + tokenField + "\":" + rawValue);
+        auto apiHandler = parseCurrentRequest(json);
+        ASSERT_NE(apiHandler, nullptr);
+        ASSERT_TRUE(apiHandler->getMaxTokens().has_value());
+        EXPECT_EQ(apiHandler->getMaxTokens().value(), expected);
+    }
 }
 
 TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ParsingFunctionToolsWithAutoChoiceSucceeds) {
