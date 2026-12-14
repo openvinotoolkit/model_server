@@ -5778,57 +5778,6 @@ TEST_F(HttpOpenAIHandlerParsingTest, ResponsesAssistantPreambleWithMultipleFunct
         })");
 }
 
-TEST_F(HttpOpenAIHandlerParsingTest, ResponsesStreamedPreambleWithEchoedEmptyMessageSharesTurn) {
-    expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
-        R"({
-            "model": "llama",
-            "input": [
-                {"role": "user", "content": "go"},
-                {"type": "reasoning", "summary": [{"type":"summary_text","text":"plan"}]},
-                {"type": "message", "role": "assistant", "id": "abc",
-                 "content": [{"type":"output_text","text":"Running the benchmark.","annotations":[]}]},
-                {"type": "message", "role": "assistant", "id": "msg-0",
-                 "content": [{"type":"output_text","text":"","annotations":[]},{"type":"output_text","text":"","annotations":[]}]},
-                {"type": "function_call", "call_id": "fc1", "name": "run_benchmark", "arguments": "{}"},
-                {"type": "function_call_output", "call_id": "fc1", "output": "PASS"}
-            ]
-        })",
-        R"({
-            "messages": [
-                {"role":"user","content":"go"},
-                {"role":"assistant","content":[{"type":"text","text":"Running the benchmark."}],"reasoning_content":"plan","tool_calls":[
-                    {"id":"fc1","type":"function","function":{"name":"run_benchmark","arguments":"{}"}}
-                ]},
-                {"role":"tool","tool_call_id":"fc1","content":"PASS"}
-            ]
-        })");
-}
-
-TEST_F(HttpOpenAIHandlerParsingTest, ResponsesEmptyAssistantMessageWithoutFollowingFunctionCallIsPreserved) {
-    expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
-        R"({
-            "model": "llama",
-            "input": [
-                {"role": "user", "content": "hi"},
-                {"role": "assistant", "content": "hello"},
-                {"role": "assistant", "content": ""},
-                {"role": "user", "content": "again"},
-                {"role": "assistant", "content": "x"},
-                {"role": "assistant", "content": [{"type":"output_text","text":""}]}
-            ]
-        })",
-        R"({
-            "messages": [
-                {"role":"user","content":"hi"},
-                {"role":"assistant","content":"hello"},
-                {"role":"assistant","content":""},
-                {"role":"user","content":"again"},
-                {"role":"assistant","content":"x"},
-                {"role":"assistant","content":[{"type":"text","text":""}]}
-            ]
-        })");
-}
-
 TEST_F(HttpOpenAIHandlerParsingTest, ResponsesFunctionCallAfterUserOrReasoningIsNotAttachedToEarlierAssistant) {
     expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
         R"({

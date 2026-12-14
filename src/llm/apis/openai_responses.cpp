@@ -365,8 +365,6 @@ static absl::StatusOr<ResponsesInputItemKind> classifyInputItem(const rapidjson:
 //   void emitAssistantWithToolCalls(contentText, reasoning, toolCalls);
 //   void attachToolCallsToLastMessage(toolCalls);
 //   void emitStandaloneReasoning(reasoning);  // assistant turn carrying only reasoning_content
-//   bool isEmptyTextContent(contentText);
-//   void discardCurrentContent();
 //   absl::Status onMissingRole(itemObj);
 template <typename Sink>
 class ResponsesInputBuilder {
@@ -384,13 +382,6 @@ public:
             if (!kind.ok())
                 return kind.status();
             absl::Status status;
-            if (kind.value() == ResponsesInputItemKind::FUNCTION_CALL) {
-                deferredEmptyAssistant = nullptr;
-            } else {
-                status = emitDeferredEmptyAssistant();
-                if (!status.ok())
-                    return status;
-            }
             switch (kind.value()) {
             case ResponsesInputItemKind::REASONING:
                 assistantMessageOpen = false;
@@ -405,7 +396,7 @@ public:
                 status = onFunctionCallOutputItem(item.GetObject());
                 break;
             case ResponsesInputItemKind::ROLE_ITEM:
-                status = onRoleItem(item, i);
+                status = onRoleItem(item.GetObject(), i);
                 break;
             case ResponsesInputItemKind::MISSING_ROLE:
                 status = sink.onMissingRole(item.GetObject());
@@ -416,9 +407,6 @@ public:
         }
         // Flush any trailing buffered function_calls (e.g. input ends with a
         // function_call item that has no corresponding output yet).
-        auto status = emitDeferredEmptyAssistant();
-        if (!status.ok())
-            return status;
         flushPendingTurn();
         return absl::OkStatus();
     }
@@ -448,8 +436,7 @@ private:
         return absl::OkStatus();
     }
 
-    absl::Status onRoleItem(const rapidjson::Value& item, rapidjson::SizeType index) {
-        const auto itemObj = item.GetObject();
+    absl::Status onRoleItem(const rapidjson::Value::ConstObject& itemObj, rapidjson::SizeType index) {
         const std::string role = itemObj.FindMember("role")->value.GetString();
         // Non-assistant items must not absorb pending tool_calls; flush first.
         // (flushPendingFunctionCalls also emits any standalone reasoning content
@@ -474,14 +461,6 @@ private:
             return absl::OkStatus();
         }
 
-        if (role == "assistant" && assistantMessageOpen && pendingReasoningContent.empty() &&
-            sink.isEmptyTextContent(contentText)) {
-            sink.discardCurrentContent();
-            deferredEmptyAssistant = &item;
-            deferredEmptyAssistantIndex = index;
-            return absl::OkStatus();
-        }
-
         std::string reasoning;
         if (role == "assistant" && !pendingReasoningContent.empty()) {
             reasoning = std::move(pendingReasoningContent);
@@ -489,19 +468,6 @@ private:
         }
         sink.emitMessage(role, contentText, reasoning);
         assistantMessageOpen = (role == "assistant");
-        return absl::OkStatus();
-    }
-
-    absl::Status emitDeferredEmptyAssistant() {
-        if (deferredEmptyAssistant == nullptr)
-            return absl::OkStatus();
-        const auto itemObj = deferredEmptyAssistant->GetObject();
-        deferredEmptyAssistant = nullptr;
-        std::string contentText;
-        auto status = sink.extractContent(itemObj, deferredEmptyAssistantIndex, contentText);
-        if (!status.ok())
-            return status;
-        sink.emitMessage("assistant", contentText, "");
         return absl::OkStatus();
     }
 
@@ -540,8 +506,6 @@ private:
     std::vector<const rapidjson::Value*> pendingFunctionCalls;
     std::string pendingReasoningContent;
     bool assistantMessageOpen = false;
-    const rapidjson::Value* deferredEmptyAssistant = nullptr;
-    rapidjson::SizeType deferredEmptyAssistantIndex = 0;
 };
 
 // Sink that appends to ov::genai::ChatHistory (used when Python is disabled
@@ -698,24 +662,6 @@ public:
         auto existingToolCalls = message["tool_calls"];
         for (size_t i = 0; i < newToolCalls.size(); ++i)
             existingToolCalls.push_back(newToolCalls[i]);
-    }
-
-    bool isEmptyTextContent(const std::string& contentText) const {
-        if (!hasCurrentContentArray)
-            return contentText.empty();
-        for (const auto& entry : currentContentArray.GetArray()) {
-            const auto typeIt = entry.FindMember("type");
-            const auto textIt = entry.FindMember("text");
-            if (typeIt == entry.MemberEnd() || std::string(typeIt->value.GetString()) != "text" ||
-                textIt == entry.MemberEnd() || textIt->value.GetStringLength() != 0)
-                return false;
-        }
-        return true;
-    }
-
-    void discardCurrentContent() {
-        hasCurrentContentArray = false;
-        currentContentArray.SetArray();
     }
 
     // Emit an assistant turn that carries only reasoning_content (no
