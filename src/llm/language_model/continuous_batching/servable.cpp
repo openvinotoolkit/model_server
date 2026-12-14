@@ -201,15 +201,16 @@ absl::Status ContinuousBatchingServable::readPartialExecutionResults(std::shared
         const auto statusAfterRead = cbExecutionContext->generationHandle->get_status();
         if (statusAfterRead == ov::genai::GenerationStatus::STOP || statusAfterRead == ov::genai::GenerationStatus::CANCEL) {
             return absl::CancelledError();
-        }
-        RET_CHECK(generationOutputs.size() <= 1);  // TODO: Support multiple generations
-        if (generationOutputs.size() == 0) {
-            cbExecutionContext->generationOutputs = {prepareEmptyStopReasonOutput()};
         } else {
-            cbExecutionContext->generationOutputs = {generationOutputs.begin()->second};
-        }
-        if (cbExecutionContext->generationOutputs[0].finish_reason != ov::genai::GenerationFinishReason::NONE) {
-            executionContext->perfMetrics = std::make_unique<ov::genai::PerfMetrics>(cbExecutionContext->generationHandle->get_perf_metrics());
+            RET_CHECK(generationOutputs.size() <= 1);
+            if (generationOutputs.size() == 0) {
+                cbExecutionContext->generationOutputs = {prepareEmptyStopReasonOutput()};
+            } else {
+                cbExecutionContext->generationOutputs = {generationOutputs.begin()->second};
+            }
+            if (cbExecutionContext->generationOutputs[0].finish_reason != ov::genai::GenerationFinishReason::NONE) {
+                executionContext->perfMetrics = std::make_unique<ov::genai::PerfMetrics>(cbExecutionContext->generationHandle->get_perf_metrics());
+            }
         }
     }
     return absl::OkStatus();
