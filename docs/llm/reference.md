@@ -30,6 +30,8 @@ Omni models auto-detect the stateful `OMNI` pipeline; they can also be explicitl
 User does not have to explicitly select servable type. It is inferred based on model directory contents and selected target device.
 Model directory contents determine if model can work only with text or visual input as well. As for target device, setting it to `NPU` will always pick Stateful servable, while any other device will result in deploying Continuous Batching servable.
 
+`LM` and `LM_CB` supply token IDs (`input_ids`) and cannot load decomposed exports containing `openvino_text_embeddings_model.xml`, which GenAI handles as embedding-input models (`inputs_embeds`). Such configurations are rejected during model loading. For multimodal exports, use `AUTO`, `VLM`, or `VLM_CB`, even for text-only chat requests. To use `LM` or `LM_CB`, provide a text-only export accepting `input_ids`.
+
 Stateful servables ignore most of the configuration used by Continuous Batching. Some servable types have additional limitations mentioned in the limitations section at the end of this document.
 
 Despite all the differences, all servable types share the same LLM calculator which imposes certain flow in every GenAI-based endpoint.
