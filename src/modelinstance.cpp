@@ -1246,7 +1246,7 @@ Status ModelInstance::loadModelImpl(const ModelConfig& config, const DynamicMode
     this->config = config;
     this->targetDevice = this->config.getTargetDevice();
     if (this->targetDevice.empty()) {
-        this->targetDevice = recommendTargetDevice();
+        this->targetDevice = this->config.getResolvedTargetDevice().empty() ? recommendTargetDevice() : this->config.getResolvedTargetDevice();
         SPDLOG_LOGGER_INFO(modelmanager_logger, "No target device specified for model: {}; version: {}; using recommended device: {}",
             config.getName(), config.getVersion(), this->targetDevice);
     }

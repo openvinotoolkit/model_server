@@ -18,6 +18,10 @@ OpenVINO Model Server metrics are compatible with [Prometheus standard](https://
 
 They are exposed on the `/metrics` endpoint.
 
+## GPU memory at startup
+
+At startup, OVMS logs one free-memory estimate per Intel GPU at `INFO` level; the underlying values are logged at `TRACE`. Unsupported or inaccessible readings are logged as unknown rather than zero. The estimate requires a compatible Intel GPU, Level Zero Sysman and appropriate permissions. On Linux, when cgroup ancestors may be hidden, including in non-initial cgroup namespaces, shared-memory estimates are reported as an upper bound; hidden limits may be lower. No reading guarantees that an allocation will succeed.
+
 ## Available metrics families
 
 Metrics from default list are enabled with the `metrics_enable` flag or json configuration.

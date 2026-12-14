@@ -21,6 +21,7 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <vector>
 
 #include "logging.hpp"
@@ -185,6 +186,10 @@ std::string recommendTargetDevice(const std::vector<GpuDeviceInfo>& gpuDevices) 
     if (discreteGpus.size() > 1) {
         auto best = std::max_element(discreteGpus.begin(), discreteGpus.end(),
             [](const GpuDeviceInfo& a, const GpuDeviceInfo& b) {
+                if (!a.freeMemBytes && b.freeMemBytes && *b.freeMemBytes == 0)
+                    return false;
+                if (!b.freeMemBytes && a.freeMemBytes && *a.freeMemBytes == 0)
+                    return true;
                 return a.freeMemBytes < b.freeMemBytes;
             });
         if (best->freeMemBytes) {
@@ -206,9 +211,14 @@ std::string recommendTargetDevice(const std::vector<GpuDeviceInfo>& gpuDevices) 
 
 std::string recommendTargetDevice() {
     static ov::Core core;
-    const auto memoryInfo = getGpuMemoryInfo(core);
+    return recommendTargetDevice(getGpuMemoryInfo(core));
+}
+
+std::string recommendTargetDevice(const GpuMemoryInfoResult& memoryInfo) {
     if (memoryInfo.status != GpuMemoryStatus::AVAILABLE) {
         SPDLOG_LOGGER_WARN(modelmanager_logger, "GPU memory telemetry unavailable or incomplete: {}", memoryInfo.reason);
+        if (memoryInfo.devices.empty())
+            throw std::runtime_error("GPU discovery failed: " + memoryInfo.reason);
     }
 
     std::vector<GpuDeviceInfo> gpuDevices;

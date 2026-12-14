@@ -25,6 +25,12 @@
 
 namespace ovms {
 namespace detail {
+struct MemoryLimit {
+    bool known = false;
+    std::optional<uint64_t> remaining;
+    bool visibleKnown = false;
+};
+
 struct SysmanApi {
     decltype(&zesInit) init = nullptr;
     decltype(&zesDriverGet) driverGet = nullptr;
@@ -33,19 +39,18 @@ struct SysmanApi {
     decltype(&zesDeviceEnumMemoryModules) memoryModules = nullptr;
     decltype(&zesMemoryGetProperties) memoryProperties = nullptr;
     decltype(&zesMemoryGetState) memoryState = nullptr;
-    decltype(&zesDeviceEnumEngineGroups) engineGroups = nullptr;
-    decltype(&zesEngineGetProperties) engineProperties = nullptr;
-    decltype(&zesEngineGetActivity) engineActivity = nullptr;
     decltype(&zesDevicePciGetProperties) pciProperties = nullptr;
-    bool (*deviceMemoryUsageHidden)(const zes_pci_address_t&) = nullptr;
-    std::optional<uint64_t> (*memoryLimitRemaining)() = nullptr;
+    std::optional<bool> (*deviceMemoryUsageHidden)(const zes_pci_address_t&, bool) = nullptr;
+    MemoryLimit (*memoryLimitRemaining)() = nullptr;
 };
 
 GpuMemoryInfoResult collectGpuMemoryInfo(std::vector<GpuMemoryInfo> devices, const SysmanApi& api);
-GpuUtilizationSample collectGpuUtilizationSample(std::vector<GpuUtilizationDeviceSample> devices, const SysmanApi& api);
 #ifdef __linux__
-/** @brief Tightest remaining memory-cgroup allowance for the cgroups listed in /proc/self/cgroup format, or none if unlimited. */
-std::optional<uint64_t> cgroupMemoryRemaining(const std::string& cgroupRoot, const std::string& selfCgroup);
+bool isInitialUserNamespace(const std::string& namespaceIdentity);
+bool deviceMemoryUsageHiddenForDriver(const std::string& driver, bool privileged, bool allRegionsShowUsage);
+/** @brief Tightest visible allowance; known is false when a counter cannot be read. */
+MemoryLimit cgroupMemoryRemaining(const std::string& cgroupRoot, const std::string& selfCgroup, bool legacyAtRoot = false, bool systemRoot = false);
+MemoryLimit cgroupMemoryFromMounts(const std::string& selfCgroup, const std::string& mountInfo, bool systemRoot = true);
 #endif
 }  // namespace detail
 }  // namespace ovms

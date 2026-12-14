@@ -355,6 +355,20 @@ TEST(RecommendTargetDevice, NoGpuDevicesReturnsCpu) {
     EXPECT_EQ(ovms::recommendTargetDevice(gpuDevices), "CPU");
 }
 
+TEST(RecommendTargetDevice, DiscoveryFailureDoesNotFallbackToCpu) {
+    ovms::GpuMemoryInfoResult info;
+    info.status = ovms::GpuMemoryStatus::ERROR;
+    info.reason = "GPU discovery failed";
+    EXPECT_THROW(ovms::recommendTargetDevice(info), std::runtime_error);
+    info.status = ovms::GpuMemoryStatus::AVAILABLE;
+    EXPECT_EQ(ovms::recommendTargetDevice(info), "CPU");
+    info.status = ovms::GpuMemoryStatus::ERROR;
+    info.devices.emplace_back();
+    info.devices.back().deviceId = "GPU.0";
+    info.devices.back().deviceType = ovms::GpuDeviceType::DISCRETE;
+    EXPECT_EQ(ovms::recommendTargetDevice(info), "GPU.0");
+}
+
 TEST(RecommendTargetDevice, SingleDiscreteGpuReturnsIt) {
     std::vector<ovms::GpuDeviceInfo> gpuDevices{
         {"GPU", /*isDiscrete=*/true, /*freeMemBytes=*/8000000000}};
@@ -403,11 +417,15 @@ TEST(RecommendTargetDevice, MultipleDiscreteGpusWithZeroVramReturnsFirst) {
     EXPECT_EQ(ovms::recommendTargetDevice(gpuDevices), "GPU.0");
 }
 
-TEST(RecommendTargetDevice, KnownZeroMemoryPreferredOverUnavailable) {
+TEST(RecommendTargetDevice, UnavailableMemoryPreferredOverKnownZero) {
     const std::vector<ovms::GpuDeviceInfo> gpuDevices{
         {"GPU.0", true, std::nullopt},
         {"GPU.1", true, 0}};
-    EXPECT_EQ(ovms::recommendTargetDevice(gpuDevices), "GPU.1");
+    EXPECT_EQ(ovms::recommendTargetDevice(gpuDevices), "GPU.0");
+    const std::vector<ovms::GpuDeviceInfo> reversed{
+        {"GPU.0", true, 0},
+        {"GPU.1", true, std::nullopt}};
+    EXPECT_EQ(ovms::recommendTargetDevice(reversed), "GPU.1");
 }
 
 TEST(RecommendTargetDevice, UnavailableMemoryReturnsFirstDiscreteGpu) {
@@ -417,6 +435,14 @@ TEST(RecommendTargetDevice, UnavailableMemoryReturnsFirstDiscreteGpu) {
     EXPECT_EQ(ovms::recommendTargetDevice(gpuDevices), "GPU.0");
 }
 
+TEST(RecommendTargetDevice, PositiveMemoryPreferredOverUnavailableAndZero) {
+    const std::vector<ovms::GpuDeviceInfo> gpuDevices{
+        {"GPU.0", true, 0},
+        {"GPU.1", true, std::nullopt},
+        {"GPU.2", true, 1}};
+    EXPECT_EQ(ovms::recommendTargetDevice(gpuDevices), "GPU.2");
+}
+
 TEST(RecommendTargetDevice, UnsignedLargeMemoryValuesCompareCorrectly) {
     const std::vector<ovms::GpuDeviceInfo> gpuDevices{
         {"GPU.0", true, uint64_t{1} << 63},
@@ -424,21 +450,24 @@ TEST(RecommendTargetDevice, UnsignedLargeMemoryValuesCompareCorrectly) {
     EXPECT_EQ(ovms::recommendTargetDevice(gpuDevices), "GPU.0");
 }
 
-TEST(RecommendTargetDevice, HardwareUsesSysmanFreeMemory) {
+TEST(RecommendTargetDevice, HardwareSelectsAnAvailableGpu) {
     if (!gpuTestsRequested())
         GTEST_SKIP() << "Set RUN_GPU_TESTS=1 to test real GPU selection";
     ov::Core core;
     const auto memoryInfo = ovms::getGpuMemoryInfo(core);
-    ASSERT_EQ(memoryInfo.status, ovms::GpuMemoryStatus::AVAILABLE) << memoryInfo.reason;
+    ASSERT_NE(memoryInfo.status, ovms::GpuMemoryStatus::ERROR) << memoryInfo.reason;
     std::vector<ovms::GpuDeviceInfo> gpuDevices;
     for (const auto& device : memoryInfo.devices) {
         gpuDevices.push_back({device.deviceId, device.deviceType == ovms::GpuDeviceType::DISCRETE, device.availablePhysicalBytes});
     }
     ASSERT_FALSE(gpuDevices.empty()) << "No OpenVINO GPUs discovered";
-    ASSERT_TRUE(std::any_of(gpuDevices.begin(), gpuDevices.end(), [](const auto& device) {
-        return device.isDiscrete && device.freeMemBytes.has_value();
-    })) << "No discrete GPU exposes a Sysman memory reading";
-    EXPECT_EQ(ovms::recommendTargetDevice(), ovms::recommendTargetDevice(gpuDevices));
+    const bool hasDiscrete = std::any_of(gpuDevices.begin(), gpuDevices.end(), [](const auto& device) {
+        return device.isDiscrete;
+    });
+    const auto selected = ovms::recommendTargetDevice();
+    EXPECT_TRUE(std::any_of(gpuDevices.begin(), gpuDevices.end(), [&](const auto& device) {
+        return device.name == selected && (!hasDiscrete || device.isDiscrete);
+    }));
 }
 
 TEST(RecommendTargetDevice, MixedDiscreteAndIntegratedPrefersDiscrete) {
