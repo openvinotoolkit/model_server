@@ -110,7 +110,9 @@ public:
     absl::Status handlePostSchedulingError(CalculatorContext* cc, absl::Status status, TimestampAdvanceGuard& timestampAdvanceGuard) {
         if (executionContext->apiHandler && executionContext->apiHandler->isStream() && executionContext->streamFrameEmitted) {
             const std::string errorMessage(status.message());
-            std::string failedEvent = executionContext->apiHandler->serializeStreamingError(errorMessage);
+            // The HTTP status line was already sent with the first chunk, so the error code is carried in the event.
+            const int errorCode = status.code() == absl::StatusCode::kUnavailable ? 503 : 500;
+            std::string failedEvent = executionContext->apiHandler->serializeStreamingError(errorMessage, errorCode);
             if (!failedEvent.empty()) {
                 executionContext->response = wrapTextInServerSideEventMessage(failedEvent);
                 executionContext->response += wrapTextInServerSideEventMessage("[DONE]");

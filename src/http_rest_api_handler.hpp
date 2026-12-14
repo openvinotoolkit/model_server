@@ -88,6 +88,10 @@ using HandlerCallbackFn = std::function<Status(
 
 std::string urlDecode(const std::string& encoded);
 
+// HTTP status of a streaming request that failed before any chunk was sent.
+// Only a not loaded anymore servable (404) and a failed executor (503) differ from a bad request (400).
+HTTPStatusCode streamStartErrorHttpStatus(const Status& status);
+
 class HttpRestApiHandler {
 public:
     static const std::string configReloadRegexExp;

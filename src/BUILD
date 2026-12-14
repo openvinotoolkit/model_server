@@ -57,9 +57,10 @@ config_setting(
 
 ovms_cc_library(
     name = "executor_base",
-    hdrs = ["executor_base.hpp"],
+    hdrs = ["executor_base.hpp", "executor_failure.hpp"],
     deps = [
         "//src:libovmslogging",
+        "@com_google_absl//absl/status",
     ],
     visibility = ["//visibility:public"],
     alwayslink = 1,
@@ -1994,6 +1995,7 @@ cc_test(
         "test/c_api_stress_tests.cpp",
         #"test/custom_loader_test.cpp", # TODO remove?
         "test/deserialization_tests.cpp",
+        "test/executor_base_test.cpp",
         "test/ensemble_config_change_stress.cpp",
         "test/standalone_http_server_test.cpp",
         "test/http_rest_api_handler_test.cpp",

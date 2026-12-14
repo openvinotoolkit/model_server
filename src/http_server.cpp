@@ -83,6 +83,7 @@ static const ovms::HTTPStatusCode http(const ovms::Status& status) {
         {StatusCode::MODEL_NOT_LOADED, ovms::HTTPStatusCode::ERROR},
         {StatusCode::SERVER_NOT_READY, ovms::HTTPStatusCode::SERVICE_UNAV},
         {StatusCode::SERVER_SHUTTING_DOWN, ovms::HTTPStatusCode::SERVICE_UNAV},
+        {StatusCode::LLM_EXECUTOR_FAILED, ovms::HTTPStatusCode::SERVICE_UNAV},
         {StatusCode::JSON_INVALID, ovms::HTTPStatusCode::PRECOND_FAILED},
         {StatusCode::JSON_COMPLEXITY_EXCEEDED, ovms::HTTPStatusCode::ENTITY_TOO_BIG},
         {StatusCode::MODELINSTANCE_NOT_FOUND, ovms::HTTPStatusCode::ERROR},

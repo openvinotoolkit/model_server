@@ -476,6 +476,17 @@ Status HttpRestApiHandler::processInferKFSRequest(const HttpRequestComponents& r
     return StatusCode::OK;
 }
 
+HTTPStatusCode streamStartErrorHttpStatus(const Status& status) {
+    switch (status.getCode()) {
+    case StatusCode::MEDIAPIPE_DEFINITION_NOT_LOADED_ANYMORE:
+        return HTTPStatusCode::NOT_FOUND;
+    case StatusCode::LLM_EXECUTOR_FAILED:
+        return HTTPStatusCode::SERVICE_UNAV;
+    default:
+        return HTTPStatusCode::BAD_REQUEST;
+    }
+}
+
 Status HttpRestApiHandler::dispatchToProcessor(
     const std::string_view uri,
     const std::string& request_body,
@@ -789,7 +800,7 @@ Status HttpRestApiHandler::processOpenAI(const std::string_view uri, const HttpR
                 writer.String("error");
                 writer.String(status.string().c_str());
                 writer.EndObject();
-                const auto httpStatus = status.getCode() == StatusCode::MEDIAPIPE_DEFINITION_NOT_LOADED_ANYMORE ? HTTPStatusCode::NOT_FOUND : HTTPStatusCode::BAD_REQUEST;
+                const auto httpStatus = streamStartErrorHttpStatus(status);
                 serverReaderWriter->PartialReplyWithStatus(buffer.GetString(), httpStatus);
                 return;
             }
@@ -804,7 +815,7 @@ Status HttpRestApiHandler::processOpenAI(const std::string_view uri, const HttpR
                 writer.String("error");
                 writer.String(status.string().c_str());
                 writer.EndObject();
-                const auto httpStatus = status.getCode() == StatusCode::MEDIAPIPE_DEFINITION_NOT_LOADED_ANYMORE ? HTTPStatusCode::NOT_FOUND : HTTPStatusCode::BAD_REQUEST;
+                const auto httpStatus = streamStartErrorHttpStatus(status);
                 serverReaderWriter->PartialReplyWithStatus(buffer.GetString(), httpStatus);
             }
         });

@@ -690,7 +690,7 @@ std::string OpenAIChatCompletionsHandler::serializeStreamingHandshakeChunk() {
     return buffer.GetString();
 }
 
-std::string OpenAIChatCompletionsHandler::serializeStreamingError(const std::string& errorMessage) {
+std::string OpenAIChatCompletionsHandler::serializeStreamingError(const std::string& errorMessage, int httpStatusCode) {
     StringBuffer buffer;
     Writer<StringBuffer> writer(buffer);
     writer.StartObject();
@@ -701,7 +701,7 @@ std::string OpenAIChatCompletionsHandler::serializeStreamingError(const std::str
     writer.String("type");
     writer.String("server_error");
     writer.String("code");
-    writer.Int(500);
+    writer.Int(httpStatusCode);
     writer.EndObject();
     writer.EndObject();
     return buffer.GetString();
