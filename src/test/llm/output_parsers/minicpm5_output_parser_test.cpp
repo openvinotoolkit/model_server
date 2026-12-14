@@ -440,6 +440,7 @@ TEST(Minicpm5ToolParserImplTest, StringParameterKeepsOriginalText) {
         {"1.10", R"({"query":"1.10"})"},
         {"[1, 2,   3]", R"({"query":"[1, 2,   3]"})"},
         {"{'a': 1}", R"({"query":"{'a': 1}"})"},
+        {"\"quoted\"", R"({"query":"\"quoted\""})"},
     };
     for (const auto& [value, expectedArguments] : valuesAndExpectedArguments) {
         const std::string input = R"(<function name="search"><param name="query">)" + value + R"(</param></function>)";
@@ -627,7 +628,7 @@ TEST(Minicpm5ToolParserImplStreamTest, CdataMultipleParametersAndCalls) {
         auto calls = streamInFragments(input, fragmentSize, minicpm5TypeMap);
         ASSERT_EQ(calls.size(), 2u);
         EXPECT_EQ(calls[0].name, "get_weather");
-        EXPECT_EQ(calls[0].arguments, R"({"city":"<Paris>","unit":"celsius"})");
+        EXPECT_EQ(calls[0].arguments, R"({"city":"<Paris>","unit":"\"celsius\""})");
         EXPECT_EQ(calls[1].name, "calculate");
         EXPECT_EQ(calls[1].arguments, R"({"a":7,"b":3})");
     }

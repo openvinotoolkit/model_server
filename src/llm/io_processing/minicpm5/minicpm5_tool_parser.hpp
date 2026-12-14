@@ -106,7 +106,7 @@ private:
         currentParameterName.clear();
         currentParameterHasCdata = false;
         insideCdata = false;
-        parameterValueStart = 0;
+        parameterValueStartPosition = 0;
         streamContent.clear();
         lastProcessedPosition = 0;
     }
@@ -115,7 +115,7 @@ private:
     std::string currentParameterName;
     bool currentParameterHasCdata{false};
     bool insideCdata{false};
-    size_t parameterValueStart{0};
+    size_t parameterValueStartPosition{0};
     std::string streamContent;
     size_t lastProcessedPosition{0};
 
@@ -146,6 +146,8 @@ public:
     static const std::string PARAM_START_TAG;     // <param
     static const std::string PARAM_END_TAG;       // </param>
     static const std::string FUNCTION_END_TAG;    // </function>
+    static const std::string CDATA_START_TAG;     // <![CDATA[
+    static const std::string CDATA_END_TAG;       // ]]>
 
     static const std::string EOS_TOKEN_STR;  // <|im_end|>
     static const std::string SOS_TOKEN_STR;  // <s>

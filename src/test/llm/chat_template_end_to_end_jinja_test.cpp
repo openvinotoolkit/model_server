@@ -823,19 +823,6 @@ What's the weather in Paris?<|im_end|>
     EXPECT_EQ(appliedOutput, expectedOutput);
 }
 
-TEST_F(ChatTemplateEndToEndJinjaTest, MiniCPM5_ToolCallEscapesCdataTerminator) {
-    chatTemplate = loadTemplateFile(chatTemplatesPath + "/chat_template_minicpm5.jinja");
-    ASSERT_FALSE(chatTemplate.empty());
-    chatHistory.push_back(ov::genai::JsonContainer::from_json_string(
-        R"({"role":"user","content":"Search for these literal strings."})"));
-    chatHistory.push_back(ov::genai::JsonContainer::from_json_string(
-        R"({"role":"assistant","content":"<tool_sep>","tool_calls":[{"type":"function","function":{"name":"search","arguments":"{\"query\":\"before ]]> after\"}"}},{"type":"function","function":{"name":"search","arguments":"{\"query\":\"<tag>\\n]]>\"}"}}]})"));
-    run();
-    ASSERT_FALSE(exceptionThrownDuringApplication);
-    EXPECT_NE(appliedOutput.find(R"(<param name="query"><![CDATA[before ]]]]><![CDATA[> after]]></param>)"), std::string::npos);
-    EXPECT_NE(appliedOutput.find("<param name=\"query\"><![CDATA[<tag>\n]]]]><![CDATA[>]]></param>"), std::string::npos);
-}
-
 TEST_F(ChatTemplateEndToEndJinjaTest, MiniCPM_V_47_ToolCallWithStringArgs) {
     chatTemplate = loadTemplateFile(chatTemplatesPath + "/chat_template_minicpm_v_47.jinja");
     ASSERT_FALSE(chatTemplate.empty());

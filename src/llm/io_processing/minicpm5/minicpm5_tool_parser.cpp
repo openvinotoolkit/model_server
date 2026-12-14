@@ -17,7 +17,6 @@
 #include <openvino/genai/tokenizer.hpp>
 #include <algorithm>
 #include <string>
-#include <string_view>
 #include <stack>
 #include <vector>
 
@@ -30,17 +29,14 @@
 
 namespace ovms {
 
-namespace {
-constexpr std::string_view cdataStart = "<![CDATA[";
-constexpr std::string_view cdataEnd = "]]>";
-}  // namespace
-
 // ---- Tag string constants ----
 const std::string Minicpm5ToolParser::FUNCTION_START_TAG = "<function name=\"";
 const std::string Minicpm5ToolParser::XML_TAG_END = "\">";
 const std::string Minicpm5ToolParser::PARAM_START_TAG = "<param name=\"";
 const std::string Minicpm5ToolParser::PARAM_END_TAG = "</param>";
 const std::string Minicpm5ToolParser::FUNCTION_END_TAG = "</function>";
+const std::string Minicpm5ToolParser::CDATA_START_TAG = "<![CDATA[";
+const std::string Minicpm5ToolParser::CDATA_END_TAG = "]]>";
 const std::string Minicpm5ToolParser::EOS_TOKEN_STR = "<|im_end|>";
 const std::string Minicpm5ToolParser::SOS_TOKEN_STR = "<s>";
 
@@ -60,10 +56,16 @@ Minicpm5ToolParserImpl::Minicpm5ToolParserImpl(const ToolsParameterTypeMap_t& to
 
 void Minicpm5ToolParserImpl::addParameterToCurrentFunctionDoc(std::string& parameterValueAsString) {
     if (this->removeNewlineAroundParameters) {
-        if (!this->insideCdata) {
+        if (this->currentParameterHasCdata) {
+            if (!parameterValueAsString.empty() && parameterValueAsString.front() == '\n' &&
+                parameterValueAsString.compare(0, Minicpm5ToolParser::CDATA_START_TAG.size(), Minicpm5ToolParser::CDATA_START_TAG) != 0) {
+                parameterValueAsString.erase(parameterValueAsString.begin());
+            }
+            if (!this->insideCdata && !parameterValueAsString.empty() && parameterValueAsString.back() == '\n') {
+                parameterValueAsString.pop_back();
+            }
+        } else {
             trimNewline(parameterValueAsString);
-        } else if (!parameterValueAsString.empty() && parameterValueAsString.front() == '\n') {
-            parameterValueAsString.erase(parameterValueAsString.begin());
         }
     }
 
@@ -72,7 +74,7 @@ void Minicpm5ToolParserImpl::addParameterToCurrentFunctionDoc(std::string& param
         size_t readPosition = 0;
         bool readingCdata = false;
         while (readPosition < parameterValueAsString.size()) {
-            const std::string_view marker = readingCdata ? cdataEnd : cdataStart;
+            const std::string& marker = readingCdata ? Minicpm5ToolParser::CDATA_END_TAG : Minicpm5ToolParser::CDATA_START_TAG;
             if (parameterValueAsString.compare(readPosition, marker.size(), marker) == 0) {
                 readingCdata = !readingCdata;
                 readPosition += marker.size();
@@ -101,7 +103,7 @@ void Minicpm5ToolParserImpl::addParameterToCurrentFunctionDoc(std::string& param
         isStringParameter = paramJt != paramIt->second.end() && paramJt->second == ParameterType::STRING;
     }
 
-    if (this->currentParameterHasCdata && isStringParameter) {
+    if (isStringParameter) {
         valueCopy.SetString(parameterValueAsString.c_str(), static_cast<rapidjson::SizeType>(parameterValueAsString.size()), allocator);
     } else {
         temp.Parse(parameterValueAsString.c_str());
@@ -211,7 +213,7 @@ void Minicpm5ToolParserImpl::handleInsideParamNameState() {
     }
     this->currentParameterName = streamContent.substr(this->lastProcessedPosition, pos - this->lastProcessedPosition);
     this->lastProcessedPosition = pos + Minicpm5ToolParser::XML_TAG_END.length();
-    this->parameterValueStart = this->lastProcessedPosition;
+    this->parameterValueStartPosition = this->lastProcessedPosition;
     this->insideCdata = false;
     this->currentParameterHasCdata = false;
     this->currentState = State::InsideParam;
@@ -220,7 +222,7 @@ void Minicpm5ToolParserImpl::handleInsideParamNameState() {
 void Minicpm5ToolParserImpl::handleInsideParamState() {
     while (this->lastProcessedPosition < this->streamContent.size()) {
         const size_t remaining = this->streamContent.size() - this->lastProcessedPosition;
-        const std::string_view marker = this->insideCdata ? cdataEnd : cdataStart;
+        const std::string& marker = this->insideCdata ? Minicpm5ToolParser::CDATA_END_TAG : Minicpm5ToolParser::CDATA_START_TAG;
         if (remaining < marker.size() &&
             this->streamContent.compare(this->lastProcessedPosition, remaining, marker.data(), remaining) == 0) {
             return;
@@ -238,7 +240,7 @@ void Minicpm5ToolParserImpl::handleInsideParamState() {
                 return;
             }
             if (this->streamContent.compare(this->lastProcessedPosition, paramEnd.size(), paramEnd) == 0) {
-                std::string paramValue = this->streamContent.substr(this->parameterValueStart, this->lastProcessedPosition - this->parameterValueStart);
+                std::string paramValue = this->streamContent.substr(this->parameterValueStartPosition, this->lastProcessedPosition - this->parameterValueStartPosition);
                 SPDLOG_TRACE("Minicpm5: adding parameter {} with value {}", this->currentParameterName, paramValue);
                 addParameterToCurrentFunctionDoc(paramValue);
                 this->lastProcessedPosition += paramEnd.size();
@@ -304,7 +306,7 @@ std::optional<ToolCalls_t> Minicpm5ToolParserImpl::finalizeOnGenerationEnd() {
         this->currentState = State::InsideFunction;
     }
     if (this->currentState == State::InsideParam) {
-        std::string paramValue = this->streamContent.substr(this->parameterValueStart);
+        std::string paramValue = this->streamContent.substr(this->parameterValueStartPosition);
         addParameterToCurrentFunctionDoc(paramValue);
         this->lastProcessedPosition = this->streamContent.size();
         this->currentState = State::InsideFunction;
