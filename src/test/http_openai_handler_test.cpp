@@ -5723,8 +5723,6 @@ TEST_F(HttpOpenAIHandlerParsingTest, ResponsesBfclReplayShapeWithEchoedAssistant
 }
 
 TEST_F(HttpOpenAIHandlerParsingTest, ResponsesAssistantPreambleBeforeFunctionCallSharesTurn) {
-    // Output items replayed in their original streaming order: a preamble message
-    // before the function_call belongs to the same assistant turn.
     expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
         R"({
             "model": "llama",
@@ -5781,8 +5779,6 @@ TEST_F(HttpOpenAIHandlerParsingTest, ResponsesAssistantPreambleWithMultipleFunct
 }
 
 TEST_F(HttpOpenAIHandlerParsingTest, ResponsesStreamedPreambleWithEchoedEmptyMessageSharesTurn) {
-    // Shape replayed by LangChain after a streamed preamble + tool call: an empty
-    // assistant message sits between the preamble and the function_call.
     expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
         R"({
             "model": "llama",

@@ -349,11 +349,6 @@ static absl::StatusOr<ResponsesInputItemKind> classifyInputItem(const rapidjson:
 // "Message has tool role, but there was no previous assistant message with a
 // tool call!").
 //
-// function_call items that directly follow an assistant message (a preamble,
-// streamed before the tool call) are attached to that message instead, so the
-// preamble and its tool calls form one assistant turn as in chat/completions.
-// An empty assistant message between the two is dropped.
-//
 // Reasoning that is not followed by an assistant or function_call item is
 // emitted as a standalone assistant turn with empty content and the buffered
 // reasoning attached as `reasoning_content`. This preserves the model's
@@ -370,7 +365,7 @@ static absl::StatusOr<ResponsesInputItemKind> classifyInputItem(const rapidjson:
 //   void emitAssistantWithToolCalls(contentText, reasoning, toolCalls);
 //   void attachToolCallsToLastMessage(toolCalls);
 //   void emitStandaloneReasoning(reasoning);  // assistant turn carrying only reasoning_content
-//   bool isEmptyTextContent(contentText);  // after extractContent
+//   bool isEmptyTextContent(contentText);
 //   void discardCurrentContent();
 //   absl::Status onMissingRole(itemObj);
 template <typename Sink>
@@ -479,7 +474,6 @@ private:
             return absl::OkStatus();
         }
 
-        // Decided by the next item: dropped before a function_call, emitted otherwise.
         if (role == "assistant" && assistantMessageOpen && pendingReasoningContent.empty() &&
             sink.isEmptyTextContent(contentText)) {
             sink.discardCurrentContent();
@@ -511,7 +505,6 @@ private:
         return absl::OkStatus();
     }
 
-    // Ends the current assistant turn before a non-assistant item or the end of input.
     void flushPendingTurn() {
         if (assistantMessageOpen && !pendingFunctionCalls.empty() && pendingReasoningContent.empty()) {
             sink.attachToolCallsToLastMessage(pendingFunctionCalls);
@@ -546,7 +539,6 @@ private:
     Sink& sink;
     std::vector<const rapidjson::Value*> pendingFunctionCalls;
     std::string pendingReasoningContent;
-    // True while the last emitted message is an assistant message that can still receive tool calls.
     bool assistantMessageOpen = false;
     const rapidjson::Value* deferredEmptyAssistant = nullptr;
     rapidjson::SizeType deferredEmptyAssistantIndex = 0;
@@ -1145,7 +1137,6 @@ void OpenAIResponsesHandler::serializeResponseObject(Writer<StringBuffer>& write
         writer.EndArray();
         writer.EndObject();
     };
-    // Keep output[] in the same order as the streamed output_index values.
     bool messageWritten = false;
     // Include function_call output items if tool calls were produced during streaming
     for (size_t i = 0; i < responsesState.toolCalls.size(); ++i) {
