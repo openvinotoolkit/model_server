@@ -349,6 +349,11 @@ static absl::StatusOr<ResponsesInputItemKind> classifyInputItem(const rapidjson:
 // "Message has tool role, but there was no previous assistant message with a
 // tool call!").
 //
+// function_call items that directly follow an assistant message (a preamble,
+// streamed before the tool call) are attached to that message instead, so the
+// preamble and its tool calls form one assistant turn as in chat/completions.
+// An empty assistant message between the two is dropped.
+//
 // Reasoning that is not followed by an assistant or function_call item is
 // emitted as a standalone assistant turn with empty content and the buffered
 // reasoning attached as `reasoning_content`. This preserves the model's
@@ -363,7 +368,10 @@ static absl::StatusOr<ResponsesInputItemKind> classifyInputItem(const rapidjson:
 //   void emitToolMessage(callId, output);
 //   void emitMessage(role, contentText, reasoning);  // reasoning empty -> skip
 //   void emitAssistantWithToolCalls(contentText, reasoning, toolCalls);
+//   void attachToolCallsToLastMessage(toolCalls);
 //   void emitStandaloneReasoning(reasoning);  // assistant turn carrying only reasoning_content
+//   bool isEmptyTextContent(contentText);  // after extractContent
+//   void discardCurrentContent();
 //   absl::Status onMissingRole(itemObj);
 template <typename Sink>
 class ResponsesInputBuilder {
@@ -381,8 +389,16 @@ public:
             if (!kind.ok())
                 return kind.status();
             absl::Status status;
+            if (kind.value() == ResponsesInputItemKind::FUNCTION_CALL) {
+                deferredEmptyAssistant = nullptr;
+            } else {
+                status = emitDeferredEmptyAssistant();
+                if (!status.ok())
+                    return status;
+            }
             switch (kind.value()) {
             case ResponsesInputItemKind::REASONING:
+                assistantMessageOpen = false;
                 status = onReasoningItem(item.GetObject());
                 break;
             case ResponsesInputItemKind::FUNCTION_CALL:
@@ -394,7 +410,7 @@ public:
                 status = onFunctionCallOutputItem(item.GetObject());
                 break;
             case ResponsesInputItemKind::ROLE_ITEM:
-                status = onRoleItem(item.GetObject(), i);
+                status = onRoleItem(item, i);
                 break;
             case ResponsesInputItemKind::MISSING_ROLE:
                 status = sink.onMissingRole(item.GetObject());
@@ -405,7 +421,10 @@ public:
         }
         // Flush any trailing buffered function_calls (e.g. input ends with a
         // function_call item that has no corresponding output yet).
-        flushPendingFunctionCalls("");
+        auto status = emitDeferredEmptyAssistant();
+        if (!status.ok())
+            return status;
+        flushPendingTurn();
         return absl::OkStatus();
     }
 
@@ -421,7 +440,7 @@ private:
     }
 
     absl::Status onFunctionCallOutputItem(const rapidjson::Value::ConstObject& itemObj) {
-        flushPendingFunctionCalls("");
+        flushPendingTurn();
         std::string callId;
         auto callIdIt = itemObj.FindMember("call_id");
         if (callIdIt != itemObj.MemberEnd() && callIdIt->value.IsString())
@@ -434,7 +453,8 @@ private:
         return absl::OkStatus();
     }
 
-    absl::Status onRoleItem(const rapidjson::Value::ConstObject& itemObj, rapidjson::SizeType index) {
+    absl::Status onRoleItem(const rapidjson::Value& item, rapidjson::SizeType index) {
+        const auto itemObj = item.GetObject();
         const std::string role = itemObj.FindMember("role")->value.GetString();
         // Non-assistant items must not absorb pending tool_calls; flush first.
         // (flushPendingFunctionCalls also emits any standalone reasoning content
@@ -443,7 +463,7 @@ private:
         // Flushing BEFORE extractContent is intentional: it makes
         // chatHistory.size() equal the index this item's message will land at.
         if (role != "assistant") {
-            flushPendingFunctionCalls("");
+            flushPendingTurn();
         }
 
         std::string contentText;
@@ -454,7 +474,17 @@ private:
         // Assistant role with buffered function_calls: merge into one message
         // (so the tool_calls field rides on the same assistant turn).
         if (role == "assistant" && !pendingFunctionCalls.empty()) {
+            assistantMessageOpen = false;
             flushPendingFunctionCalls(contentText);
+            return absl::OkStatus();
+        }
+
+        // Decided by the next item: dropped before a function_call, emitted otherwise.
+        if (role == "assistant" && assistantMessageOpen && pendingReasoningContent.empty() &&
+            sink.isEmptyTextContent(contentText)) {
+            sink.discardCurrentContent();
+            deferredEmptyAssistant = &item;
+            deferredEmptyAssistantIndex = index;
             return absl::OkStatus();
         }
 
@@ -464,7 +494,32 @@ private:
             pendingReasoningContent.clear();
         }
         sink.emitMessage(role, contentText, reasoning);
+        assistantMessageOpen = (role == "assistant");
         return absl::OkStatus();
+    }
+
+    absl::Status emitDeferredEmptyAssistant() {
+        if (deferredEmptyAssistant == nullptr)
+            return absl::OkStatus();
+        const auto itemObj = deferredEmptyAssistant->GetObject();
+        deferredEmptyAssistant = nullptr;
+        std::string contentText;
+        auto status = sink.extractContent(itemObj, deferredEmptyAssistantIndex, contentText);
+        if (!status.ok())
+            return status;
+        sink.emitMessage("assistant", contentText, "");
+        return absl::OkStatus();
+    }
+
+    // Ends the current assistant turn before a non-assistant item or the end of input.
+    void flushPendingTurn() {
+        if (assistantMessageOpen && !pendingFunctionCalls.empty() && pendingReasoningContent.empty()) {
+            sink.attachToolCallsToLastMessage(pendingFunctionCalls);
+            pendingFunctionCalls.clear();
+        } else {
+            flushPendingFunctionCalls("");
+        }
+        assistantMessageOpen = false;
     }
 
     void flushPendingFunctionCalls(const std::string& assistantText) {
@@ -491,6 +546,10 @@ private:
     Sink& sink;
     std::vector<const rapidjson::Value*> pendingFunctionCalls;
     std::string pendingReasoningContent;
+    // True while the last emitted message is an assistant message that can still receive tool calls.
+    bool assistantMessageOpen = false;
+    const rapidjson::Value* deferredEmptyAssistant = nullptr;
+    rapidjson::SizeType deferredEmptyAssistantIndex = 0;
 };
 
 // Sink that appends to ov::genai::ChatHistory (used when Python is disabled
@@ -632,6 +691,31 @@ public:
         buildToolCallsArray(toolCalls, toolCallsArray, alloc);
         // rapidJsonValueToJsonContainer deep-copies, so scratchDoc can be reused.
         chatHistory.last()["tool_calls"] = rapidJsonValueToJsonContainer(toolCallsArray);
+    }
+
+    void attachToolCallsToLastMessage(const std::vector<const rapidjson::Value*>& toolCalls) {
+        auto& alloc = scratchDoc.GetAllocator();
+        rapidjson::Value toolCallsArray(rapidjson::kArrayType);
+        buildToolCallsArray(toolCalls, toolCallsArray, alloc);
+        chatHistory.last()["tool_calls"] = rapidJsonValueToJsonContainer(toolCallsArray);
+    }
+
+    bool isEmptyTextContent(const std::string& contentText) const {
+        if (!hasCurrentContentArray)
+            return contentText.empty();
+        for (const auto& entry : currentContentArray.GetArray()) {
+            const auto typeIt = entry.FindMember("type");
+            const auto textIt = entry.FindMember("text");
+            if (typeIt == entry.MemberEnd() || std::string(typeIt->value.GetString()) != "text" ||
+                textIt == entry.MemberEnd() || textIt->value.GetStringLength() != 0)
+                return false;
+        }
+        return true;
+    }
+
+    void discardCurrentContent() {
+        hasCurrentContentArray = false;
+        currentContentArray.SetArray();
     }
 
     // Emit an assistant turn that carries only reasoning_content (no
@@ -1037,6 +1121,34 @@ void OpenAIResponsesHandler::serializeResponseObject(Writer<StringBuffer>& write
         writer.EndArray();
         writer.EndObject();
     }
+    // Skip the message output item when no text was produced (e.g. the model
+    // emitted only tool_calls). Mirrors vllm responses_parser.py: emitting an
+    // empty message item makes clients (the OpenAI SDK, BFCL, etc.) echo it
+    // back verbatim into the next request's input[], polluting the chat
+    // history with stale empty assistant turns. Also matches the in_progress
+    // / created snapshot shape, where output[] is empty before any tokens.
+    auto writeMessageItem = [&]() {
+        if (fullOutputText.empty())
+            return;
+        writer.StartObject();
+        writer.String("id");
+        writer.String(OUTPUT_ITEM_ID);
+        writer.String("type");
+        writer.String("message");
+        writer.String("role");
+        writer.String("assistant");
+        writer.String("status");
+        writer.String(status.c_str());
+        writer.String("content");
+        writer.StartArray();
+        serializeTextPart(writer, fullOutputText);
+        writer.EndArray();
+        writer.EndObject();
+    };
+    // Keep output[] in the same order as the streamed output_index values.
+    const bool messageFirst = responsesState.messageBeforeToolCalls();
+    if (messageFirst)
+        writeMessageItem();
     // Include function_call output items if tool calls were produced during streaming
     for (const auto& toolCall : responsesState.toolCalls) {
         writer.StartObject();
@@ -1054,28 +1166,8 @@ void OpenAIResponsesHandler::serializeResponseObject(Writer<StringBuffer>& write
         writer.String(toolCall.arguments.c_str());
         writer.EndObject();
     }
-    // Skip the message output item when no text was produced (e.g. the model
-    // emitted only tool_calls). Mirrors vllm responses_parser.py: emitting an
-    // empty message item makes clients (the OpenAI SDK, BFCL, etc.) echo it
-    // back verbatim into the next request's input[], polluting the chat
-    // history with stale empty assistant turns. Also matches the in_progress
-    // / created snapshot shape, where output[] is empty before any tokens.
-    if (!fullOutputText.empty()) {
-        writer.StartObject();
-        writer.String("id");
-        writer.String(OUTPUT_ITEM_ID);
-        writer.String("type");
-        writer.String("message");
-        writer.String("role");
-        writer.String("assistant");
-        writer.String("status");
-        writer.String(status.c_str());
-        writer.String("content");
-        writer.StartArray();
-        serializeTextPart(writer, fullOutputText);
-        writer.EndArray();
-        writer.EndObject();
-    }
+    if (!messageFirst)
+        writeMessageItem();
     writer.EndArray();
 
     if (includeUsage) {
@@ -1619,8 +1711,9 @@ void OpenAIResponsesHandler::appendContentDeltaEvents(const ContentDelta& d, std
         events.emplace_back(serializeReasoningOutputItemDoneEvent(reasoningItemId));
         responsesState.reasoningCompleted = true;
     }
-    const uint64_t msgIdx = responsesState.reasoningInitialized ? 1 : 0;
+    const uint64_t msgIdx = responsesState.messageOutputIndex.value_or(responsesState.nextOutputIndex());
     if (!responsesState.messageInitialized) {
+        responsesState.messageOutputIndex = msgIdx;
         events.emplace_back(serializeOutputItemAddedEvent(outputItemId, msgIdx));
         events.emplace_back(serializeContentPartAddedEvent(outputItemId, msgIdx));
         responsesState.messageInitialized = true;
@@ -1636,11 +1729,14 @@ void OpenAIResponsesHandler::appendToolCallDeltaEvents(const ToolCallDelta& d, s
         events.emplace_back(serializeReasoningOutputItemDoneEvent(reasoningItemId));
         responsesState.reasoningCompleted = true;
     }
-    const uint64_t baseIdx = responsesState.reasoningInitialized ? 1 : 0;
-    const uint64_t tcOutputIdx = baseIdx + static_cast<uint64_t>(d.index);
     if (d.name) {
-        while (static_cast<int>(responsesState.toolCalls.size()) <= d.index)
+        while (static_cast<int>(responsesState.toolCalls.size()) <= d.index) {
             responsesState.toolCalls.push_back(ToolCall{});
+            responsesState.toolCallOutputIndices.push_back(responsesState.nextOutputIndex());
+        }
+    }
+    const uint64_t tcOutputIdx = responsesState.toolCallOutputIndex(static_cast<size_t>(d.index));
+    if (d.name) {
         responsesState.toolCalls[d.index].id = d.id ? *d.id : "";
         responsesState.toolCalls[d.index].name = *d.name;
         responsesState.toolCalls[d.index].arguments = "";
@@ -1723,17 +1819,18 @@ std::string OpenAIResponsesHandler::serializeStreamingChunk(Delta delta, ov::gen
         }
         // Emit done events for any streaming tool calls
         if (!responsesState.toolCalls.empty()) {
-            const uint64_t baseIdx = responsesState.reasoningInitialized ? 1 : 0;
             for (size_t i = 0; i < responsesState.toolCalls.size(); ++i) {
-                const uint64_t tcOutputIdx = baseIdx + static_cast<uint64_t>(i);
+                const uint64_t tcOutputIdx = responsesState.toolCallOutputIndex(i);
                 events.emplace_back(serializeFunctionCallArgumentsDoneEvent(responsesState.toolCalls[i], tcOutputIdx));
                 events.emplace_back(serializeFunctionCallOutputItemDoneEvent(responsesState.toolCalls[i], finishReason, tcOutputIdx));
             }
         }
         // Only emit message item if content was produced or no tool calls were generated
         if (!responsesState.outputText.empty() || responsesState.toolCalls.empty()) {
-            const uint64_t msgIdx = (responsesState.reasoningInitialized ? 1 : 0) + responsesState.toolCalls.size();
+            const uint64_t msgIdx = responsesState.messageOutputIndex.value_or(
+                (responsesState.reasoningInitialized ? 1 : 0) + responsesState.toolCalls.size());
             if (!responsesState.messageInitialized) {
+                responsesState.messageOutputIndex = msgIdx;
                 events.emplace_back(serializeOutputItemAddedEvent(outputItemId, msgIdx));
                 events.emplace_back(serializeContentPartAddedEvent(outputItemId, msgIdx));
                 responsesState.messageInitialized = true;
