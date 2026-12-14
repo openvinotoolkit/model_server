@@ -17,7 +17,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -38,15 +37,26 @@ enum class ToolChoiceMode {
     NamedFunction
 };
 
-struct TextGenerationOptions {
-    std::optional<int> maxTokens;
-    bool returnLogprobs = false;
-    bool skipSpecialTokens = true;
-    bool echo = false;
-    std::optional<bool> ignoreEOS;
-    std::optional<std::set<std::string>> stop;
-    std::optional<bool> includeStopStrInOutput;
-    std::optional<int> numReturnSequences;
+enum class AudioOutputFormat {
+    WAV,
+    PCM16
+};
+
+struct AudioOutputOptions {
+    static constexpr size_t DEFAULT_CHUNK_FRAMES = 4;
+    std::string voice;
+    AudioOutputFormat format = AudioOutputFormat::WAV;
+    size_t chunkFrames = DEFAULT_CHUNK_FRAMES;
+};
+
+struct TextOutputOptions {};
+
+struct OutputOptions {
+    std::optional<TextOutputOptions> text;
+    std::optional<AudioOutputOptions> audio;
+};
+
+struct SamplingOptions {
     std::optional<float> temperature;
     std::optional<float> topP;
     std::optional<float> minP;
@@ -55,6 +65,10 @@ struct TextGenerationOptions {
     std::optional<float> frequencyPenalty;
     std::optional<float> presencePenalty;
     std::optional<float> repetitionPenalty;
+};
+
+struct DecodingOptions {
+    std::optional<int> numReturnSequences;
     std::optional<int> bestOf;
     std::optional<float> lengthPenalty;
     std::optional<int> numAssistantTokens;
@@ -62,12 +76,22 @@ struct TextGenerationOptions {
     std::optional<int> maxNgramSize;
     std::optional<size_t> branchingFactor;
     std::optional<size_t> treeDepth;
+};
+
+struct StoppingOptions {
+    std::optional<int> maxTokens;
+    std::optional<bool> ignoreEOS;
+    std::optional<std::set<std::string>> stop;
+    std::optional<bool> includeStopStrInOutput;
+};
+
+struct TokenGenerationOptions {
+    SamplingOptions sampling;
+    DecodingOptions decoding;
+    StoppingOptions stopping;
+    bool returnLogprobs = false;
+    bool skipSpecialTokens = true;
     std::optional<uint32_t> maxModelLength;
-    std::optional<std::string> responseFormat;
-    std::optional<bool> enableThinking;
-    std::map<std::string, std::string> toolSchemas;
-    ToolChoiceMode toolChoice = ToolChoiceMode::Auto;
-    std::optional<std::string> toolChoiceFunctionName;
 };
 
 struct AudioInput {
@@ -78,17 +102,48 @@ struct AudioInput {
 };
 
 struct SpeechToTextRequest {
+    struct Options {
+        std::optional<float> temperature;
+    };
+
     AudioInput audio;
     std::optional<std::string> prompt;
-    std::optional<float> temperature;
+    Options options;
 };
 
-using InputPayload = std::variant<ov::genai::ChatHistory, std::string>;
+struct CompletionRequest {
+    struct Options {
+        TokenGenerationOptions generation;
+        bool echo = false;
+    };
 
-struct TextGenerationRequest {
-    InputPayload input;  // set in parseRequest()
-    TextGenerationOptions options;
+    std::string prompt;
+    Options options;
 };
+
+struct ConversationRequest {
+    struct Options {
+        struct ToolCallingOptions {
+            ToolChoiceMode choice = ToolChoiceMode::Auto;
+            std::optional<std::string> functionName;
+        };
+
+        struct Guidance {
+            std::optional<std::string> responseFormat;
+        };
+
+        TokenGenerationOptions generation;
+        ToolCallingOptions toolCalling;
+        Guidance guidance;
+        OutputOptions output;
+    };
+
+    ov::genai::ChatHistory chatHistory;
+    Options options;
+};
+
+// TODO: Remove this intermediate variant as handler extraction is split in future PRs.
+using CompletionOrConversationRequest = std::variant<CompletionRequest, ConversationRequest>;
 
 struct PipelineInput {
     ov::genai::GenerationConfig generationConfig;

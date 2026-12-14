@@ -18,7 +18,7 @@
 
 namespace ovms {
 
-void Llama3GenerationConfigBuilder::applyToolGuidance(const TextGenerationOptions& requestOptions, const ModelGenerationContext& generationContext) {
+void Llama3GenerationConfigBuilder::applyToolGuidance(const PreparedToolInputs& requestOptions, const ModelGenerationContext& generationContext) {
     setTaggedToolGrammar(requestOptions, {"{\"name\":", "{\"name\": ", ", \"parameters\": ", "}", true}, generationContext);
 }
 
