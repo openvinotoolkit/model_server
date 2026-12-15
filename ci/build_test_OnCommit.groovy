@@ -47,9 +47,9 @@ def withGithubStageStatus = { String context, String stageName, Closure body ->
 //   [test_agent_windows=<node>]        - Run Windows doc tests on <node> (default: ovms_win_ptl)
 //   example: [test_agent_windows=ovms_win_ptl]
 //
-// Override file list (space-separated, converted to pytest -k filter joined with ' or '):
-//   [test_doc_files_linux=<files>]      - Use <files> instead of auto-detected list (Linux)
-//   [test_doc_files_windows=<files>]    - Use <files> instead of auto-detected list (Windows)
+// Select changed files (space-separated):
+//   [test_doc_files_linux=<files>]      - Test a subset of selected Markdown pages (Linux)
+//   [test_doc_files_windows=<files>]    - Test a subset of selected Markdown pages (Windows)
 //   example: [test_doc_files_linux=demos/continuous_batching/README.md demos/audio/README.md]
 //
 // Override validation branch:
@@ -58,6 +58,10 @@ def withGithubStageStatus = { String context, String stageName, Closure body ->
 
 pipeline {
     agent none
+    parameters {
+      string(name: 'DOC_TEST_OVMS_BINARY', defaultValue: '', description: 'Optional extracted OVMS package directory on the Windows documentation test node')
+      choice(name: 'DOC_TEST_DEVICES', choices: ['CPU,GPU,NPU', 'CPU', 'GPU', 'NPU', 'CPU,GPU'], description: 'Existing documentation command-test device matrix')
+    }
     options {
       timeout(time: 16, unit: 'HOURS')
     }
@@ -158,6 +162,16 @@ pipeline {
                   validation_branch = validationBranchValue
                   println "Commit override: validation_branch = ${validation_branch}"
               }
+                def changedDocFiles = ''
+                withEnv(["DOC_CHANGED_FILES=${git_diff}"]) {
+                  changedDocFiles = sh(script: 'printf "%s\\n" "$DOC_CHANGED_FILES" | ./ci/check_md_code_changes.sh linux', returnStdout: true).trim()
+                }
+              def changedDocPaths = changedDocFiles ? changedDocFiles.split('\n').toList() : []
+                changedDocPaths.each { entry ->
+                  if (!(entry ==~ /[a-zA-Z0-9_\/.\-]+\.md/)) {
+                    error "Invalid changed documentation path: '${entry}'. Must be a .md file path with no special characters."
+                  }
+                }
               def docChangedFilesLinuxMatcher = (commitMsg =~ /\[test_doc_files_linux=([^\]]+)\]/)
               def docChangedFilesLinuxValue = docChangedFilesLinuxMatcher ? docChangedFilesLinuxMatcher[0][1] : null
               docChangedFilesLinuxMatcher = null // Matcher is not serializable; null it before CPS checkpoint
@@ -167,11 +181,14 @@ pipeline {
                       if (!(entry ==~ /[a-zA-Z0-9_\/.\-]+\.md/)) {
                           error "Invalid test_doc_files_linux entry: '${entry}'. Must be a .md file path with no special characters."
                       }
+                        if (!changedDocPaths.contains(entry)) {
+                          error "Invalid test_doc_files_linux entry: '${entry}' is not a selected documentation page."
+                        }
                   }
                   test_doc_files_linux = docChangedFilesLinuxValue.replaceAll(' ', '\n')
                   println "Commit override: test_doc_files_linux = ${test_doc_files_linux}"
               } else {
-                  test_doc_files_linux = sh (script: "./ci/check_md_code_changes.sh linux ${diffBase}", returnStdout: true).trim()
+                  test_doc_files_linux = changedDocFiles
                   if (test_doc_files_linux) {
                     println "test_doc_files_linux = ${test_doc_files_linux}"
                   } else {
@@ -187,11 +204,14 @@ pipeline {
                       if (!(entry ==~ /[a-zA-Z0-9_\/.\-]+\.md/)) {
                           error "Invalid test_doc_files_windows entry: '${entry}'. Must be a .md file path with no special characters."
                       }
+                        if (!changedDocPaths.contains(entry)) {
+                          error "Invalid test_doc_files_windows entry: '${entry}' is not a selected documentation page."
+                        }
                   }
                   test_doc_files_windows = docChangedFilesWindowsValue.replaceAll(' ', '\n')
                   println "Commit override: test_doc_files_windows = ${test_doc_files_windows}"
               } else {
-                  test_doc_files_windows = sh (script: "./ci/check_md_code_changes.sh windows ${diffBase}", returnStdout: true).trim()
+                  test_doc_files_windows = changedDocFiles
                   if (test_doc_files_windows) {
                     println "test_doc_files_windows = ${test_doc_files_windows}"
                   } else {
@@ -439,38 +459,29 @@ pipeline {
                   script {
                     withGithubStageStatus('jenkins/oncommit/doc-tests-linux', 'Linux doc tests') {
                       println "Running on NODE = ${env.NODE_NAME}"
-                      def ovms_c_repo_path = ""
-                      dir ('documentation_source') {
-                        deleteDir()
-                        checkout scm
-                        ovms_c_repo_path = sh(returnStdout:true, script: "pwd").strip()
-                      }
+                      checkout scm
                       dir ('documentation_tests') {
-                        checkout scmGit(branches: [[name: validation_branch]], userRemoteConfigs: [[credentialsId: 'workflow-lab', url: 'https://github.com/intel-innersource/frameworks.ai.openvino.model-server.tests.git']])
-                        sh "pwd"
-                        def pwd = sh(returnStdout:true, script: "pwd").strip()
-                        def test_doc_files_str = test_doc_files_linux.split('\n').collect { 'U-' + it }.join(' or ')
-                        sh "make create-venv TT_OVMS_C_REPO_PATH=${ovms_c_repo_path} && rm -f tests/functional && ln -s ${ovms_c_repo_path}/tests/functional tests/functional"
-                        def cmd_venv_activate = ". .venv/bin/activate"
-                        def cmd_export = "export TT_OVMS_C_REPO_PATH=../ && export TT_RUN_REGRESSION_TESTS=True && export TT_REGRESSION_WEEKLY_TESTS=True && export TT_TARGET_DEVICE=CPU,GPU,NPU && export TT_ENABLE_UAT_TESTS=True && export TT_ENABLE_SMOKE_TESTS=False && export TT_OVMS_C_REPO_PATH=${ovms_c_repo_path} && export TT_LOGGING_LEVEL_OVMS=DEBUG && export TT_WAIT_FOR_MESSAGES_TIMEOUT=1500 && export CORE_BRANCH=${env.CHANGE_BRANCH ?: 'main'} && export TT_REPO_FORK=${env.CHANGE_FORK ?: 'openvinotoolkit'}"
-                        def cmd_pytest = "pytest tests/non_functional/documentation -k '${test_doc_files_str}' -n 0 --dist loadgroup"
-                        def cmd = ""
-                        if ( image_build_needed == "true" ) {
-                            unstash 'ovms-release-image'
-                            sh "gunzip -c ovms_release_image.tar.gz | docker load"
-                            sh "rm -f ovms_release_image.tar.gz"
-
-                            cmd = "${cmd_venv_activate} && ${cmd_export} && export TT_OVMS_IMAGE_NAME=openvino/model_server:${shortCommit} && export TT_OVMS_IMAGE_LOCAL=True && export TT_FORCE_USE_OVMS_IMAGE=True && ${cmd_pytest}"
-                        } else {
-                            cmd = "${cmd_venv_activate} && ${cmd_export} && ${cmd_pytest}"
+                        deleteDir()
+                      }
+                      def docFiles = test_doc_files_linux.split('\n').collect { "--doc-file '${it}'" }.join(' ')
+                      def docDevices = (params.DOC_TEST_DEVICES ?: 'CPU,GPU,NPU').split(',').collect { "--doc-device ${it}" }.join(' ')
+                      sh 'python3 -m venv tests/.venv && tests/.venv/bin/python -m pip install -r tests/requirements.txt'
+                      def docImage = 'registry.toolbox.iotg.sclab.intel.com/openvino/model_server:ubuntu24_main'
+                      if ( image_build_needed == "true" ) {
+                          unstash 'ovms-release-image'
+                          sh "gunzip -c ovms_release_image.tar.gz | docker load"
+                          sh "rm -f ovms_release_image.tar.gz"
+                          docImage = "openvino/model_server:${shortCommit}"
+                      }
+                      def cmd = "tests/.venv/bin/python -m pytest tests/documentation/test_documentation.py ${docFiles} ${docDevices} --ovms-image '${docImage}' --doc-work-dir documentation_tests --capture=tee-sys --junitxml=documentation_tests_linux.xml"
+                      try {
+                        sh "#!/bin/bash\nset -o pipefail\n${cmd} 2>&1 | tee documentation_tests_linux.log"
+                      } finally {
+                        if (findFiles(glob: 'documentation_tests/**/*.log').length > 0) {
+                          zip zipFile: 'documentation_tests/documentation_tests_linux_logs.zip', glob: 'documentation_tests/**/*.log', overwrite: true
                         }
-                        try {
-                          sh "#!/bin/bash\nset -o pipefail\n${cmd} 2>&1 | tee documentation_tests_linux.log"
-                        } finally {
-                          // Always save artifacts
-                          zip zipFile: 'documentation_tests_linux_logs.zip', glob: 'test_log/**,tests/functional/test_log_build/**', overwrite: true
-                          archiveArtifacts(artifacts: 'documentation_tests_linux_logs.zip,documentation_tests_linux.log', allowEmptyArchive: true)
-                        }
+                        archiveArtifacts(artifacts: 'documentation_tests/**/*.log,documentation_tests/documentation_tests_linux_logs.zip,documentation_tests_linux.log,documentation_tests_linux.xml', allowEmptyArchive: true)
+                        junit testResults: 'documentation_tests_linux.xml', allowEmptyResults: true
                       }
                     }
                   }
@@ -555,21 +566,25 @@ pipeline {
                       println "Running on NODE = ${env.NODE_NAME}"
                       checkout scm
                       dir ('documentation_tests') {
-                        checkout scmGit(branches: [[name: validation_branch]], userRemoteConfigs: [[credentialsId: 'workflow-lab', url: 'https://github.com/intel-innersource/frameworks.ai.openvino.model-server.tests.git']])
-                        def test_doc_files_str = test_doc_files_windows.split('\n').collect { 'U-' + it }.join(' or ')
-                        def current_path = bat(returnStdout: true, script: 'cd').trim().split('\n').last().trim()
-                        def ovms_c_repo_path = bat(returnStdout: true, script: 'cd .. && cd').trim().split('\n').last().trim()
-                        def cmd_link_ovms = "(if exist ${current_path}\\tests\\functional rmdir ${current_path}\\tests\\functional) && mklink /D ${current_path}\\tests\\functional ${ovms_c_repo_path}\\tests\\functional"
-                        def cmd_requirements = "(if not exist .venv virtualenv .venv --python=python3.12) && call .venv\\Scripts\\activate.bat && pip install -r ${ovms_c_repo_path}\\tests\\requirements.txt -r requirements.txt"
-                        def cmd_export = "set \"TT_OVMS_C_REPO_PATH=../\" && set \"TT_LOGGING_LEVEL_OVMS=DEBUG\" && set \"TT_RUN_REGRESSION_TESTS=True\" && set \"TT_REGRESSION_WEEKLY_TESTS=True\" && set \"TT_TARGET_DEVICE=CPU,GPU,NPU\" && set \"TT_BASE_OS=windows\" && set \"TT_OVMS_TYPE=BINARY\" && set \"TT_ENABLE_UAT_TESTS=True\" && set \"TT_ENABLE_SMOKE_TESTS=False\" && set \"TT_DISABLE_DMESG_LOG_MONITOR=True\" && set \"TT_OVMS_C_REPO_PATH=${ovms_c_repo_path}\" && set \"TT_WAIT_FOR_MESSAGES_TIMEOUT=1500\" && set \"PYTHONUTF8=1\" && set \"PYTHONIOENCODING=utf-8\" && set \"CORE_BRANCH=${env.CHANGE_BRANCH ?: 'main'}\" && set \"TT_REPO_FORK=${env.CHANGE_FORK ?: 'openvinotoolkit'}\""
-                        def cmd_pytest = "pytest tests/non_functional/documentation -k \"${test_doc_files_str}\" -n 0 --dist loadgroup --basetemp=\"C:\\tmp\\pytest-${BRANCH_NAME}-${BUILD_NUMBER}\""
-                        def cmd = ""
-                        if ( win_image_build_needed == "true" ) {
+                        deleteDir()
+                      }
+                      def docFiles = test_doc_files_windows.split('\n').collect { "--doc-file \"${it}\"" }.join(' ')
+                      def docDevices = (params.DOC_TEST_DEVICES ?: 'CPU,GPU,NPU').split(',').collect { "--doc-device ${it}" }.join(' ')
+                      bat 'python -m venv tests\\.venv && tests\\.venv\\Scripts\\python.exe -m pip install -r tests\\requirements.txt'
+                      def docBinary = params.DOC_TEST_OVMS_BINARY?.trim()
+                      if (!docBinary) {
+                        def packagePath = '\\\\10.102.76.118\\data\\cv_bench_cache\\OVMS_do_not_remove\\ovms-windows-with_python-main-latest.zip'
+                        if (win_image_build_needed == "true") {
                             unstash 'ovms-windows-package'
-                            cmd = "${cmd_link_ovms} && ${cmd_requirements} && ${cmd_export} && set \"TT_OVMS_C_RELEASE_ARTIFACTS_PATH=dist\\windows\\ovms.zip\" && ${cmd_pytest}"
-                        } else {
-                            cmd = "${cmd_link_ovms} && ${cmd_requirements} && ${cmd_export} && ${cmd_pytest}"
+                            packagePath = 'dist\\windows\\ovms.zip'
                         }
+                        withEnv(["DOC_PACKAGE_PATH=${packagePath}"]) {
+                          powershell 'Expand-Archive -LiteralPath $env:DOC_PACKAGE_PATH -DestinationPath documentation_tests/package -Force'
+                        }
+                        docBinary = 'documentation_tests\\package'
+                      }
+                      def cmd = "tests\\.venv\\Scripts\\python.exe -m pytest tests/documentation/test_documentation.py ${docFiles} ${docDevices} --doc-work-dir documentation_tests/work --capture=tee-sys --junitxml=documentation_tests_windows.xml"
+                      withEnv(["OVMS_BINARY=${docBinary}"]) {
                         try {
                           // cmd.exe has no pipefail: redirect to the log, keep the exit code, then print the log
                           def exitCode = bat(returnStatus: true, script: "${cmd} > documentation_tests_windows.log 2>&1\nset \"rc=%errorlevel%\"\n@if exist documentation_tests_windows.log type documentation_tests_windows.log\n@exit /b %rc%")
@@ -577,9 +592,11 @@ pipeline {
                               error "Documentation tests windows command failed with exit code ${exitCode}"
                           }
                         } finally {
-                          // Always save artifacts
-                          zip zipFile: 'documentation_tests_windows_logs.zip', glob: 'test_log/**,tests/functional/test_log_build/**', overwrite: true
-                          archiveArtifacts(artifacts: 'documentation_tests_windows_logs.zip,documentation_tests_windows.log', allowEmptyArchive: true)
+                          if (findFiles(glob: 'documentation_tests/work/**/*.log').length > 0) {
+                            zip zipFile: 'documentation_tests/documentation_tests_windows_logs.zip', glob: 'documentation_tests/work/**/*.log', overwrite: true
+                          }
+                          archiveArtifacts(artifacts: 'documentation_tests/work/**/*.log,documentation_tests/documentation_tests_windows_logs.zip,documentation_tests_windows.log,documentation_tests_windows.xml', allowEmptyArchive: true)
+                          junit testResults: 'documentation_tests_windows.xml', allowEmptyResults: true
                         }
                       }
                     }

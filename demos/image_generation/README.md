@@ -230,7 +230,8 @@ docker run -d --rm -p 8000:8000 -v ${HOME}/models:/models:rw \
   openvino/model_server:latest \
     --rest_port 8000 \
     --model_name OpenVINO/stable-diffusion-v1-5-int8-ov \
-    --model_path /models/OpenVINO/stable-diffusion-v1-5-int8-ov
+    --model_path /models/OpenVINO/stable-diffusion-v1-5-int8-ov \
+    --task image_generation
 ```
 :::
 
@@ -240,13 +241,14 @@ docker run -d --rm -p 8000:8000 -v ${HOME}/models:/models:rw \
 ```bat
 ovms --rest_port 8000 ^
   --model_name OpenVINO/stable-diffusion-v1-5-int8-ov ^
-  --model_path c:\models\OpenVINO\stable-diffusion-v1-5-int8-ov
+  --model_path c:\models\OpenVINO\stable-diffusion-v1-5-int8-ov ^
+  --task image_generation
 ```
 :::
 
 ::::
 
-> **NOTE:** The `graph.pbtxt` configuration file is auto-generated at runtime when using `--task image_generation`. You can also customize it manually — see [Image Generation calculator reference](../../docs/image_generation/reference.md) for all available options.
+> **NOTE:** With a local `--model_path`, `--task image_generation` generates the configuration in memory. To use a manually customized `graph.pbtxt` instead, omit `--task`; see the [Image Generation calculator reference](../../docs/image_generation/reference.md) for available options.
 
 
 ## Readiness Check
@@ -634,7 +636,7 @@ docker run -d --rm --user $(id -u):$(id -g) -p 8000:8000 -v $(pwd)/models:/model
     --task image_generation \
     --source_model OpenVINO/stable-diffusion-xl-base-1.0-int8-ov \
     --target_device GPU \
-    --source_loras "xray=DoctorDiffusion/doctor-diffusion-s-xray-xl-lora@DD-xray-v1.safetensors,thepoint=alvdansen/the-point@araminta_k_the_point.safetensors,ukiyo=KappaNeuro/ukiyo-e-art@Ukiyo-e%20Art.safetensors,vector=DoctorDiffusion/doctor-diffusion-s-controllable-vector-art-xl-lora@DD-vector-v2.safetensors,chalk=Norod78/sdxl-chalkboarddrawing-lora@SDXL_ChalkBoardDrawing_LoRA_r8.safetensors"
+    --source_loras "xray=DoctorDiffusion/doctor-diffusion-s-xray-xl-lora@DD-xray-v1.safetensors,thepoint=alvdansen/the-point@araminta_k_the_point.safetensors,ukiyo=KappaNeuro/ukiyo-e-art@Ukiyo-e%20Art.safetensors,vector=DoctorDiffusion/doctor-diffusion-s-controllable-vector-art-xl-lora@DD-vector-v2.safetensors,chalk=Norod78/sdxl-chalkboarddrawing-lora@SDXL_ChalkBoardDrawing_LoRA_r8.safetensors,blend=@xray:0.5+@ukiyo:0.4"
 ```
 :::
 
@@ -648,7 +650,7 @@ ovms --rest_port 8000 ^
   --task image_generation ^
   --source_model OpenVINO/stable-diffusion-xl-base-1.0-int8-ov ^
   --target_device GPU ^
-  --source_loras "xray=DoctorDiffusion/doctor-diffusion-s-xray-xl-lora@DD-xray-v1.safetensors,thepoint=alvdansen/the-point@araminta_k_the_point.safetensors,ukiyo=KappaNeuro/ukiyo-e-art@Ukiyo-e%20Art.safetensors,vector=DoctorDiffusion/doctor-diffusion-s-controllable-vector-art-xl-lora@DD-vector-v2.safetensors,chalk=Norod78/sdxl-chalkboarddrawing-lora@SDXL_ChalkBoardDrawing_LoRA_r8.safetensors"
+  --source_loras "xray=DoctorDiffusion/doctor-diffusion-s-xray-xl-lora@DD-xray-v1.safetensors,thepoint=alvdansen/the-point@araminta_k_the_point.safetensors,ukiyo=KappaNeuro/ukiyo-e-art@Ukiyo-e%20Art.safetensors,vector=DoctorDiffusion/doctor-diffusion-s-controllable-vector-art-xl-lora@DD-vector-v2.safetensors,chalk=Norod78/sdxl-chalkboarddrawing-lora@SDXL_ChalkBoardDrawing_LoRA_r8.safetensors,blend=@xray:0.5+@ukiyo:0.4"
 ```
 :::
 
@@ -799,14 +801,18 @@ for style_name, style_config in styles.items():
 
 ### Blending Multiple Adapters
 
-To blend multiple adapters, define a **composite adapter** at startup using the `@alias:alpha` syntax:
+The server command above defines a **composite adapter** at startup using the `@alias:alpha` syntax:
 
-```bash
+```text
 --source_loras="xray=...,ukiyo=...,blend=@xray:0.5+@ukiyo:0.4"
 ```
 
 Then use the composite alias as the model name:
 ```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:8000/v3", api_key="unused")
+
 response = client.images.generate(
     model="blend",  # activates both xray and ukiyo
     prompt="a cute cat in sunglasses",
@@ -820,6 +826,10 @@ response = client.images.generate(
 
 You can override individual component alphas at request time:
 ```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:8000/v3", api_key="unused")
+
 response = client.images.generate(
     model="blend",
     prompt="a cute cat in sunglasses",

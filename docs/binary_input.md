@@ -28,6 +28,16 @@ curl -L https://raw.githubusercontent.com/openvinotoolkit/model_server/main/demo
 curl -L https://raw.githubusercontent.com/openvinotoolkit/model_server/main/demos/common/python/classes.py -o classes.py
 ```
 
+On Windows:
+
+```bat
+mkdir models
+curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.bin -o models/resnet50.bin
+curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.xml -o models/resnet50.xml
+curl -L https://raw.githubusercontent.com/openvinotoolkit/model_server/main/demos/common/static/images/zebra.jpeg -o zebra.jpeg
+curl -L https://raw.githubusercontent.com/openvinotoolkit/model_server/main/demos/common/python/classes.py -o classes.py
+```
+
 Start OVMS with gRPC and REST endpoints, an NHWC-facing input, and model-specific normalization:
 
 ```bash
@@ -39,7 +49,19 @@ docker run --rm -d -u "$(id -u)" -v "${HOME}/models:/models" -p 9000:9000 -p 800
    --port 9000 --rest_port 8000
 ```
 
-Install `tritonclient[grpc]` and `numpy`, then run this Python client from the directory containing `zebra.jpeg` and `classes.py`:
+On Windows:
+
+```bat
+ovms --model_name resnet --model_path models/resnet50.xml --batch_size 1 --mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" --port 9000 --rest_port 8000
+```
+
+In a separate command prompt, install the client dependencies:
+
+```bat
+pip install "tritonclient[grpc,http]" numpy requests
+```
+
+Then run this Python client from the directory containing `zebra.jpeg` and `classes.py`:
 
 ```python
 import numpy as np

@@ -1,0 +1,868 @@
+#
+# Copyright (c) 2026 Intel Corporation
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+"""Fast, offline checks for the documentation execution layer."""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import types
+from pathlib import Path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from .runner import (REPO_ROOT, CodeBlock, DocumentationRunner, code_blocks, resolve_binary,
+                     shell_commands, shell_example, validate_face_detections)
+from .coverage import coverage_mode
+from .conftest import discover_documents
+from .fixtures import client_python
+from tests.functional.constants.paths import Paths
+
+
+def test_discover_repository_documents(tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / ".gitignore").write_text("ignored/\n", encoding="utf-8")
+    for filename in ("README.md", "docs/guide.md", "demos/demo/README.md", "ignored/private.md",
+                     "external/nested.md", ".github/template.md"):
+        path = tmp_path / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# Document\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(tmp_path / "external")], check=True)
+    assert discover_documents(tmp_path) == ["README.md", "demos/demo/README.md", "docs/guide.md"]
+
+
+@pytest.mark.parametrize("platform", ["linux", "windows"])
+def test_ci_selects_changed_documentation_and_demos(tmp_path, platform):
+    bash = shutil.which("bash")
+    if not bash:
+        pytest.skip("Bash is required for the Jenkins page selector")
+    repo = tmp_path / "work tree"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    for filename in ("docs/changed.md", "docs/deleted.md", "docs/unchanged.md",
+                     "demos/example/README.md", "demos/example/python/client.py",
+                     "demos/other/README.md"):
+        path = repo / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("original\n", encoding="utf-8")
+    git = ["git", "-C", str(repo)]
+    commit = git + ["-c", "user.name=Documentation Test", "-c", "user.email=test@example.invalid",
+                    "-c", "commit.gpgsign=false", "commit", "-q", "-m"]
+    subprocess.run(git + ["add", "."], check=True)
+    subprocess.run(commit + ["base"], check=True)
+    (repo / "docs/changed.md").write_text("changed prose\n", encoding="utf-8")
+    (repo / "docs/deleted.md").unlink()
+    (repo / "demos/example/README.md").write_text("changed demo page\n", encoding="utf-8")
+    (repo / "demos/example/python/client.py").write_text("changed demo\n", encoding="utf-8")
+    (repo / "demos/new").mkdir()
+    (repo / "demos/new/README.md").write_text("new page\n", encoding="utf-8")
+    subprocess.run(git + ["add", "-A"], check=True)
+    subprocess.run(commit + ["changes"], check=True)
+    selector = REPO_ROOT / "ci/check_md_code_changes.sh"
+    changed = subprocess.run(git + ["diff", "--name-only", "HEAD^", "HEAD"],
+                             capture_output=True, text=True, check=True).stdout
+    result = subprocess.run([bash, str(selector), platform], cwd=repo, input=changed,
+                            capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["demos/example/README.md", "demos/new/README.md", "docs/changed.md"]
+    empty = subprocess.run([bash, str(selector), platform], cwd=repo,
+                           input="docs/deleted.md\nsrc/server.cpp\n", capture_output=True, text=True, check=False)
+    assert empty.returncode == 0, empty.stderr
+    assert not empty.stdout
+    invalid = subprocess.run([bash, str(selector), "invalid-platform"], cwd=repo, input=changed,
+                             capture_output=True, text=True, check=False)
+    assert invalid.returncode != 0
+
+
+def test_platform_selection(tmp_path):
+    page = tmp_path / "README.md"
+    page.write_text("```bash\necho linux\n```\n```bat\necho windows\n```\n"
+                    "```console\necho both\n```\n```python\nprint('client')\n```\n"
+                    "```text\nnot executable\n```\n", encoding="utf-8")
+    assert [block.language for block in code_blocks(page, True)] == ["bat", "console", "python"]
+    assert [block.language for block in code_blocks(page, False)] == ["bash", "console", "python"]
+    assert code_blocks(page, True)[0].line == 4
+
+
+def test_myst_platform_blocks(tmp_path):
+    page = tmp_path / "README.md"
+    page.write_text(":::{tab-item} Ubuntu\n```{code}\necho linux\n```\n:::\n"
+                    ":::{tab-item} Windows\n```{code}\necho windows\n```\n:::\n", encoding="utf-8")
+    assert code_blocks(page, True)[0].content == "echo windows"
+    assert code_blocks(page, False)[0].content == "echo linux"
+
+
+def test_named_containers_follow_up_commands(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    runner.container_names["ovms"] = "owned-container"
+    assert runner._prepare_command("docker stop ovms") == "docker stop owned-container"
+
+
+def test_server_replacement_preserves_supporting_services(tmp_path, monkeypatch):
+    class Background:
+        def kill(self, **kwargs):
+            raise AssertionError("Supporting process must survive an OVMS replacement")
+
+    runner = DocumentationRunner(tmp_path)
+    runner.containers = ["model", "mcp"]
+    runner.server_containers = {"model"}
+    background = Background()
+    runner.processes = [background]
+    commands = []
+    monkeypatch.setattr(
+        subprocess, "run",
+        lambda command, **kwargs: (commands.append(command) or
+                                   subprocess.CompletedProcess(command, 0, stdout="container log\n", stderr="")),
+    )
+    runner._stop_servers()
+    assert commands == [["docker", "logs", "model"], ["docker", "rm", "-f", "model"]]
+    assert runner.containers == ["mcp"]
+    assert runner.processes == [background]
+    assert "container log" in (tmp_path / "docker-model.log").read_text(encoding="utf-8")
+
+
+def test_embedded_output_is_not_executed(tmp_path):
+    page = tmp_path / "README.md"
+    page.write_text("```console\npython client.py --help\nusage: client.py [-h]\n"
+                    "options:\n  -h show help\n```", encoding="utf-8")
+    block = code_blocks(page, True)[0]
+    assert block.content == "python client.py --help"
+    assert block.expected.startswith("usage:")
+    assert shell_example("[INFO] server loaded")[0] == ""
+
+
+def test_directory_tree_is_not_command_output(tmp_path):
+    page = tmp_path / "README.md"
+    page.write_text("```console\nmkdir model\n```\nDirectory structure:\n"
+                    "```console\nmodel\n└── 1\n    └── model.xml\n```\n", encoding="utf-8")
+    blocks = code_blocks(page, True)
+    assert len(blocks) == 1
+    assert not blocks[0].expected
+
+
+def test_windows_xcopy_is_a_command():
+    content = "xcopy /s /e /q /y ..\\source .\\destination\\"
+    assert shell_example(content, windows=True)[0] == content
+    assert list(shell_commands(content + "\necho done", windows=True)) == [content, "echo done"]
+
+
+def test_windows_quoted_directory_with_trailing_backslash():
+    command = 'if not exist "c:\\models\\audio\\" mkdir "c:\\models\\audio"'
+    assert list(shell_commands(command + "\necho done", windows=True)) == [command, "echo done"]
+    assert shell_example(command + "\necho done", windows=True)[0] == command + "\necho done"
+
+
+def test_windows_embedded_python_is_a_command():
+    command = r"ovms\python\python -m pip install -r requirements.txt"
+    assert shell_example(command, windows=True) == (command, "")
+
+
+def test_mcpo_is_recognized_as_command():
+    content = "pip install mcpo\npip install mcp_weather_server\nmcpo --port 9000 -- python -m mcp_weather_server"
+    assert shell_example(content, windows=True) == (content, "")
+
+
+def test_export_examples_keep_options_on_windows():
+    page = REPO_ROOT / "demos/common/export_models/README.md"
+    blocks = code_blocks(page, windows=True)
+    for option in ("--truncate", "--num_streams 2", "--max_resolution 2048x2048"):
+        assert any("export_model.py" in block.content and option in block.content and
+                   "--source_model" in block.content for block in blocks)
+
+
+def test_mcpo_runs_as_managed_background_service(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path)
+    commands = []
+
+    class ProcessStub:
+        def get_exitcode(self):
+            return None
+
+    class Connection:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(runner, "_background", lambda command: commands.append(command) or ProcessStub())
+    monkeypatch.setattr("tests.documentation.runner.socket.create_connection", lambda *args, **kwargs: Connection())
+    runner.run_block(CodeBlock("console", "mcpo --port 9000 -- python -m mcp_weather_server", 1))
+    assert len(commands) == 1
+    assert f'--port {runner.ports["9000"]}' in commands[0]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows shell environment")
+def test_windows_shell_path_updates_server_environment(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    runner._run('set "PATH=C:\\doc-test;%PATH%"')
+    assert runner.env["PATH"].startswith("C:\\doc-test;")
+    assert runner.server_env["PATH"] == runner.env["PATH"]
+    assert "Path" not in runner.server_env
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows shell environment")
+def test_windows_setupvars_path_does_not_duplicate_environment_key(tmp_path):
+    binary = tmp_path / "ovms.exe"
+    binary.touch()
+    (tmp_path / "setupvars.bat").write_text('@echo off\nset "PATH=C:\\old-package;%PATH%"\n', encoding="utf-8")
+    runner = DocumentationRunner(tmp_path, binary=binary)
+    assert [key for key in runner.server_env if key.upper() == "PATH"] == ["PATH"]
+    runner._run('set "PATH=C:\\new-package;%PATH%"')
+    assert [key for key in runner.server_env if key.upper() == "PATH"] == ["PATH"]
+    assert runner.server_env["PATH"].startswith("C:\\new-package;")
+
+
+def test_existing_coverage_is_preserved():
+    assert coverage_mode("demos/continuous_batching/scaling/README.md", True) == "sanity"
+    assert coverage_mode("demos/continuous_batching/scaling/README.md", False) == "scaling"
+    assert coverage_mode("demos/audio/README.md", True) == "audio"
+    assert coverage_mode("demos/continuous_batching/accuracy/README.md", False) == "sanity"
+    assert coverage_mode("demos/omni/README.md", False) == "sanity"
+    assert coverage_mode("docs/windows_service.md", True) == "manual"
+    assert coverage_mode("docs/windows_developer_guide.md", True) == "manual"
+    assert coverage_mode("docs/deploying_server_baremetal.md", True) == "manual"
+    assert coverage_mode("extras/llama_swap/README.md", True) == "manual"
+    assert coverage_mode("docs/test_optimum/ovms/thirdparty-licenses/protobuf-README.md", True) == "excluded"
+
+
+def test_optimum_requirements_use_repository_root():
+    assert Path(Paths.LLM_EXPORT_MODELS_REQUIREMENTS).resolve() == (
+        REPO_ROOT / "demos/common/export_models/requirements.txt"
+    ).resolve()
+
+
+def test_windows_model_paths_stay_in_workspace(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path)
+    runner.windows = True
+    commands = []
+    monkeypatch.setattr(runner, "_run", commands.append)
+    runner.run_block(CodeBlock("console", "echo C:/models/config.json c:\\models\\config.json c:/models-other", 1))
+    assert commands == [f"echo {(tmp_path / 'models').as_posix()}/config.json "
+                        f"{(tmp_path / 'models').as_posix()}\\config.json c:/models-other"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows cmd syntax")
+@pytest.mark.parametrize("suffix", ["", r"\cache", r"\cache\nested"])
+def test_windows_conditional_model_directory_handles_spaces(tmp_path, suffix):
+    runner = DocumentationRunner(tmp_path / "work directory")
+    runner.run_block(CodeBlock("bat", f'if not exist c:\\models{suffix} mkdir c:\\models{suffix}', 1))
+    assert (runner.work_dir / "models" / suffix.lstrip("\\")).is_dir()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows cmd syntax")
+def test_image_generation_npu_block_creates_cache_directory(tmp_path, monkeypatch):
+    page = REPO_ROOT / "demos/image_generation/README.md"
+    block = next(block for block in code_blocks(page, windows=True)
+                 if "--target_device \"NPU NPU NPU\"" in block.content)
+    runner = DocumentationRunner(tmp_path / "work directory")
+    commands = []
+    monkeypatch.setattr(runner, "_start_binary", commands.append)
+    runner.run_block(block)
+    assert (runner.work_dir / "models" / "cache").is_dir()
+    assert len(commands) == 1
+    assert '--target_device "NPU NPU NPU"' in commands[0]
+
+
+def test_image_generation_local_model_uses_fresh_configuration():
+    page = REPO_ROOT / "demos/image_generation/README.md"
+    for windows in (True, False):
+        blocks = code_blocks(page, windows=windows)
+        block = next(block for block in blocks if "Option 2. Serving a pre-downloaded model" in block.section
+                     and "--model_path" in block.content)
+        assert "--task image_generation" in block.content
+
+
+def test_image_generation_blend_examples_are_self_contained(monkeypatch):
+    page = REPO_ROOT / "demos/image_generation/README.md"
+    requests = []
+    class Client:
+        def __init__(self, **kwargs):
+            self.images = self
+
+        def generate(self, **kwargs):
+            requests.append(kwargs)
+
+    monkeypatch.setitem(sys.modules, "openai", types.SimpleNamespace(OpenAI=Client))
+    for windows in (True, False):
+        blocks = code_blocks(page, windows=windows)
+        deployment = next(block for block in blocks if "--source_loras" in block.content)
+        assert "blend=@xray:0.5+@ukiyo:0.4" in deployment.content
+        examples = [block for block in blocks if block.language == "python" and 'model="blend"' in block.content]
+        assert len(examples) == 2
+        for block in examples:
+            exec(compile(block.content, str(page), "exec"), {})
+    assert len(requests) == 4
+    assert all(request["model"] == "blend" for request in requests)
+
+
+def test_windows_windows_pull_path_is_not_unix(tmp_path):
+    page = Path(REPO_ROOT) / "docs/pull_optimum_cli.md"
+    text = page.read_text(encoding="utf-8")
+    windows_section = text[text.index("## Pulling the models"):text.index("Check [parameters page")]
+    concrete_paths = re.findall(r"(?m)^ovms .*model_repository_path ([^\s]+)", windows_section)
+    concrete_paths = [path for path in concrete_paths if not path.startswith("<")]
+    assert concrete_paths
+    assert "/models" not in concrete_paths
+    assert all(path.lower().startswith("c:") for path in concrete_paths)
+
+
+def test_windows_unix_style_repository_path_is_isolated(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path)
+    runner.windows = True
+    commands = []
+    monkeypatch.setattr(runner, "_start_binary", commands.append)
+    runner.run_block(CodeBlock("bat", "ovms --pull --model_repository_path /models --source_model model", 1))
+    assert f'--model_repository_path "{tmp_path / "models"}"' in commands[0]
+
+
+@pytest.mark.parametrize("command", ["winget install mediamtx --silent", r".\ovms\install_ovms_service.bat"])
+def test_windows_system_installation_is_not_run(tmp_path, monkeypatch, command):
+    runner = DocumentationRunner(tmp_path)
+    runner.windows = True
+    monkeypatch.setattr(runner, "_run", lambda value: pytest.fail(f"Executed installer: {value}"))
+    if "winget install mediamtx" in command:
+        monkeypatch.setattr("tests.documentation.runner.shutil.which", lambda *args, **kwargs: None)
+    with pytest.raises(ValueError, match="isolated privileged host"):
+        runner.run_block(CodeBlock("bat", command, 1))
+
+
+def test_preinstalled_mediamtx_needs_no_installer(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path)
+    runner.windows = True
+    monkeypatch.setattr("tests.documentation.runner.shutil.which", lambda *args, **kwargs: "mediamtx.exe")
+    monkeypatch.setattr(runner, "_run", lambda value: pytest.fail(f"Executed installer: {value}"))
+    runner.run_block(CodeBlock("bat", "winget install mediamtx --silent", 1))
+
+
+def test_existing_benchmark_smoke_limits(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    command = runner._prepare_command("python benchmark_serving.py --num-prompts 6000 --limit 100")
+    assert "--num-prompts 2" in command
+    assert "--limit 2" in command
+
+
+def test_embeddings_commands_use_test_workspace(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    command = runner._prepare_command("python download_ir_with_tokenizer.py --model_id thenlper/gte-small")
+    assert f'--output_dir "{tmp_path / "models"}"' in command
+    explicit = runner._prepare_command("python download_ir_with_tokenizer.py --output_dir custom")
+    assert explicit.count("--output_dir") == 1
+    assert shell_example("mteb run -m model -t task")[0] == "mteb run -m model -t task"
+
+
+def test_device_sections_are_selected(tmp_path, monkeypatch):
+    page = tmp_path / "README.md"
+    page.write_text("# Demo\n## CPU\n```console\necho cpu\n```\n"
+                    "## GPU\n```console\necho gpu\n```", encoding="utf-8")
+    runner = DocumentationRunner(tmp_path)
+    runner.device = "CPU"
+    blocks = []
+    monkeypatch.setattr(runner, "run_block", blocks.append)
+    runner.run_document(page)
+    assert len(blocks) == 1
+    assert "echo cpu" in blocks[0].content
+
+
+def test_existing_illustrative_python_exclusion(tmp_path, monkeypatch):
+    page = tmp_path / "README.md"
+    page.write_text("```console\necho command\n```\n```python\nillustrative_code()\n```\n", encoding="utf-8")
+    runner = DocumentationRunner(tmp_path)
+    runner.include_python = False
+    blocks = []
+    monkeypatch.setattr(runner, "run_block", blocks.append)
+    assert runner.run_document(page) == 1
+    assert blocks[0].language == "console"
+
+
+def test_local_source_resolution():
+    from .runner import REPO_ROOT
+    source = DocumentationRunner._local_source(
+        "https://raw.githubusercontent.com/openvinotoolkit/model_server/main/"
+        "demos/common/export_models/export_model.py")
+    assert source == REPO_ROOT / "demos/common/export_models/export_model.py"
+
+
+def test_docker_pull_is_synchronous(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path, image="local/ovms:test")
+    runner.device = "CPU"
+    commands = []
+    monkeypatch.setattr(runner, "_run", commands.append)
+    runner.run_block(CodeBlock("bash", "docker run --rm openvino/model_server:latest --pull "
+                              "--source_model OpenVINO/model", 1))
+    assert commands == ["docker run --rm local/ovms:test --pull --source_model OpenVINO/model --target_device CPU"]
+    assert not runner.containers
+
+
+def test_shell_state_survives_commands(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    (tmp_path / "subdirectory").mkdir()
+    assignment = "set DOC_VALUE=retained" if runner.windows else "export DOC_VALUE=retained"
+    runner._run(f"cd subdirectory && {assignment}")
+    runner.run_block(CodeBlock("python", "import os\nassert os.environ['DOC_VALUE'] == 'retained'", 1))
+    assert runner.cwd == tmp_path / "subdirectory"
+    assert not (tmp_path / ".shell-state/environment").exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows batch invocation")
+def test_batch_file_returns_to_runner(tmp_path):
+    script = tmp_path / "setup.bat"
+    script.write_text("@echo off\nset DOC_BATCH_VALUE=ready\n", encoding="utf-8")
+    runner = DocumentationRunner(tmp_path)
+    runner._run("setup.bat")
+    assert runner.env["DOC_BATCH_VALUE"] == "ready"
+
+
+def test_multiline_shell_arguments():
+    content = "curl http://localhost:8000 -d '{\n  \"input\": \"hello\"\n}'\necho done"
+    commands = list(shell_commands(content))
+    assert len(commands) == 2
+    assert '"input"' in commands[0]
+
+
+def test_output_mismatch_fails(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    with pytest.raises(AssertionError, match="Expected output not found"):
+        runner.run_block(CodeBlock("console", "echo actual", 1, "expected"))
+
+
+def test_expected_output_whitespace(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    runner.run_block(CodeBlock("console", "echo usage: client.py [-h]", 1,
+                              "usage: client.py [-h]\noptional arguments:"))
+
+
+def test_expected_output_windows_paths(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    command = "echo results\\1_0.jpg" if runner.windows else "printf 'results\\\\1_0.jpg\\n'"
+    runner.run_block(CodeBlock("console", command, 1, "results/1_0.jpg"))
+
+
+def test_expected_array_column_padding(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    runner.run_block(CodeBlock("console", "echo detection 9 0.56628066 0.13994816", 1,
+                              "detection 9    0.566281   0.13994813"))
+
+
+def test_face_detection_boxes_are_checked():
+    expected = "['one.jpeg']\nx_min 1\ny_min 2\nx_max 5\ny_max 6\nsaving result to result.jpg"
+    validate_face_detections(expected, expected)
+    with pytest.raises(AssertionError, match="Incorrect bounding box"):
+        validate_face_detections(expected, expected.replace("x_min 1", "x_min 4"))
+
+
+def test_face_detection_checks_output_files(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path)
+    output = "['one.jpeg']\nx_min 1\ny_min 2\nx_max 5\ny_max 6\nsaving result to result.jpg"
+
+    def run(command):
+        runner.last_output = output
+
+    monkeypatch.setattr(runner, "_run", run)
+    block = CodeBlock("console", "python face_detection.py --output_dir results", 1, output)
+    with pytest.raises(AssertionError, match="result images"):
+        runner.run_block(block)
+    (tmp_path / "result.jpg").touch()
+    runner.run_block(block)
+
+
+def test_ports_are_shared_with_clients(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    server = runner._assign_ports("ovms --rest_port 8000")
+    client = runner._assign_ports("curl http://localhost:8000/v1/models")
+    assert server.endswith(runner.ports["8000"])
+    assert f'localhost:{runner.ports["8000"]}' in client
+
+
+def test_inline_python_uses_assigned_ports(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    runner.ports["8000"] = "12345"
+    runner.run_block(CodeBlock("python", "url = 'http://localhost:8000/v1'\n"
+                              "assert url.endswith(':12345/v1')", 1))
+
+
+def test_python_execution_and_failure(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    try:
+        runner.run_block(CodeBlock("python", "from pathlib import Path\nPath('ran').touch()", 1))
+        assert (tmp_path / "ran").is_file()
+        with pytest.raises(AssertionError, match="Command failed"):
+            runner.run_block(CodeBlock("python", "raise RuntimeError('example failure')", 1))
+    finally:
+        runner.close()
+
+
+def test_refreshes_extracted_python_package(tmp_path):
+    package = tmp_path / "ovms"
+    package.mkdir()
+    python_dir = package / "python"
+    (python_dir / "Lib" / "site-packages").mkdir(parents=True)
+    (python_dir / "Scripts").mkdir()
+    binary = package / "ovms.exe"
+    binary.touch()
+    (package / "setupvars.bat").write_text("@echo off\n", encoding="utf-8")
+    runner = DocumentationRunner(tmp_path)
+    runner.binary = tmp_path / "supplied.exe"
+    runner.cwd = tmp_path
+    runner.server_env["PYTHONHOME"] = "old-package"
+    runner.server_env["PYTHONPATH"] = "old-package"
+    runner._refresh_package_binary()
+    assert runner.binary == binary
+    assert runner.package_binary == binary
+    assert "PYTHONHOME" not in runner.server_env
+    assert "PYTHONPATH" not in runner.server_env
+    assert str(package / "python" / "Scripts") in runner.server_env["PATH"]
+
+
+def test_refreshes_extracted_python_package_without_setupvars(tmp_path):
+    package = tmp_path / "ovms"
+    python_dir = package / "python"
+    (python_dir / "Lib" / "site-packages").mkdir(parents=True)
+    (python_dir / "Scripts").mkdir()
+    binary = package / "ovms.exe"
+    binary.touch()
+
+    runner = DocumentationRunner(tmp_path)
+    runner.binary = tmp_path / "supplied.exe"
+    runner.cwd = tmp_path
+    runner._refresh_package_binary()
+
+    assert runner.binary == binary
+    assert runner.package_binary == binary
+    assert "PYTHONHOME" not in runner.server_env
+
+
+def test_binary_directory(tmp_path):
+    binary = tmp_path / "ovms.exe"
+    binary.touch()
+    assert resolve_binary(tmp_path) == binary
+    with pytest.raises(ValueError, match="not found"):
+        resolve_binary(tmp_path / "missing")
+
+
+def test_virtual_environment_commands(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path)
+    commands = []
+    monkeypatch.setattr(runner, "_run", commands.append)
+    runner.run_block(CodeBlock("console", "pip install openai\npython client.py", 1))
+    assert commands == [f'"{sys.executable}" -m pip install openai',
+                        f'"{sys.executable}" client.py']
+
+
+def test_demo_installs_are_isolated(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    interpreter = tmp_path / "client/python.exe"
+    runner.client_environment = lambda: interpreter
+    assert runner._prepare_command("pip install numpy") == f'"{interpreter}" -m pip install numpy'
+    assert runner.client_python == interpreter
+    assert runner._prepare_command("python client.py") == f'"{interpreter}" client.py'
+
+
+def test_client_python_override():
+    from .runner import REPO_ROOT
+    page = REPO_ROOT / "demos/image_classification_with_string_output/README.md"
+    assert client_python(page, "custom-python") == "custom-python"
+
+
+def test_selected_device_is_used_for_direct_models(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    runner.device = "GPU"
+    assert runner._prepare_command("ovms --source_model OpenVINO/model").endswith("--target_device GPU")
+    assert runner._prepare_command("ovms --config_path config.json") == "ovms --config_path config.json"
+
+
+def test_automatic_device_selection_is_not_overridden(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    assert runner.device == "AUTO"
+    assert runner._prepare_command("ovms --source_model OpenVINO/model") == (
+        "ovms --source_model OpenVINO/model"
+    )
+
+
+def test_person_vehicle_demo_is_bounded_for_documentation(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    command = runner._prepare_command(
+        'python person_vehicle_bike_detection.py -n model -l data -o output -d 1024 -c 0'
+    )
+    assert command.endswith("--limit_frames 30")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows WinGet layout")
+def test_winget_mediamtx_link_is_added_to_runner_path(tmp_path, monkeypatch):
+    links = tmp_path / "Microsoft" / "WinGet" / "Links"
+    links.mkdir(parents=True)
+    (links / "mediamtx.exe").touch()
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+
+    runner = DocumentationRunner(tmp_path / "work")
+
+    assert str(links) in runner.env["PATH"].split(os.pathsep)
+    assert shutil.which("mediamtx", path=runner.env["PATH"]).lower() == str(
+        links / "mediamtx.exe"
+    ).lower()
+
+
+def test_package_python_home_is_server_only(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path)
+    setupvars = tmp_path / "setupvars.bat"
+    setupvars.write_text("@echo off\nset PYTHONHOME=embedded-package-python\n", encoding="utf-8")
+    runner._run(f'call "{setupvars}"')
+    assert "PYTHONHOME" not in runner.env
+    assert runner.server_env["PYTHONHOME"] == "embedded-package-python"
+
+
+def test_client_python_home_is_isolated(tmp_path, monkeypatch):
+    monkeypatch.setenv("PYTHONHOME", "embedded-python")
+    runner = DocumentationRunner(tmp_path)
+    assert "PYTHONHOME" not in runner.env
+    runner.server_env["PYTHONHOME"] = "server-python"
+    runner.run_block(CodeBlock("python", "print('isolated client')", 1))
+
+
+def test_process_cleanup(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"],
+                               start_new_session=sys.platform != "win32")
+    runner.servers.append(process)
+    runner.close()
+    assert process.poll() is not None
+
+
+def test_execution_log_records_commands_and_output(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    runner._run("echo transcript output")
+
+    transcript = runner.execution_log.read_text(encoding="utf-8")
+    assert "0001 COMMAND" in transcript
+    assert "Command: echo transcript output" in transcript
+    assert "Status: 0" in transcript
+    assert "transcript output" in transcript
+
+
+def test_execution_log_includes_complete_server_log_on_close(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    server_log = tmp_path / "ovms-0.log"
+    server_log.write_text("OVMS startup\nOVMS shutdown\n", encoding="utf-8")
+    runner.server_log_paths.append(server_log)
+
+    runner.close()
+
+    transcript = runner.execution_log.read_text(encoding="utf-8")
+    assert "COMPLETE OVMS LOG: ovms-0.log" in transcript
+    assert "OVMS startup\nOVMS shutdown" in transcript
+
+
+def make_cached_model(directory):
+    directory.mkdir(parents=True)
+    (directory / "config.json").write_text("{}", encoding="utf-8")
+    (directory / "openvino_model.xml").write_text("<model/>", encoding="utf-8")
+    (directory / "openvino_model.bin").write_bytes(b"model weights")
+    (directory / "graph.pbtxt").write_text("shared graph", encoding="utf-8")
+
+
+def test_generative_cache_uses_shared_repository_directly(tmp_path, monkeypatch):
+    cache = tmp_path / "shared models"
+    cached = cache / "OpenVINO" / "model-int4-ov"
+    make_cached_model(cached)
+    runner = DocumentationRunner(tmp_path / "work", model_cache=cache)
+    commands = []
+    monkeypatch.setattr(runner, "_start_binary", commands.append)
+    runner._start_cached_binary("ovms --pull --source_model OpenVINO/model-int4-ov "
+                                "--task text_generation --model_repository_path models")
+    assert str(cache) in commands[0]
+    assert not (runner.work_dir / "models").exists()
+    assert "Status: direct" in runner.execution_log.read_text(encoding="utf-8")
+    followup = runner._prepare_command(
+        r"ovms --add_to_config --config_path models\config.json --model_path OpenVINO\model-int4-ov --model_name model"
+    )
+    assert str(cached) in followup
+    assert r"models\config.json" in followup
+
+
+def test_image_generation_cache_uses_shared_repository_and_local_model(tmp_path, monkeypatch):
+    cache = tmp_path / "shared models"
+    runner = DocumentationRunner(tmp_path / "work", model_cache=cache)
+    runner.windows = True
+    commands = []
+    monkeypatch.setattr(runner, "_start_binary", commands.append)
+    runner.run_block(CodeBlock("bat", r"ovms --source_model OpenVINO/model-ov --task image_generation "
+                               r"--model_repository_path c:\models --source_loras example", 1))
+    runner.run_block(CodeBlock("bat", r"ovms --model_path c:\models\OpenVINO\model-ov "
+                               r"--task image_generation", 2))
+    assert f'--model_repository_path "{cache}"' in commands[0]
+    assert f'--model_path "{cache / "OpenVINO" / "model-ov"}"' in commands[1]
+    assert not (runner.work_dir / "models" / "OpenVINO").exists()
+
+
+def test_docker_image_generation_cache_handles_lora_and_local_model(tmp_path):
+    cache = tmp_path / "shared models"
+    runner = DocumentationRunner(tmp_path / "work", model_cache=cache)
+    runner.windows = False
+    command = ("docker run -v $(pwd)/models:/models/:rw openvino/model_server:latest "
+               "--source_model OpenVINO/model-ov --task image_generation "
+               "--model_repository_path /models/ --source_loras example")
+    prepared = runner._prepare_command(command)
+    assert str(cache) in prepared
+    assert "--model_repository_path /ovms-doc-cache" in prepared
+    runner._run_cached_model(prepared, lambda command: None, cache)
+    followup = runner._prepare_command(
+        "docker run -v $(pwd)/models:/models:rw openvino/model_server:latest "
+        "--model_path /models/OpenVINO/model-ov --task image_generation")
+    assert "--model_path /ovms-doc-cache/OpenVINO/model-ov" in followup
+
+
+def test_generative_cache_reuses_same_repository_across_pages(tmp_path, monkeypatch):
+    cache = tmp_path / "cache"
+    first = DocumentationRunner(tmp_path / "first", model_cache=cache)
+    cached = cache / "OpenVINO" / "model-int4-ov"
+    commands = []
+    def first_start(command):
+        commands.append(command)
+        make_cached_model(cached)
+    monkeypatch.setattr(first, "_start_binary", first_start)
+    command = "ovms --pull --source_model OpenVINO/model-int4-ov --model_repository_path models"
+    first._start_cached_binary(command)
+    second = DocumentationRunner(tmp_path / "second", model_cache=cache)
+    monkeypatch.setattr(second, "_start_binary", commands.append)
+    second._start_cached_binary(command)
+    assert len(commands) == 2
+    assert all(str(cache) in executed for executed in commands)
+    assert cached.joinpath("graph.pbtxt").read_text(encoding="utf-8") == "shared graph"
+    assert not (first.work_dir / "models").exists()
+    assert not (second.work_dir / "models").exists()
+
+
+def test_generative_cache_does_not_redirect_overwrite(tmp_path, monkeypatch):
+    cache = tmp_path / "cache"
+    cached = cache / "OpenVINO" / "model-int4-ov"
+    make_cached_model(cached)
+    runner = DocumentationRunner(tmp_path / "work", model_cache=cache)
+    commands = []
+    monkeypatch.setattr(runner, "_start_binary", commands.append)
+    base = "ovms --pull --source_model OpenVINO/model-int4-ov --model_repository_path models"
+    runner._start_cached_binary(base + " --overwrite_models")
+    assert commands == [base + " --overwrite_models"]
+    assert not (runner.work_dir / "models").exists()
+    assert cached.joinpath("graph.pbtxt").read_text(encoding="utf-8") == "shared graph"
+
+
+@pytest.mark.parametrize("mount", ["${HOME}/models", "$(pwd)/models", "$PWD/models"])
+def test_docker_generative_cache_uses_shared_mount_and_local_config(tmp_path, monkeypatch, mount):
+    cache = tmp_path / "shared models"
+    cached = cache / "OpenVINO" / "model-int4-ov"
+    make_cached_model(cached)
+    runner = DocumentationRunner(tmp_path / "page with spaces", image="local/ovms:test", model_cache=cache)
+    runner.windows = False
+    commands = []
+    monkeypatch.setattr(runner, "_run", commands.append)
+    runner.run_block(CodeBlock("bash", f"docker run --rm -v {mount}:/models:rw "
+                               "openvino/model_server:latest --pull --task text_generation "
+                               "--source_model OpenVINO/model-int4-ov --model_repository_path /models", 1))
+    assert not (runner.work_dir / "models" / "OpenVINO").exists()
+    assert str(runner.work_dir / "models") in commands[0]
+    assert str(cache) in commands[0]
+    assert cached.joinpath("graph.pbtxt").read_text(encoding="utf-8") == "shared graph"
+    followup = runner._prepare_command(f"docker run -v {mount}:/models openvino/model_server:latest "
+                                       "--add_to_config --config_path /models/config.json "
+                                       "--model_path OpenVINO/model-int4-ov --model_name model")
+    assert str(runner.work_dir / "models") in followup
+    assert str(cache) in followup
+    assert "--config_path /models/config.json" in followup
+    assert "--model_path /ovms-doc-cache/OpenVINO/model-int4-ov" in followup
+    other_model = runner._prepare_command(f"docker run -v {mount}:/models openvino/model_server:latest "
+                                          "--pull --source_model OpenVINO/other-ov "
+                                          "--model_repository_path /models --task embeddings")
+    assert "--model_repository_path /models" in other_model
+    runner._run_cached_model(other_model, commands.append, cache)
+    assert "OpenVINO/other-ov" not in runner.cached_models
+    other_config = runner._prepare_command(f"docker run -v {mount}:/models openvino/model_server:latest "
+                                           "--add_to_config --config_path /models/config.json "
+                                           "--model_path OpenVINO/other-ov --model_name other")
+    assert "--model_path OpenVINO/other-ov" in other_config
+
+
+def test_unrelated_docker_model_mount_is_not_rewritten(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    command = "docker run -v ${HOME}/models:/models openvino/model_server:latest --model_path /models/model"
+    assert runner._prepare_command(command) == command
+
+
+def test_rest_readiness_requires_models():
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"data": []}')
+
+        def log_message(self, format, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            assert DocumentationRunner._rest_ready(server.server_port, False)
+            assert not DocumentationRunner._rest_ready(server.server_port, True)
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def test_rest_readiness_uses_rest_port(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path)
+    visited = []
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def connect(address, timeout):
+        visited.append(address)
+        return Connection()
+
+    monkeypatch.setattr("tests.documentation.runner.socket.create_connection", connect)
+    monkeypatch.setattr(runner, "_rest_ready", lambda port, require_model, model: port == 8000)
+    runner._wait_for_server("ovms --port 9000 --rest_port 8000")
+    assert visited == [("127.0.0.1", 8000)]
+
+
+def test_rest_readiness_checks_named_model():
+    requested_paths = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requested_paths.append(self.path)
+            self.send_response(404 if "/models/" in self.path else 200)
+            self.end_headers()
+
+        def log_message(self, format, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            assert not DocumentationRunner._rest_ready(server.server_port, False, "age_gender")
+            assert "/v2/models/age_gender/ready" in requested_paths
+        finally:
+            server.shutdown()
+            thread.join()

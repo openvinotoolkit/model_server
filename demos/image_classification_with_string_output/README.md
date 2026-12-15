@@ -33,7 +33,7 @@ on every shell that will start OpenVINO Model Server.
 
 And start Model Server using the following command:
 ```bat
-ovms --model_name mobile_net --model_path model/ --rest_port 8000
+ovms --model_name mobile_net --model_path model/ --rest_port 8000 --target_device CPU
 ```
 
 ## Send request

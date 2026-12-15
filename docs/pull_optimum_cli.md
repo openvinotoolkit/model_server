@@ -15,10 +15,10 @@ mkdir models
 ## Add optimum-cli to OVMS installation on windows
 
 ```bat
-curl -L https://github.com/openvinotoolkit/model_server/releases/download/v2026.4.0/ovms_windows_2026.4.0_python_on.zip -o ovms.zip
+curl -L https://github.com/openvinotoolkit/model_server/releases/download/v2026.5.1/ovms_windows.zip -o ovms.zip
 tar -xf ovms.zip
-ovms\setupvars.bat
 ovms\python\python -m pip install -r https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/export_models/requirements.txt
+set "PATH=%CD%\ovms;%CD%\ovms\python\Scripts;%PATH%"
 ```
 Then use the ovms cli commands described in `Pulling the models` section
 
@@ -47,7 +47,7 @@ ovms --pull --source_model <model_name_in_HF> --model_repository_path <model_rep
 Example for pulling `Qwen/Qwen3-4B`:
 
 ```bat
-ovms --pull --source_model "Qwen/Qwen3-4B" --model_repository_path /models --model_name Qwen3-4B --target_device CPU --task text_generation --weight-format int8 
+ovms --pull --source_model "Qwen/Qwen3-4B" --model_repository_path c:\models --model_name Qwen3-4B --target_device CPU --task text_generation --weight-format int8
 ```
 ::::{tab-set}
 :::{tab-item} With Docker
@@ -65,7 +65,7 @@ docker run -u $(id -u):$(id -g) -e HF_HOME=/tmp -e TORCHINDUCTOR_CACHE_DIR=/tmp/
 **Required:** OpenVINO Model Server package - see [deployment instructions](./deploying_server_baremetal.md) for details.
 
 ```bat
-ovms --pull --source_model "Qwen/Qwen3-4B" --model_repository_path /models --model_name Qwen3-4B --task text_generation --weight-format int8
+ovms --pull --source_model "Qwen/Qwen3-4B" --model_repository_path c:\models --model_name Qwen3-4B --task text_generation --weight-format int8
 ```
 :::
 ::::

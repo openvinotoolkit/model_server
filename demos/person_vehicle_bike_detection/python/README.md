@@ -55,6 +55,7 @@ python person_vehicle_bike_detection.py --help
 | -f FILE, --file FILE | Path to the video file |
 | -i IP, --ip IP| IP address of the ovms|
 | -p PORT, --port PORT | Port of the ovms |
+| --limit_frames LIMIT_FRAMES | Maximum frames to process before exiting; `0` (default) means no limit |
 
 ### Using with video file
 
