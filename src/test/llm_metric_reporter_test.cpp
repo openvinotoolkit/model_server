@@ -16,13 +16,17 @@
 #include <future>
 #include <limits>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include <spdlog/sinks/ostream_sink.h>
 
+#include "src/logging.hpp"
 #include "src/metrics/llm_metric_reporter.hpp"
 #include "src/metrics/metric.hpp"
 #include "src/metrics/metric_config.hpp"
@@ -48,6 +52,53 @@ protected:
             StatusCode::OK);
     }
 };
+
+class LLMMetricsLoggingTest : public LLMMetricsTest {
+protected:
+    std::ostringstream logs;
+    std::shared_ptr<spdlog::logger> previousLogger;
+
+    void SetUp() override {
+        LLMMetricsTest::SetUp();
+        auto sink = std::make_shared<spdlog::sinks::ostream_sink_mt>(logs);
+        auto logger = std::make_shared<spdlog::logger>("llm_metric_test", sink);
+        logger->set_pattern("[%l] %v");
+        logger->set_level(spdlog::level::debug);
+        previousLogger = std::exchange(llm_calculator_logger, logger);
+    }
+    void TearDown() override {
+        llm_calculator_logger = std::move(previousLogger);
+    }
+};
+
+TEST_F(LLMMetricsLoggingTest, DisabledMetricsDoNotLogAvailableFamilies) {
+    config.metricsEnabled = false;
+    LLMMetricReporter reporter(&config, &registry, "model", "llm");
+    EXPECT_THAT(logs.str(), Not(HasSubstr("Available metric families")));
+}
+
+TEST_F(LLMMetricsLoggingTest, AvailableFamiliesLoggedOnceAtInitialization) {
+    LLMMetricReporter reporter(&config, &registry, "model", "llm");
+    for (size_t index = 0; index < 32; ++index) {
+        reporter.setScheduledRequests(index);
+    }
+    const std::string output = logs.str();
+    const std::string message = "Available metric families";
+    const size_t messagePosition = output.find(message);
+    ASSERT_NE(messagePosition, std::string::npos);
+    EXPECT_EQ(output.find(message, messagePosition + message.size()), std::string::npos);
+    EXPECT_THAT(output, HasSubstr("[Graph: model, Node: llm]"));
+    EXPECT_THAT(output, HasSubstr(ALL_LLM_METRICS_PRESET));
+    for (const auto& family : MetricConfig::getLLMMetricFamilies()) {
+        EXPECT_THAT(output, HasSubstr(family));
+    }
+}
+
+TEST_F(LLMMetricsLoggingTest, AvailableFamiliesRequireDebugLogging) {
+    llm_calculator_logger->set_level(spdlog::level::info);
+    LLMMetricReporter reporter(&config, &registry, "model", "llm");
+    EXPECT_THAT(logs.str(), Not(HasSubstr("Available metric families")));
+}
 
 TEST_F(LLMMetricsTest, OptionalFamiliesAreNotEnabledByDefault) {
     MetricConfig defaults(true);

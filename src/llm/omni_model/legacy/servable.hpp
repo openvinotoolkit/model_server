@@ -24,7 +24,6 @@
 #include <openvino/genai/omni/speech_streamer_base.hpp>
 #include <openvino/genai/omni/talker_speech_config.hpp>
 
-#include "../../apis/openai_request.hpp"
 #include "../../servable.hpp"
 #include "legacy_executor.hpp"
 #include "src/llm/llm_calculator.pb.h"
@@ -39,18 +38,15 @@ struct OmniModelLegacyServableExecutionContext : public GenAiServableExecutionCo
     bool success{true};
     std::string accumulatedUnaryText;
 
-    // Audio output configuration (from request)
-    bool audioOutputRequested{false};
-    bool textOutputRequested{true};
-    std::string audioVoice;
-    OpenAIRequest::AudioFormat audioFormat{OpenAIRequest::DEFAULT_AUDIO_FORMAT};
-    size_t audioChunkFrames{OpenAIRequest::DEFAULT_AUDIO_CHUNK_FRAMES};
-
     // Speech config is prepared in parseRequest; the streamer is created after generation setup.
     ov::genai::OmniTalkerSpeechConfig speechConfig;
     ov::genai::OmniSpeechStreamerVariant speechStreamer = std::monostate{};
 
     std::atomic<bool> clientDisconnected{false};
+
+    const OutputOptions& getOutputOptions() const {
+        return std::get<ConversationRequest>(request.value()).options.output;
+    }
 
     void signalDisconnection() {
         clientDisconnected = true;

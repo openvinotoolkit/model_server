@@ -300,7 +300,7 @@ class SimpleGenerativeNode(SimplePythonCustomNodeMediaPipe):
                 max_tokens_limit=max_tokens_limit,
                 kv_cache_size=kv_cache_size,
                 plugin_config=plugin_config,
-                device=self.target_device,
+                device=kwargs.get("target_device") or self.target_device,
                 enable_tool_guided_generation=enable_tool_guided_generation,
                 enable_word_timestamps=enable_word_timestamps,
             )

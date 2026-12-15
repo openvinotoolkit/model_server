@@ -38,7 +38,7 @@ struct ResponsesStreamingState {
 
 // Handler for OpenAI Responses API (/v3/responses).
 // Implements Responses-specific request parsing and response serialization.
-class OpenAIResponsesHandler : public OpenAIApiHandler {
+class OpenAIResponsesHandler : public OpenAITextGenerationHandler {
     ResponsesStreamingState responsesState;
 
     // Responses-specific request parsing
@@ -99,7 +99,7 @@ class OpenAIResponsesHandler : public OpenAIApiHandler {
     void appendToolCallDeltaEvents(const ToolCallDelta& delta, std::vector<std::string>& events, const std::string& reasoningItemId);
 
 public:
-    using OpenAIApiHandler::OpenAIApiHandler;  // Inherit constructors
+    using OpenAITextGenerationHandler::OpenAITextGenerationHandler;  // Inherit constructors
 
     absl::Status parseRequestImpl(std::optional<uint32_t> maxTokensLimit, uint32_t bestOfLimit, std::optional<uint32_t> maxModelLength,
         std::optional<std::string> allowedLocalMediaPath, std::optional<std::vector<std::string>> allowedMediaDomains) override;

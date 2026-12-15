@@ -13,9 +13,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //*****************************************************************************
-#include <atomic>
-#include <mutex>
-#include <sstream>
 #include <string>
 
 #pragma warning(push)
@@ -36,7 +33,6 @@
 #include "../mediapipe_internal/graph_side_packets.hpp"
 #include "../mediapipe_internal/ovms_calculator_base.hpp"
 #include "../mediapipe_calculators/utils/timestamp_advance_guard.hpp"
-#include "../metrics/metric_config.hpp"
 #include "../profiler.hpp"
 #include "apis/openai_completions.hpp"
 #include "servable.hpp"
@@ -58,23 +54,6 @@ class HttpLLMCalculator : public OvmsCalculatorBase {
     static const std::string LOOPBACK_TAG_NAME;
 
     mediapipe::Timestamp iterationBeginTimestamp{0};
-
-    void logAvailableMetricFamilies(CalculatorContext* cc) const {
-        if (!llm_calculator_logger->should_log(spdlog::level::debug)) {
-            return;
-        }
-        std::ostringstream metricFamilies;
-        const auto& availableMetrics = ovms::MetricConfig::getLLMMetricFamilies();
-        for (size_t i = 0; i < availableMetrics.size(); ++i) {
-            if (i > 0) {
-                metricFamilies << ", ";
-            }
-            metricFamilies << availableMetrics[i];
-        }
-        SPDLOG_LOGGER_DEBUG(llm_calculator_logger,
-            "LLMCalculator [Node: {}] Available metric families (select with --metrics_list or {}): {}",
-            cc->NodeName(), ovms::ALL_LLM_METRICS_PRESET, metricFamilies.str());
-    }
 
 public:
     static absl::Status GetContract(CalculatorContract* cc) {
@@ -106,7 +85,6 @@ public:
             SPDLOG_LOGGER_ERROR(llm_calculator_logger, "LLMCalculator [Node: {}] Metrics initialization failed: {}", cc->NodeName(), metricsStatus.ToString());
             return metricsStatus;
         }
-        logAvailableMetricFamilies(cc);
         ovms::GenAiServableMap servableMap = cc->InputSidePackets().Tag(LLM_SESSION_SIDE_PACKET_TAG).Get<ovms::GenAiServableMap>();
         auto it = servableMap.find(cc->NodeName());
         RET_CHECK(it != servableMap.end()) << "Could not find initialized LLM node named: " << cc->NodeName();

@@ -46,12 +46,12 @@ void OmniModelLegacyExecutor::processRequest() {
         SPDLOG_LOGGER_TRACE(llm_executor_logger, "Omni generation started");
         try {
             requestExecutionContext->results = pipe->generate(
-                requestExecutionContext->inputRequest.promptText,
-                requestExecutionContext->inputRequest.inputImages,
-                requestExecutionContext->inputRequest.inputVideos,
+                requestExecutionContext->pipelineInput.promptText,
+                requestExecutionContext->pipelineInput.inputImages,
+                requestExecutionContext->pipelineInput.inputVideos,
                 {},
-                requestExecutionContext->inputRequest.inputAudios,
-                requestExecutionContext->inputRequest.generationConfig,
+                requestExecutionContext->pipelineInput.inputAudios,
+                requestExecutionContext->pipelineInput.generationConfig,
                 requestExecutionContext->speechConfig,
                 requestExecutionContext->textStreamer,
                 requestExecutionContext->speechStreamer);

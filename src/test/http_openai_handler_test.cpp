@@ -417,7 +417,7 @@ protected:
     rapidjson::Document doc;
     std::shared_ptr<ov::genai::Tokenizer> tokenizer = std::make_shared<ov::genai::Tokenizer>(getGenericFullPathForSrcTest("/ovms/src/test/llm_testing/mzeglars/dummy-cyclic-gpt2-ov"));
 
-    std::shared_ptr<ovms::OpenAIApiHandler> createHandler(ovms::Endpoint ep,
+    std::shared_ptr<ovms::OpenAITextGenerationHandler> createHandler(ovms::Endpoint ep,
         const std::string& toolParserName = "", const std::string& reasoningParserName = "") {
         if (ep == ovms::Endpoint::RESPONSES) {
             return std::make_shared<ovms::OpenAIResponsesHandler>(doc, ep, std::chrono::system_clock::now(), *tokenizer, toolParserName, reasoningParserName);
@@ -685,6 +685,22 @@ TEST_P(HttpOpenAIHandlerCommonParsingValidationTest, TokenLimitAboveConfiguredLi
         absl::InvalidArgumentError(tokenLimitFieldName() + " exceeds limit provided in graph config: 100"));
 }
 
+// A null token limit means the client did not set it, so the limit from the graph config applies.
+TEST_P(HttpOpenAIHandlerCommonParsingValidationTest, TokenLimitNullFallsBackToConfiguredLimit) {
+    std::string json = createRequestWithField(tokenLimitFieldName(), "null");
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+
+    std::optional<uint32_t> maxTokensLimit = 100;
+    uint32_t bestOfLimit = 0;
+    std::optional<uint32_t> maxModelLength;
+    auto apiHandler = createHandler(endpoint());
+
+    ASSERT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength), absl::OkStatus());
+    ASSERT_TRUE(apiHandler->getMaxTokens().has_value());
+    EXPECT_EQ(apiHandler->getMaxTokens().value(), 100);
+}
+
 TEST_P(HttpOpenAIHandlerCommonParsingValidationTest, BestOfEqualToConfiguredLimitIsAccepted) {
     std::string json = createRequestWithField("best_of", "20");
     doc.Parse(json.c_str());
@@ -820,11 +836,11 @@ protected:
         return base;
     }
 
-    std::shared_ptr<ovms::OpenAIApiHandler> parseCurrentRequest(const std::string& json) {
+    std::shared_ptr<ovms::OpenAITextGenerationHandler> parseCurrentRequest(const std::string& json) {
         return parseCurrentRequest(json, "", "");
     }
 
-    std::shared_ptr<ovms::OpenAIApiHandler> parseCurrentRequest(const std::string& json,
+    std::shared_ptr<ovms::OpenAITextGenerationHandler> parseCurrentRequest(const std::string& json,
         const std::string& toolParserName, const std::string& reasoningParserName) {
         doc.Parse(json.c_str());
         if (doc.HasParseError()) {
@@ -874,14 +890,16 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ResponseFormatContinuesImpl
     auto apiHandler = parseCurrentRequest(responseFormatRequest(""), "qwen3coder", "qwen3");
     ASSERT_NE(apiHandler, nullptr);
     ovms::GenerationConfigBuilder builder{{}, "qwen3coder", false, ovms::DecodingMethod::STANDARD};
-    auto result = apiHandler->extractInputRequest();
-    ASSERT_TRUE(result.ok()) << result.status();
-    ASSERT_FALSE(result->generationConfig.structured_output_config.has_value());
-    result->promptText = "<|im_start|>assistant\n<think>\n";
-    const auto reasoningContext = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("qwen3"), result->promptText);
-    builder.build(apiHandler->getRequest(), reasoningContext, "qwen3", *tokenizer);
-    result->generationConfig = builder.getConfig();
-    const auto& config = result->generationConfig.structured_output_config;
+    auto requestResult = apiHandler->extractRequest();
+    ASSERT_TRUE(requestResult.ok()) << requestResult.status();
+    ASSERT_TRUE(std::holds_alternative<ovms::ConversationRequest>(*requestResult));
+    ov::genai::GenerationConfig generationConfig;
+    ASSERT_FALSE(generationConfig.structured_output_config.has_value());
+    const std::string promptText = "<|im_start|>assistant\n<think>\n";
+    const auto reasoningContext = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("qwen3"), promptText);
+    builder.build(std::get<ovms::ConversationRequest>(*requestResult), reasoningContext, "qwen3", *tokenizer);
+    generationConfig = builder.getConfig();
+    const auto& config = generationConfig.structured_output_config;
     ASSERT_TRUE(config.has_value());
     using SOC = ov::genai::StructuredOutputConfig;
     const auto& structuralTag = std::get<SOC::StructuralTag>(*config->structural_tags_config);
@@ -909,15 +927,17 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ResponseFormatAllowsExplici
     auto apiHandler = parseCurrentRequest(responseFormatRequest(""), "", "qwen3");
     ASSERT_NE(apiHandler, nullptr);
     ovms::GenerationConfigBuilder builder{{}, "", false, ovms::DecodingMethod::STANDARD};
-    auto result = apiHandler->extractInputRequest();
-    ASSERT_TRUE(result.ok()) << result.status();
-    result->promptText = "<|im_start|>assistant\n";
-    const auto reasoningContext = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("qwen3"), result->promptText);
-    builder.build(apiHandler->getRequest(), reasoningContext, "qwen3", *tokenizer);
-    result->generationConfig = builder.getConfig();
-    ASSERT_TRUE(result->generationConfig.structured_output_config.has_value());
+    auto requestResult = apiHandler->extractRequest();
+    ASSERT_TRUE(requestResult.ok()) << requestResult.status();
+    ASSERT_TRUE(std::holds_alternative<ovms::ConversationRequest>(*requestResult));
+    const std::string promptText = "<|im_start|>assistant\n";
+    ov::genai::GenerationConfig generationConfig;
+    const auto reasoningContext = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("qwen3"), promptText);
+    builder.build(std::get<ovms::ConversationRequest>(*requestResult), reasoningContext, "qwen3", *tokenizer);
+    generationConfig = builder.getConfig();
+    ASSERT_TRUE(generationConfig.structured_output_config.has_value());
     using SOC = ov::genai::StructuredOutputConfig;
-    const auto& structuralTag = std::get<SOC::StructuralTag>(*result->generationConfig.structured_output_config->structural_tags_config);
+    const auto& structuralTag = std::get<SOC::StructuralTag>(*generationConfig.structured_output_config->structural_tags_config);
     const auto alternatives = std::get<std::shared_ptr<SOC::Union>>(structuralTag);
     ASSERT_EQ(alternatives->elements.size(), 2);
     EXPECT_TRUE(std::holds_alternative<std::string>(alternatives->elements[0]));
@@ -936,15 +956,17 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ResponseFormatUnchangedWhen
         ASSERT_NE(apiHandler, nullptr);
         EXPECT_EQ(apiHandler->getRequest().enableThinking.has_value(), !completedPrompt);
         ovms::GenerationConfigBuilder builder{{}, "", false, ovms::DecodingMethod::STANDARD};
-        auto result = apiHandler->extractInputRequest();
-        ASSERT_TRUE(result.ok()) << result.status();
-        result->promptText = prompt;
-        const auto reasoningContext = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("qwen3"), result->promptText);
-        builder.build(apiHandler->getRequest(), reasoningContext, "qwen3", *tokenizer);
-        result->generationConfig = builder.getConfig();
-        ASSERT_TRUE(result->generationConfig.structured_output_config.has_value());
+        auto requestResult = apiHandler->extractRequest();
+        ASSERT_TRUE(requestResult.ok()) << requestResult.status();
+        ASSERT_TRUE(std::holds_alternative<ovms::ConversationRequest>(*requestResult));
+        const auto& conversation = std::get<ovms::ConversationRequest>(*requestResult);
+        ov::genai::GenerationConfig generationConfig;
+        const auto reasoningContext = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("qwen3"), prompt);
+        builder.build(conversation, reasoningContext, "qwen3", *tokenizer);
+        generationConfig = builder.getConfig();
+        ASSERT_TRUE(generationConfig.structured_output_config.has_value());
         using SOC = ov::genai::StructuredOutputConfig;
-        const auto& structuralTag = std::get<SOC::StructuralTag>(*result->generationConfig.structured_output_config->structural_tags_config);
+        const auto& structuralTag = std::get<SOC::StructuralTag>(*generationConfig.structured_output_config->structural_tags_config);
         EXPECT_EQ(std::get<std::string>(structuralTag), *apiHandler->getRequest().responseFormat);
     }
 }
@@ -952,10 +974,8 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ResponseFormatUnchangedWhen
 TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, InputExtractionDoesNotConfigureGeneration) {
     auto apiHandler = parseCurrentRequest(responseFormatRequest(""), "", "qwen3");
     ASSERT_NE(apiHandler, nullptr);
-    auto result = apiHandler->extractInputRequest();
-    ASSERT_TRUE(result.ok()) << result.status();
-    EXPECT_TRUE(result->promptText.empty());
-    EXPECT_FALSE(result->generationConfig.structured_output_config.has_value());
+    auto requestResult = apiHandler->extractRequest();
+    ASSERT_TRUE(requestResult.ok()) << requestResult.status();
     EXPECT_EQ(apiHandler->getOutputParser(), nullptr);
 }
 
@@ -965,14 +985,14 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ReasoningEnvelopeDoesNotRes
         "", "qwen3");
     ASSERT_NE(apiHandler, nullptr);
     ovms::GenerationConfigBuilder builder{{}, "", false, ovms::DecodingMethod::STANDARD};
-    auto result = apiHandler->extractInputRequest();
-    ASSERT_TRUE(result.ok()) << result.status();
-    ASSERT_FALSE(result->generationConfig.structured_output_config.has_value());
-    result->promptText = "<|im_start|>assistant\n<think>\n";
-    const auto reasoningContext = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("qwen3"), result->promptText);
-    builder.build(apiHandler->getRequest(), reasoningContext, "qwen3", *tokenizer);
-    result->generationConfig = builder.getConfig();
-    EXPECT_FALSE(result->generationConfig.structured_output_config.has_value());
+    auto requestResult = apiHandler->extractRequest();
+    ASSERT_TRUE(requestResult.ok()) << requestResult.status();
+    ASSERT_TRUE(std::holds_alternative<ovms::ConversationRequest>(*requestResult));
+    const std::string promptText = "<|im_start|>assistant\n<think>\n";
+    const auto reasoningContext = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("qwen3"), promptText);
+    builder.build(std::get<ovms::ConversationRequest>(*requestResult), reasoningContext, "qwen3", *tokenizer);
+    const auto generationConfig = builder.getConfig();
+    EXPECT_FALSE(generationConfig.structured_output_config.has_value());
 }
 
 TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ReasoningEnvelopePreservesNonJsonFinalAnswerFormat) {
@@ -981,15 +1001,16 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ReasoningEnvelopePreservesN
         "", "qwen3");
     ASSERT_NE(apiHandler, nullptr);
     ovms::GenerationConfigBuilder builder{{}, "", false, ovms::DecodingMethod::STANDARD};
-    auto result = apiHandler->extractInputRequest();
-    ASSERT_TRUE(result.ok()) << result.status();
-    result->promptText = "<|im_start|>assistant\n<think>\n";
-    const auto reasoningContext = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("qwen3"), result->promptText);
-    builder.build(apiHandler->getRequest(), reasoningContext, "qwen3", *tokenizer);
-    result->generationConfig = builder.getConfig();
-    ASSERT_TRUE(result->generationConfig.structured_output_config.has_value());
+    auto requestResult = apiHandler->extractRequest();
+    ASSERT_TRUE(requestResult.ok()) << requestResult.status();
+    ASSERT_TRUE(std::holds_alternative<ovms::ConversationRequest>(*requestResult));
+    const std::string promptText = "<|im_start|>assistant\n<think>\n";
+    const auto reasoningContext = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("qwen3"), promptText);
+    builder.build(std::get<ovms::ConversationRequest>(*requestResult), reasoningContext, "qwen3", *tokenizer);
+    const auto generationConfig = builder.getConfig();
+    ASSERT_TRUE(generationConfig.structured_output_config.has_value());
     using SOC = ov::genai::StructuredOutputConfig;
-    const auto& structuralTag = std::get<SOC::StructuralTag>(*result->generationConfig.structured_output_config->structural_tags_config);
+    const auto& structuralTag = std::get<SOC::StructuralTag>(*generationConfig.structured_output_config->structural_tags_config);
     const auto sequence = std::get<std::shared_ptr<SOC::Concat>>(structuralTag);
     ASSERT_EQ(sequence->elements.size(), 2);
     rapidjson::Document answer;
@@ -1005,11 +1026,12 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, RequiredToolChoiceRejectsRe
         "hermes3", "qwen3");
     ASSERT_NE(apiHandler, nullptr);
     ovms::GenerationConfigBuilder builder{{}, "hermes3", false, ovms::DecodingMethod::STANDARD};
-    auto result = apiHandler->extractInputRequest();
-    ASSERT_TRUE(result.ok()) << result.status();
-    result->promptText = "<|im_start|>assistant\n<think>\n";
-    const auto reasoningContext = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("qwen3"), result->promptText);
-    EXPECT_THROW(builder.build(apiHandler->getRequest(), reasoningContext, "qwen3", *tokenizer), ovms::ToolGuidanceRequestError);
+    auto requestResult = apiHandler->extractRequest();
+    ASSERT_TRUE(requestResult.ok()) << requestResult.status();
+    ASSERT_TRUE(std::holds_alternative<ovms::ConversationRequest>(*requestResult));
+    const std::string promptText = "<|im_start|>assistant\n<think>\n";
+    const auto reasoningContext = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("qwen3"), promptText);
+    EXPECT_THROW(builder.build(std::get<ovms::ConversationRequest>(*requestResult), reasoningContext, "qwen3", *tokenizer), ovms::ToolGuidanceRequestError);
 }
 
 TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ReasoningEnvelopePrecedesRequiredToolGrammar) {
@@ -1018,15 +1040,16 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ReasoningEnvelopePrecedesRe
         "hermes3", "qwen3");
     ASSERT_NE(apiHandler, nullptr);
     ovms::GenerationConfigBuilder builder{{}, "hermes3", false, ovms::DecodingMethod::STANDARD};
-    auto result = apiHandler->extractInputRequest();
+    auto result = apiHandler->extractRequest();
     ASSERT_TRUE(result.ok()) << result.status();
-    result->promptText = "<|im_start|>assistant\n<think>\n";
-    const auto reasoningContext = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("qwen3"), result->promptText);
-    builder.build(apiHandler->getRequest(), reasoningContext, "qwen3", *tokenizer);
-    result->generationConfig = builder.getConfig();
-    ASSERT_TRUE(result->generationConfig.structured_output_config.has_value());
+    ASSERT_TRUE(std::holds_alternative<ovms::ConversationRequest>(*result));
+    const std::string promptText = "<|im_start|>assistant\n<think>\n";
+    const auto reasoningContext = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("qwen3"), promptText);
+    builder.build(std::get<ovms::ConversationRequest>(*result), reasoningContext, "qwen3", *tokenizer);
+    const auto generationConfig = builder.getConfig();
+    ASSERT_TRUE(generationConfig.structured_output_config.has_value());
     using SOC = ov::genai::StructuredOutputConfig;
-    const auto& structuralTag = std::get<SOC::StructuralTag>(*result->generationConfig.structured_output_config->structural_tags_config);
+    const auto& structuralTag = std::get<SOC::StructuralTag>(*generationConfig.structured_output_config->structural_tags_config);
     const auto sequence = std::get<std::shared_ptr<SOC::Concat>>(structuralTag);
     ASSERT_EQ(sequence->elements.size(), 2);
     const auto reasoning = std::get<std::shared_ptr<SOC::Tag>>(sequence->elements[0]);
@@ -1043,16 +1066,16 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ResponseFormatWithoutParser
     auto apiHandler = parseCurrentRequest(responseFormatRequest(""));
     ASSERT_NE(apiHandler, nullptr);
     ovms::GenerationConfigBuilder builder{{}, "", false, ovms::DecodingMethod::STANDARD};
-    auto result = apiHandler->extractInputRequest();
-    ASSERT_TRUE(result.ok()) << result.status();
-    result->promptText = "<|im_start|>assistant\n<think>\n";
-    builder.build(apiHandler->getRequest(), {}, "", *tokenizer);
-    result->generationConfig = builder.getConfig();
+    auto requestResult = apiHandler->extractRequest();
+    ASSERT_TRUE(requestResult.ok()) << requestResult.status();
+    ASSERT_TRUE(std::holds_alternative<ovms::ConversationRequest>(*requestResult));
+    builder.build(std::get<ovms::ConversationRequest>(*requestResult), {}, "", *tokenizer);
+    const auto generationConfig = builder.getConfig();
     apiHandler->initOutputParser({});
     EXPECT_EQ(apiHandler->getOutputParser(), nullptr);
-    ASSERT_TRUE(result->generationConfig.structured_output_config.has_value());
+    ASSERT_TRUE(generationConfig.structured_output_config.has_value());
     using SOC = ov::genai::StructuredOutputConfig;
-    const auto& structuralTag = std::get<SOC::StructuralTag>(*result->generationConfig.structured_output_config->structural_tags_config);
+    const auto& structuralTag = std::get<SOC::StructuralTag>(*generationConfig.structured_output_config->structural_tags_config);
     EXPECT_EQ(std::get<std::string>(structuralTag), *apiHandler->getRequest().responseFormat);
 }
 
@@ -1213,8 +1236,12 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, PolicyWordsRemainValidNamed
             EXPECT_TRUE(apiHandler->areToolsAvailable());
             ASSERT_EQ(doc["tools"].Size(), 1);
 
+            auto requestResult = apiHandler->extractRequest();
+            ASSERT_TRUE(requestResult.ok()) << requestResult.status();
+            ASSERT_TRUE(std::holds_alternative<ovms::ConversationRequest>(*requestResult));
+            const auto& conversation = std::get<ovms::ConversationRequest>(*requestResult);
             ovms::GenerationConfigBuilder builder{{}, "hermes3", false, ovms::DecodingMethod::STANDARD};
-            builder.configureStructuredGeneration(request, {}, "");
+            builder.configureStructuredGeneration(conversation.options.guidance, ovms::getChatTemplateEnableThinking(conversation.chatHistory), ovms::PreparedToolInputs::fromChatHistory(conversation.chatHistory, conversation.options.toolCalling), {}, "");
             const auto& config = builder.getConfig();
             ASSERT_TRUE(config.structured_output_config.has_value());
             using SOC = ov::genai::StructuredOutputConfig;
@@ -1612,8 +1639,7 @@ TEST_F(HttpOpenAIHandlerParsingTest, serializeUnaryResponseTranscription) {
     apiHandler->setPromptTokensUsage(12);
     apiHandler->setCompletionTokensUsage(6);
     const auto& chatHistory = apiHandler->getChatHistory();
-    ASSERT_EQ(chatHistory.size(), 1u);
-    EXPECT_EQ(chatHistory[0]["content"][0]["text"].as_string().value_or(""), "<ov_genai_audio_0>");
+    EXPECT_TRUE(chatHistory.empty());
 
     std::vector<ovms::Delta> deltas;
     deltas.push_back(makeContentDelta("Transcribed speech."));
@@ -2080,6 +2106,21 @@ TEST_F(HttpOpenAIHandlerParsingTest, parseResponsesReasoningParameterInjectsEnab
     EXPECT_EQ((*kwargs)["reasoning_strength"].as_string().value(), "high");
     ASSERT_TRUE((*kwargs)["enable_thinking"].as_bool().has_value());
     EXPECT_EQ((*kwargs)["enable_thinking"].as_bool().value(), true);
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ExplicitThinkingTemplateArgumentOverridesReasoningEffort) {
+    doc.Parse(R"({"model":"llama","input":"test","reasoning":{"effort":"high"},"chat_template_kwargs":{"enable_thinking":false}})");
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::RESPONSES);
+    ASSERT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt), absl::OkStatus());
+    auto requestResult = apiHandler->extractRequest();
+    ASSERT_TRUE(requestResult.ok()) << requestResult.status();
+    ASSERT_TRUE(std::holds_alternative<ovms::ConversationRequest>(*requestResult));
+    const auto& conversation = std::get<ovms::ConversationRequest>(*requestResult);
+    const auto& kwargs = conversation.chatHistory.get_extra_context();
+    EXPECT_EQ(kwargs["reasoning_effort"].as_string().value_or(""), "high");
+    EXPECT_EQ(kwargs["reasoning_strength"].as_string().value_or(""), "high");
+    EXPECT_EQ(ovms::getChatTemplateEnableThinking(conversation.chatHistory), std::optional<bool>(false));
 }
 
 TEST_F(HttpOpenAIHandlerParsingTest, parseResponsesReasoningParameterAllEffortValuesWork) {
@@ -3226,7 +3267,7 @@ TEST_F(HttpOpenAIHandlerParsingTest, ParsingRequestWithNullParametersChat) {
     std::vector<std::string> chatParamsThatAcceptNull = {"stream", "stream_options", "ignore_eos", "frequency_penalty", "presence_penalty", "repetition_penalty",
         "length_penalty", "temperature", "top_p", "top_k", "seed", "stop", "include_stop_str_in_output", "best_of", "n", "num_assistant_tokens", "assistant_confidence_threshold",
         "branching_factor", "tree_depth",
-        "logprobs", "max_completion_tokens", "tools", "tool_choice"};
+        "logprobs", "max_tokens", "max_completion_tokens", "tools", "tool_choice"};
     std::optional<uint32_t> maxTokensLimit;
     uint32_t bestOfLimit = 0;
     std::optional<uint32_t> maxModelLength;
@@ -3257,7 +3298,7 @@ TEST_F(HttpOpenAIHandlerParsingTest, ParsingRequestWithNullParametersCompletions
     std::vector<std::string> chatParamsThatAcceptNull = {"stream", "stream_options", "ignore_eos", "frequency_penalty", "presence_penalty", "repetition_penalty",
         "length_penalty", "temperature", "top_p", "top_k", "seed", "stop", "include_stop_str_in_output", "best_of", "n", "num_assistant_tokens", "assistant_confidence_threshold",
         "branching_factor", "tree_depth",
-        "logprobs", "echo"};
+        "logprobs", "max_tokens", "echo"};
     std::optional<uint32_t> maxTokensLimit;
     uint32_t bestOfLimit = 0;
     std::optional<uint32_t> maxModelLength;
@@ -3322,6 +3363,83 @@ TEST_F(HttpOpenAIHandlerParsingTest, ParsingTreeDepthNonUintReturnsError) {
     std::optional<uint32_t> maxModelLength;
     std::shared_ptr<ovms::OpenAIChatCompletionsHandler> apiHandler = std::make_shared<ovms::OpenAIChatCompletionsHandler>(doc, ovms::Endpoint::CHAT_COMPLETIONS, std::chrono::system_clock::now(), *tokenizer);
     EXPECT_NE(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength), absl::OkStatus());
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingAssistedDecodingParametersWithWrongTypeReturnsError) {
+    const std::vector<std::pair<std::string, std::string>> invalidParameters = {
+        {"num_assistant_tokens", R"("abc")"},
+        {"num_assistant_tokens", "-5"},
+        {"num_assistant_tokens", "2.5"},
+        {"num_assistant_tokens", "true"},
+        {"assistant_confidence_threshold", R"("high")"},
+        {"assistant_confidence_threshold", "true"},
+        {"max_ngram_size", R"("x")"},
+        {"max_ngram_size", "-1"},
+        {"max_ngram_size", "2.5"},
+        {"max_ngram_size", "true"},
+    };
+    for (const auto& [param, value] : invalidParameters) {
+        SCOPED_TRACE(param + ": " + value);
+        std::string json = R"({
+    "model": "llama",
+    "messages": [{"role": "user", "content": "hi"}],
+    ")" + param + R"(": )" +
+                           value + R"(
+  })";
+        rapidjson::Document localDoc;
+        localDoc.Parse(json.c_str());
+        ASSERT_FALSE(localDoc.HasParseError());
+        std::optional<uint32_t> maxTokensLimit;
+        uint32_t bestOfLimit = 0;
+        std::optional<uint32_t> maxModelLength;
+        std::shared_ptr<ovms::OpenAIChatCompletionsHandler> apiHandler = std::make_shared<ovms::OpenAIChatCompletionsHandler>(localDoc, ovms::Endpoint::CHAT_COMPLETIONS, std::chrono::system_clock::now(), *tokenizer);
+        auto status = apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength);
+        EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
+        EXPECT_NE(std::string(status.message()).find(param), std::string::npos) << status.message();
+    }
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingAssistedDecodingParametersParsedCorrectly) {
+    std::string json = R"({
+    "model": "llama",
+    "messages": [{"role": "user", "content": "hi"}],
+    "num_assistant_tokens": 5,
+    "assistant_confidence_threshold": 1,
+    "max_ngram_size": 3
+  })";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    std::optional<uint32_t> maxTokensLimit;
+    uint32_t bestOfLimit = 0;
+    std::optional<uint32_t> maxModelLength;
+    std::shared_ptr<ovms::OpenAIChatCompletionsHandler> apiHandler = std::make_shared<ovms::OpenAIChatCompletionsHandler>(doc, ovms::Endpoint::CHAT_COMPLETIONS, std::chrono::system_clock::now(), *tokenizer);
+    ASSERT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength), absl::OkStatus());
+    ASSERT_TRUE(apiHandler->getRequest().numAssistantTokens.has_value());
+    EXPECT_EQ(apiHandler->getRequest().numAssistantTokens.value(), 5);
+    ASSERT_TRUE(apiHandler->getRequest().assistantConfidenceThreshold.has_value());
+    EXPECT_FLOAT_EQ(apiHandler->getRequest().assistantConfidenceThreshold.value(), 1.0f);
+    ASSERT_TRUE(apiHandler->getRequest().maxNgramSize.has_value());
+    EXPECT_EQ(apiHandler->getRequest().maxNgramSize.value(), 3);
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingAssistedDecodingParametersSetToNullAreLeftUnset) {
+    std::string json = R"({
+    "model": "llama",
+    "messages": [{"role": "user", "content": "hi"}],
+    "num_assistant_tokens": null,
+    "assistant_confidence_threshold": null,
+    "max_ngram_size": null
+  })";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    std::optional<uint32_t> maxTokensLimit;
+    uint32_t bestOfLimit = 0;
+    std::optional<uint32_t> maxModelLength;
+    std::shared_ptr<ovms::OpenAIChatCompletionsHandler> apiHandler = std::make_shared<ovms::OpenAIChatCompletionsHandler>(doc, ovms::Endpoint::CHAT_COMPLETIONS, std::chrono::system_clock::now(), *tokenizer);
+    ASSERT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength), absl::OkStatus());
+    EXPECT_FALSE(apiHandler->getRequest().numAssistantTokens.has_value());
+    EXPECT_FALSE(apiHandler->getRequest().assistantConfidenceThreshold.has_value());
+    EXPECT_FALSE(apiHandler->getRequest().maxNgramSize.has_value());
 }
 
 TEST_F(HttpOpenAIHandlerParsingTest, ParsingResponsesMaxOutputTokensSetsLimit) {
@@ -5921,7 +6039,7 @@ TEST_F(HttpOpenAIHandlerParsingTest, perfMetricsInContextSetResponsesUnaryUsage)
 TEST_F(HttpOpenAIHandlerParsingTest, perfMetricsInContextPreserveDeliveredTokenUsageForBeamSearch) {
     auto ctx = makeMetricsBackedResponsesContext(tokenizer);
     ASSERT_NE(ctx, nullptr);
-    ctx->inputRequest.generationConfig.num_beams = 2;
+    ctx->pipelineInput.generationConfig.num_beams = 2;
     std::shared_ptr<ovms::GenAiServableExecutionContext> ctxBase = ctx;
 
     ovms::LegacyServable servable;
@@ -6176,6 +6294,15 @@ static std::shared_ptr<ovms::OmniModelLegacyServableExecutionContext> makeOmniCh
         return nullptr;
     }
     ctx->apiHandler = apiHandler;
+    auto requestResult = apiHandler->extractRequest();
+    if (!requestResult.ok()) {
+        return nullptr;
+    }
+    auto* conversationRequest = std::get_if<ovms::ConversationRequest>(&*requestResult);
+    if (conversationRequest == nullptr) {
+        return nullptr;
+    }
+    ctx->request.emplace(std::move(*conversationRequest));
 
     ctx->results.finish_reasons.push_back(ov::genai::GenerationFinishReason::STOP);
     ctx->results.perf_metrics.num_input_tokens = 10;
@@ -6198,8 +6325,8 @@ TEST_F(HttpOpenAIHandlerParsingTest, OmniUnaryStreamerSeparatesReasoningAndPrese
     const auto reasoningContext = ovms::determineModelGenerationContext(
         ovms::getDefaultReasoningParsingConfig("qwen3"), "<think>\n");
     ctx->apiHandler->initOutputParser(reasoningContext);
-    ctx->audioOutputRequested = true;
-    ctx->audioFormat = ovms::OpenAIRequest::AudioFormat::PCM16;
+    ASSERT_TRUE(ctx->getOutputOptions().audio.has_value());
+    EXPECT_EQ(ctx->getOutputOptions().audio->format, ovms::AudioOutputFormat::PCM16);
     ov::Tensor waveform(ov::element::f32, {2});
     waveform.data<float>()[0] = 0.0f;
     waveform.data<float>()[1] = 0.0f;
@@ -6226,8 +6353,8 @@ TEST_F(HttpOpenAIHandlerParsingTest, OmniUnaryWavOutputPreservesFloat32Format) {
     auto ctx = makeOmniChatContext(tokenizer,
         R"({"model":"llama","messages":[{"role":"user","content":"hi"}],"modalities":["audio"],"audio":{"voice":"m02","format":"wav"}})");
     ASSERT_NE(ctx, nullptr);
-    ctx->audioOutputRequested = true;
-    ctx->audioFormat = ovms::OpenAIRequest::AudioFormat::WAV;
+    ASSERT_TRUE(ctx->getOutputOptions().audio.has_value());
+    EXPECT_EQ(ctx->getOutputOptions().audio->format, ovms::AudioOutputFormat::WAV);
     ov::Tensor waveform(ov::element::f32, {2});
     waveform.data<float>()[0] = 0.25f;
     waveform.data<float>()[1] = -0.25f;
@@ -6416,6 +6543,103 @@ TEST_F(HttpOpenAIHandlerParsingTest, ParsingAudioChunkFramesDefaultIsFour) {
     auto apiHandler = createHandler(ovms::Endpoint::CHAT_COMPLETIONS);
     ASSERT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt), absl::OkStatus());
     EXPECT_EQ(apiHandler->getRequest().audioChunkFrames, 4u);
+}
+
+TEST(OutputOptionsTest, DefaultsToNoRequestedModalities) {
+    const ovms::OutputOptions options;
+    EXPECT_FALSE(options.text.has_value());
+    EXPECT_FALSE(options.audio.has_value());
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ExtractsCompletionRequest) {
+    doc.Parse(R"({"model":"llama","prompt":"hello","max_tokens":8})");
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::COMPLETIONS);
+    ASSERT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt), absl::OkStatus());
+    auto requestResult = apiHandler->extractRequest();
+    ASSERT_TRUE(requestResult.ok()) << requestResult.status();
+    ASSERT_TRUE(std::holds_alternative<ovms::CompletionRequest>(*requestResult));
+    const auto& completion = std::get<ovms::CompletionRequest>(*requestResult);
+    EXPECT_EQ(completion.prompt, "hello");
+    EXPECT_EQ(completion.options.generation.stopping.maxTokens, 8);
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ExtractsResponsesStringAsConversation) {
+    doc.Parse(R"({"model":"llama","input":"hello"})");
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::RESPONSES);
+    ASSERT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt), absl::OkStatus());
+    auto requestResult = apiHandler->extractRequest();
+    ASSERT_TRUE(requestResult.ok()) << requestResult.status();
+    ASSERT_TRUE(std::holds_alternative<ovms::ConversationRequest>(*requestResult));
+    const auto& conversation = std::get<ovms::ConversationRequest>(*requestResult);
+    ASSERT_EQ(conversation.chatHistory.size(), 1u);
+    EXPECT_EQ(conversation.chatHistory[0]["content"].as_string().value_or(""), "hello");
+    EXPECT_TRUE(conversation.options.output.text.has_value());
+    EXPECT_FALSE(conversation.options.output.audio.has_value());
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ExtractsTextAndAudioOutputs) {
+    doc.Parse(R"({"model":"llama","messages":[{"role":"user","content":"hi"}],"modalities":["text","audio"]})");
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::CHAT_COMPLETIONS);
+    ASSERT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt), absl::OkStatus());
+    auto requestResult = apiHandler->extractRequest();
+    ASSERT_TRUE(requestResult.ok()) << requestResult.status();
+    ASSERT_TRUE(std::holds_alternative<ovms::ConversationRequest>(*requestResult));
+    const auto& outputOptions = std::get<ovms::ConversationRequest>(*requestResult).options.output;
+    EXPECT_TRUE(outputOptions.text.has_value());
+    ASSERT_TRUE(outputOptions.audio.has_value());
+    EXPECT_EQ(outputOptions.audio->format, ovms::AudioOutputFormat::WAV);
+    EXPECT_EQ(outputOptions.audio->chunkFrames, ovms::AudioOutputOptions::DEFAULT_CHUNK_FRAMES);
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ParserToolAvailabilityMatchesExtractedHistory) {
+    doc.Parse(R"({"model":"llama","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"weather","parameters":{"type":"object"}}}]})");
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::CHAT_COMPLETIONS);
+    ASSERT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt), absl::OkStatus());
+    auto requestResult = apiHandler->extractRequest();
+    ASSERT_TRUE(requestResult.ok()) << requestResult.status();
+    ASSERT_TRUE(std::holds_alternative<ovms::ConversationRequest>(*requestResult));
+    const auto& conversation = std::get<ovms::ConversationRequest>(*requestResult);
+    const auto tools = ovms::PreparedToolInputs::fromChatHistory(conversation.chatHistory, conversation.options.toolCalling);
+    ASSERT_EQ(tools.schemas.size(), 1u);
+
+    apiHandler->initOutputParser({});
+    EXPECT_TRUE(apiHandler->areToolsAvailable());
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, AudioSettingsWithoutAudioOutputRemainTextOnly) {
+    doc.Parse(R"({"model":"llama","messages":[{"role":"user","content":"hi"}],"audio":{"voice":"f04","format":"pcm16"},"chunk_frames":8})");
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::CHAT_COMPLETIONS);
+    ASSERT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt), absl::OkStatus());
+    auto requestResult = apiHandler->extractRequest();
+    ASSERT_TRUE(requestResult.ok()) << requestResult.status();
+    ASSERT_TRUE(std::holds_alternative<ovms::ConversationRequest>(*requestResult));
+    const auto& outputOptions = std::get<ovms::ConversationRequest>(*requestResult).options.output;
+    EXPECT_TRUE(outputOptions.text.has_value());
+    EXPECT_FALSE(outputOptions.audio.has_value());
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ExtractingTaskRequestTransfersAudioOutputOptions) {
+    std::string json = R"({"model":"llama","messages":[{"role":"user","content":"hi"}],"modalities":["audio"],"audio":{"voice":"f04","format":"pcm16"},"chunk_frames":8,"skip_special_tokens":false})";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::CHAT_COMPLETIONS);
+    ASSERT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt), absl::OkStatus());
+
+    auto requestResult = apiHandler->extractRequest();
+    ASSERT_TRUE(requestResult.ok()) << requestResult.status();
+    ASSERT_TRUE(std::holds_alternative<ovms::ConversationRequest>(*requestResult));
+    const auto& conversation = std::get<ovms::ConversationRequest>(*requestResult);
+    EXPECT_FALSE(conversation.options.generation.skipSpecialTokens);
+    EXPECT_FALSE(conversation.options.output.text.has_value());
+    ASSERT_TRUE(conversation.options.output.audio.has_value());
+    EXPECT_EQ(conversation.options.output.audio->voice, "f04");
+    EXPECT_EQ(conversation.options.output.audio->format, ovms::AudioOutputFormat::PCM16);
+    EXPECT_EQ(conversation.options.output.audio->chunkFrames, 8u);
 }
 
 TEST_F(HttpOpenAIHandlerParsingTest, ParsingModalitiesNullIsIgnored) {
