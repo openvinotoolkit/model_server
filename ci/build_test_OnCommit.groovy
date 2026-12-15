@@ -579,7 +579,17 @@ pipeline {
                             packagePath = 'dist\\windows\\ovms.zip'
                         }
                         withEnv(["DOC_PACKAGE_PATH=${packagePath}"]) {
-                          powershell 'Expand-Archive -LiteralPath $env:DOC_PACKAGE_PATH -DestinationPath documentation_tests/package -Force'
+                          // Use tar instead of Expand-Archive: the -DestinationPath parameter
+                          // requires Microsoft.PowerShell.Archive (PowerShell 5.0+), which is
+                          // not available on all Jenkins Windows agents. tar.exe is built into
+                          // Windows 10+/Server 2019+ and supports -f for extraction.
+                          bat '''@echo off
+if not exist documentation_tests\\package mkdir documentation_tests\\package
+tar -xf "%DOC_PACKAGE_PATH%" -C documentation_tests\\package
+if errorlevel 1 (
+  echo Error: Failed to extract package from %DOC_PACKAGE_PATH%
+  exit /b 1
+)'''
                         }
                         docBinary = 'documentation_tests\\package'
                       }

@@ -43,13 +43,13 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_COMMANDS = {"--pull", "--configure", "--add_to_config", "--remove_from_config",
                    "--list_models", "--help", "--version"}
 SHELL_COMMAND = re.compile(
-    r"^(?:\$\s+)?(?:\.?[\\/])?(?:(?:[\w.-]+[\\/])+python(?:\.exe)?|[\w./\\-]+\.(?:sh|bat|exe)|"
+    r"^(?:\$\s+)?(?:\.[\\/][\w./\\-]+|(?:\.?[\\/])?(?:(?:[\w.-]+[\\/])+python(?:\.exe)?|[\w./\\-]+\.(?:sh|bat|exe)|"
     r"python[\d.]*|pip[\d.]*|docker|ovms|curl|wget|git|cd|mkdir|chmod|cp|copy|xcopy|"
     r"mv|move|rm|rmdir|del|export|set|echo|printf|cat|type|ls|dir|tree|make|cmake|"
     r"g\+\+|gcc|clang\+\+|cl|bash|sh|source|call|if|for|sudo|tar|unzip|"
     r"ffmpeg|ffplay|mediamtx|winget|nproc|lscpu|stat|sed|apt|apt-get|yum|dnf|"
     r"uv|npx|npm|java|mvn|protoc|optimum-cli|convert_tokenizer|saved_model_cli|"
-    r"lm_eval|mteb|aiperf|vllm|huggingface-cli|hf|benchmark_app|mcpo)(?:\s|$)"
+    r"lm_eval|mteb|aiperf|vllm|huggingface-cli|hf|benchmark_app|mcpo))(?:\s|$)"
 )
 
 
@@ -86,6 +86,9 @@ def shell_commands(content, windows=False):
     """Keep quoted multiline arguments and shell continuations together."""
     pending = []
     for line in content.splitlines():
+        if not pending and line.lstrip().startswith(("#", "REM ", "::")):
+            yield line.strip()
+            continue
         pending.append(line)
         command = "\n".join(pending)
         if line.rstrip().endswith("^" if windows else "\\") or incomplete_quote(command, windows):
@@ -138,9 +141,20 @@ def code_blocks(path, windows):
     text = Path(path).read_text(encoding="utf-8")
     tokens = MarkdownIt().parse(text)
     tab_platform = {}
+    tab_device = {}
+    directives = []
     selected_platform = None
     for line_number, line in enumerate(text.splitlines()):
-        match = re.match(r"\s*:+\{tab-item\}\s+(.*)", line)
+        opening = re.match(r"\s*(:{3,})\s*\{([^}]+)\}\s*(.*)", line)
+        closing = re.fullmatch(r"\s*(:{3,})\s*", line)
+        if opening:
+            label = opening.group(3).strip()
+            device = label if opening.group(2) == "tab-item" and label in {"CPU", "GPU", "NPU"} else None
+            directives.append((len(opening.group(1)), device))
+        elif closing and directives and len(closing.group(1)) >= directives[-1][0]:
+            directives.pop()
+        tab_device[line_number] = next((device for _, device in reversed(directives) if device), None)
+        match = re.match(r"\s*:+\s*\{tab-item\}\s+(.*)", line)
         if match:
             label = match.group(1).lower()
             if "windows" in label:
@@ -170,7 +184,9 @@ def code_blocks(path, windows):
         else:
             content, expected = shell_example(token.content, windows)
         if content.strip():
-            blocks.append(CodeBlock(language, content, token.map[0] + 1, expected, tuple(section)))
+            device = tab_device.get(token.map[0])
+            block_section = (*section, device) if device else tuple(section)
+            blocks.append(CodeBlock(language, content, token.map[0] + 1, expected, block_section))
         elif expected and blocks and not re.search(r"[├└]──", expected):
             previous = blocks.pop()
             blocks.append(CodeBlock(previous.language, previous.content, previous.line,
@@ -378,6 +394,7 @@ class DocumentationRunner:
             invocation = f'call "{script}"'
         else:
             content = (f'set -e\nset -o pipefail\n{command}\n'
+                       'status=$?\nif [ "$status" -ne 0 ]; then exit "$status"; fi\n'
                        f'pwd > {shlex.quote(str(cwd_file))}\n'
                        f'env -0 > {shlex.quote(str(env_file))}\n')
             invocation = f'bash {shlex.quote(str(script))}'
@@ -549,7 +566,9 @@ class DocumentationRunner:
                 if original not in self.ports:
                     self.ports[original] = str(probe_port(0))
         for original, assigned in self.ports.items():
-            command = re.sub(rf"(?<=:)\b{original}\b|(?<=\s){original}(?=[:\s]|$)", assigned, command)
+            command = re.sub(rf"(?<=:)\b{original}\b", assigned, command)
+            command = re.sub(rf"((?:--(?:rest_port|port|grpc_port|rest-port|grpc-port)|-p)(?:=|\s+)){original}(?=[:\s]|$)",
+                             lambda match: match.group(1) + assigned, command)
         return command
 
     def _run_cached_model(self, command, run, container_root=None):
@@ -703,7 +722,8 @@ class DocumentationRunner:
                 command += " --limit_stream_duration 30"
         if re.search(r"(?:benchmark(?:_serving|_embeddings)?\.py|lm_eval|lmms_eval|aiperf)", command):
             for option in ("--limit", "--num-prompts", "--num_prompts", "--batch_size", "--synthetic_length"):
-                command = re.sub(rf"({re.escape(option)}\s+)\d+", r"\g<1>2", command)
+                command = re.sub(rf"({re.escape(option)}\s+)(\d+)",
+                                 lambda match: f"{match.group(1)}{min(int(match.group(2)), 2)}", command)
         return command
 
     def _wait_for_server(self, command, process=None):
@@ -725,10 +745,15 @@ class DocumentationRunner:
                             return
                     else:
                         import tritonclient.grpc as grpcclient
-                        with grpcclient.InferenceServerClient(f"localhost:{port}") as client:
-                            if client.is_server_ready(client_timeout=1) and (
-                                    not model or client.is_model_ready(model, client_timeout=1)):
-                                return
+                        from tritonclient.utils import InferenceServerException
+                        try:
+                            with grpcclient.InferenceServerClient(f"localhost:{port}") as client:
+                                if client.is_server_ready(client_timeout=1) and (
+                                        not model or client.is_model_ready(model, client_timeout=1)):
+                                    return
+                        except InferenceServerException as error:
+                            if error.status() not in {"StatusCode.UNAVAILABLE", "StatusCode.DEADLINE_EXCEEDED"}:
+                                raise
             except OSError:
                 time.sleep(0.5)
                 continue
@@ -885,7 +910,7 @@ class DocumentationRunner:
                 if original_name:
                     self.container_names[original_name.group(1)] = name
                     command = command[:original_name.start()] + command[original_name.end():]
-                command = re.sub(r"\s(?:-d|-it|-i|-t)\b", "", command)
+                command = re.sub(r"\s(?:-d|-it|-i|-t)(?=\s|$)", "", command)
                 command = command.replace("docker run ", f"docker run -d --name {name} ", 1)
                 self.containers.append(name)
                 self.server_containers.add(name)
@@ -915,6 +940,7 @@ class DocumentationRunner:
                     self._run(command)
                 else:
                     self.containers.remove(name)
+                    command = re.sub(r"\s(?:-it|-i|-t)(?=\s|$)", "", command)
                     self._run(command)
             elif command.startswith("mcpo "):
                 port_match = re.search(r"--port(?:=|\s+)(\d+)", command)
@@ -980,7 +1006,17 @@ class DocumentationRunner:
                 expected = " ".join(expected.split()).replace("\\", "/")
                 if not expected or expected in {"optional arguments:", "options:"}:
                     continue
+                classification = re.fullmatch(r"(.+) classified as (\d+) (.+)", expected)
+                if classification:
+                    image, label_id, label = classification.groups()
+                    mismatch = (rf"(?m)^{re.escape(image)} classified as \d+ .+?,? should be "
+                                rf"{re.escape(label_id)} {re.escape(label)}\s*$")
+                    if re.search(mismatch, actual):
+                        continue
+                expected = re.sub(r'(?i)(\bversion:\s*"?)\d+(?:\.[\w-]+)+',
+                                  r'\1__OVMS_VERSION__', expected)
                 pattern = re.escape(expected)
+                pattern = pattern.replace("__OVMS_VERSION__", r"\d+(?:\.[\w-]+)+")
                 pattern = re.sub(r"\d+(?:\\\.\d+)?", r"[0-9.]+", pattern)
                 pattern = pattern.replace(r"\ ", r"\s+")
                 if not re.search(pattern, actual):

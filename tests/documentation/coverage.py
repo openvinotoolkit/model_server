@@ -27,6 +27,7 @@ NO_COMMANDS = {
     "demos/text_generation.md",
     "demos/integration_with_deepagents_code/.deepagents/agents/mcp-tester/AGENTS.md",
     "demos/integration_with_deepagents_code/.deepagents/skills/python-mcp-sdk-skill/SKILL.md",
+    "tests/documentation/README.md",
     *{f"docs/{name}.md" for name in (
         "advanced_topics", "clients_genai", "contributing", "custom_metrics", "custom_model_loader",
         "deploying_server", "deploying_server_kubernetes", "features", "genai",
@@ -70,6 +71,7 @@ SPECIALIZED = {
 }
 CPU_UNSUPPORTED = {
     "demos/code_local_assistant/README.md", "demos/continuous_batching/offload_moe/README.md",
+    "demos/continuous_batching/long_context/README.md",
     "demos/integration_with_OpenWebUI/README.md", "demos/llm_npu/README.md",
     "demos/vlm_npu/README.md", "docs/llm/quickstart.md",
 }

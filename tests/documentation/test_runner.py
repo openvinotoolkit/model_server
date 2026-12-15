@@ -356,6 +356,9 @@ def test_existing_benchmark_smoke_limits(tmp_path):
     command = runner._prepare_command("python benchmark_serving.py --num-prompts 6000 --limit 100")
     assert "--num-prompts 2" in command
     assert "--limit 2" in command
+    command = runner._prepare_command("python benchmark.py text2speech --batch_size 1 --synthetic_length 10")
+    assert "--batch_size 1" in command
+    assert "--synthetic_length 2" in command
 
 
 def test_embeddings_commands_use_test_workspace(tmp_path):
@@ -378,6 +381,19 @@ def test_device_sections_are_selected(tmp_path, monkeypatch):
     runner.run_document(page)
     assert len(blocks) == 1
     assert "echo cpu" in blocks[0].content
+
+
+def test_device_tabs_are_selected(tmp_path, monkeypatch):
+    page = tmp_path / "README.md"
+    page.write_text("# Demo\n::::{tab-set}\n::: {tab-item} GPU\n```bash\necho gpu\n```\n:::\n"
+                    ":::{tab-item} NPU\n```bash\necho npu\n```\n:::\n::::\n"
+                    "```bash\necho common\n```\n", encoding="utf-8")
+    runner = DocumentationRunner(tmp_path)
+    runner.device = "GPU"
+    blocks = []
+    monkeypatch.setattr(runner, "run_block", blocks.append)
+    assert runner.run_document(page) == 2
+    assert [block.content.strip() for block in blocks] == ["echo gpu", "echo common"]
 
 
 def test_existing_illustrative_python_exclusion(tmp_path, monkeypatch):
@@ -420,6 +436,13 @@ def test_shell_state_survives_commands(tmp_path):
     assert not (tmp_path / ".shell-state/environment").exists()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell invocation")
+def test_shell_reports_failed_and_list(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    with pytest.raises(AssertionError, match="Command failed"):
+        runner._run("false && true")
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows batch invocation")
 def test_batch_file_returns_to_runner(tmp_path):
     script = tmp_path / "setup.bat"
@@ -436,6 +459,24 @@ def test_multiline_shell_arguments():
     assert '"input"' in commands[0]
 
 
+def test_shell_example_recognizes_local_executable():
+    assert shell_example("./grpc_server_live --help\nUsage: grpc_server_live") == (
+        "./grpc_server_live --help", "Usage: grpc_server_live")
+
+
+@pytest.mark.parametrize("language", ["cpp", "go", "java"])
+def test_kserve_client_examples_are_discovered(language):
+    blocks = code_blocks(REPO_ROOT / "client" / language / "kserve-api" / "README.md", False)
+    assert any("grpc_server_live" in block.content and "--help" in block.content for block in blocks)
+    assert any("grpc_infer_dummy" in block.content and "--help" not in block.content for block in blocks)
+
+
+def test_shell_comment_with_unmatched_quote():
+    content = "# replace to 'redhat` if using UBI base image\nexport BASE_OS=ubuntu24\nmake cpu_extension"
+    assert list(shell_commands(content)) == ["# replace to 'redhat` if using UBI base image",
+                                             "export BASE_OS=ubuntu24", "make cpu_extension"]
+
+
 def test_output_mismatch_fails(tmp_path):
     runner = DocumentationRunner(tmp_path)
     with pytest.raises(AssertionError, match="Expected output not found"):
@@ -446,6 +487,24 @@ def test_expected_output_whitespace(tmp_path):
     runner = DocumentationRunner(tmp_path)
     runner.run_block(CodeBlock("console", "echo usage: client.py [-h]", 1,
                               "usage: client.py [-h]\noptional arguments:"))
+
+
+def test_expected_server_version_accepts_other_releases(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    runner.run_block(CodeBlock("console", "echo 'name:\"OpenVINO Model Server\"  version:\"2027.0.0.e51cc088a\"'", 1,
+                              'name:"OpenVINO Model Server" version:"2022.3.8fb11b33"'))
+
+
+def test_classification_accepts_reported_expected_label(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    expected = "image.jpeg classified as 207 golden retriever"
+    runner.run_block(CodeBlock("console", "echo 'image.jpeg classified as 216 clumber, should be 207 golden retriever'",
+                              1, expected))
+    runner.run_block(CodeBlock("console", "echo 'image.jpeg classified as 216 clumber should be 207 golden retriever'",
+                              1, expected))
+    with pytest.raises(AssertionError, match="Expected output not found"):
+        runner.run_block(CodeBlock("console", "echo 'image.jpeg classified as 216 clumber, should be 1 other'",
+                                  1, expected))
 
 
 def test_expected_output_windows_paths(tmp_path):
@@ -484,10 +543,31 @@ def test_face_detection_checks_output_files(tmp_path, monkeypatch):
 
 def test_ports_are_shared_with_clients(tmp_path):
     runner = DocumentationRunner(tmp_path)
-    server = runner._assign_ports("ovms --rest_port 8000")
+    server = runner._assign_ports("docker run -p 8000:8000 ovms --rest_port 8000 --max_prompt_len 8000")
     client = runner._assign_ports("curl http://localhost:8000/v1/models")
-    assert server.endswith(runner.ports["8000"])
+    assert f'-p {runner.ports["8000"]}:{runner.ports["8000"]}' in server
+    assert f'--rest_port {runner.ports["8000"]}' in server
+    assert "--max_prompt_len 8000" in server
     assert f'localhost:{runner.ports["8000"]}' in client
+
+
+def test_docker_flags_do_not_change_shell_arguments(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path, image="local/ovms:test")
+    commands = []
+    monkeypatch.setattr(runner, "_run", commands.append)
+    monkeypatch.setattr(runner, "_wait_for_server", lambda command: None)
+    runner.run_block(CodeBlock("bash", "docker run -d --cpuset-cpus $(lscpu | grep node0 | cut -d: -f2) "
+                              "openvino/model_server:latest --rest_port 8000", 1))
+    assert "cut -d: -f2" in commands[0]
+    assert commands[0].count(" -d ") == 1
+
+
+def test_synchronous_docker_run_does_not_require_tty(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path)
+    commands = []
+    monkeypatch.setattr(runner, "_run", commands.append)
+    runner.run_block(CodeBlock("bash", "docker run -it -u 0 image mo --batch 1", 1))
+    assert commands == ["docker run -u 0 image mo --batch 1"]
 
 
 def test_inline_python_uses_assigned_ports(tmp_path):
@@ -618,6 +698,7 @@ def test_winget_mediamtx_link_is_added_to_runner_path(tmp_path, monkeypatch):
     ).lower()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows batch invocation")
 def test_package_python_home_is_server_only(tmp_path, monkeypatch):
     runner = DocumentationRunner(tmp_path)
     setupvars = tmp_path / "setupvars.bat"
@@ -843,6 +924,104 @@ def test_rest_readiness_uses_rest_port(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "_rest_ready", lambda port, require_model, model: port == 8000)
     runner._wait_for_server("ovms --port 9000 --rest_port 8000")
     assert visited == [("127.0.0.1", 8000)]
+
+
+@pytest.mark.parametrize("method,status", [
+    ("is_server_ready", "StatusCode.UNAVAILABLE"),
+    ("is_model_ready", "StatusCode.DEADLINE_EXCEEDED"),
+])
+def test_grpc_readiness_retries_transient_errors(tmp_path, monkeypatch, method, status):
+    import tritonclient.grpc as grpcclient
+    from tritonclient.utils import InferenceServerException
+
+    runner = DocumentationRunner(tmp_path)
+    attempts = []
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class Client(Connection):
+        def __init__(self, url):
+            pass
+
+        def is_server_ready(self, client_timeout):
+            return self.check("is_server_ready")
+
+        def is_model_ready(self, model, client_timeout):
+            assert model == "resnet"
+            return self.check("is_model_ready")
+
+        def check(self, current_method):
+            if current_method == method:
+                attempts.append(current_method)
+                if len(attempts) == 1:
+                    raise InferenceServerException("not ready", status=status)
+            return True
+
+    monkeypatch.setattr("tests.documentation.runner.socket.create_connection", lambda *args, **kwargs: Connection())
+    monkeypatch.setattr("tests.documentation.runner.time.sleep", lambda seconds: None)
+    monkeypatch.setattr(grpcclient, "InferenceServerClient", Client)
+    runner._wait_for_server("ovms --port 9000 --model_name resnet")
+    assert len(attempts) == 2
+
+
+def test_grpc_readiness_propagates_non_transient_errors(tmp_path, monkeypatch):
+    import tritonclient.grpc as grpcclient
+    from tritonclient.utils import InferenceServerException
+
+    runner = DocumentationRunner(tmp_path)
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class Client(Connection):
+        def __init__(self, url):
+            pass
+
+        def is_server_ready(self, client_timeout):
+            raise InferenceServerException("denied", status="StatusCode.PERMISSION_DENIED")
+
+    monkeypatch.setattr("tests.documentation.runner.socket.create_connection", lambda *args, **kwargs: Connection())
+    monkeypatch.setattr(grpcclient, "InferenceServerClient", Client)
+    with pytest.raises(InferenceServerException, match="PERMISSION_DENIED"):
+        runner._wait_for_server("ovms --port 9000")
+
+
+def test_grpc_readiness_times_out_on_repeated_transient_errors(tmp_path, monkeypatch):
+    import tritonclient.grpc as grpcclient
+    from tritonclient.utils import InferenceServerException
+
+    runner = DocumentationRunner(tmp_path, timeout=1)
+    clock = iter([0, 0, 2])
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class Client(Connection):
+        def __init__(self, url):
+            pass
+
+        def is_server_ready(self, client_timeout):
+            raise InferenceServerException("not ready", status="StatusCode.UNAVAILABLE")
+
+    monkeypatch.setattr("tests.documentation.runner.socket.create_connection", lambda *args, **kwargs: Connection())
+    monkeypatch.setattr("tests.documentation.runner.time.monotonic", lambda: next(clock))
+    monkeypatch.setattr("tests.documentation.runner.time.sleep", lambda seconds: None)
+    monkeypatch.setattr(grpcclient, "InferenceServerClient", Client)
+    with pytest.raises(AssertionError, match="within 1s"):
+        runner._wait_for_server("ovms --port 9000")
 
 
 def test_rest_readiness_checks_named_model():

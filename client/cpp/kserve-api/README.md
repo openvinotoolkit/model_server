@@ -25,6 +25,10 @@ This guide shows how to interact with KServe API endpoints on both gRPC and HTTP
 ## Before you run the samples
 
 ## Install necessary packages
+
+The current Triton client requires CMake 3.31.8 or newer. Install a recent CMake
+separately if your distribution provides an older version.
+
 ```
 apt-get update && apt-get install cmake build-essential libssl-dev zlib1g-dev git rapidjson-dev python3
 ```
