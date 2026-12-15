@@ -720,7 +720,7 @@ TEST_P(HttpOpenAIHandlerCommonParsingValidationTest, HighUint32TokenLimitPreserv
 
         ASSERT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength), absl::OkStatus());
         ASSERT_TRUE(apiHandler->getMaxTokens().has_value());
-        EXPECT_EQ(apiHandler->getMaxTokens().value(), expected);
+        EXPECT_EQ(static_cast<uint64_t>(apiHandler->getMaxTokens().value()), static_cast<uint64_t>(expected));
     }
 }
 
@@ -1193,7 +1193,7 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ParsingHighUint32TokenLimit
         auto apiHandler = parseCurrentRequest(json);
         ASSERT_NE(apiHandler, nullptr);
         ASSERT_TRUE(apiHandler->getMaxTokens().has_value());
-        EXPECT_EQ(apiHandler->getMaxTokens().value(), expected);
+        EXPECT_EQ(static_cast<uint64_t>(apiHandler->getMaxTokens().value()), static_cast<uint64_t>(expected));
     }
 }
 

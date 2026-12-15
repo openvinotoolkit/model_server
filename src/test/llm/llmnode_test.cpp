@@ -3898,7 +3898,7 @@ TEST_P(LLMHttpParametersValidationTest, maxCompletionsTokensExceedsUint32Size) {
 
 TEST_P(LLMHttpParametersValidationTest, maxTokensHighUint32RejectedByMaxModelLength) {
     auto params = GetParam();
-    for (const std::string& maxTokensValue : {"4294967294", "4294967295"}) {
+    for (const char* maxTokensValue : {"4294967294", "4294967295"}) {
         SCOPED_TRACE(maxTokensValue);
         std::string requestBody = R"(
             {
