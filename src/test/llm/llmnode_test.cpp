@@ -18,10 +18,12 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <limits>
 #include <optional>
 #include <regex>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -40,6 +42,7 @@
 #pragma warning(pop)
 
 #include "../../http_rest_api_handler.hpp"
+#include "../../http_frontend/http_client_connection.hpp"
 #include "../../config.hpp"
 #include "../../http_status_code.hpp"
 #include "../../json_parser.hpp"
@@ -101,7 +104,7 @@ TEST_F(LLMMoeOffloadingTest, GraphRelocation) {
     ASSERT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::OK);
     EXPECT_EQ(properties.pluginConfig.at("OFFLOAD_RATIO").as<std::string>(), "40");
     const std::string weightsPath = properties.pluginConfig.at("WEIGHTS_PATH").as<std::string>();
-    EXPECT_EQ(weightsPath, (std::filesystem::absolute(relocatedDirectory) / "openvino_language_model.bin").lexically_normal().string());
+    EXPECT_TRUE(std::filesystem::equivalent(weightsPath, relocatedDirectory / "openvino_language_model.bin"));
     EXPECT_TRUE(std::filesystem::exists(weightsPath));
     EXPECT_FALSE(std::filesystem::exists(originalDirectory));
 }
@@ -109,7 +112,7 @@ TEST_F(LLMMoeOffloadingTest, GraphRelocation) {
 TEST_F(LLMMoeOffloadingTest, InitializationOverridesAndDefaults) {
     mediapipe::LLMCalculatorOptions nodeOptions;
     nodeOptions.set_offload_moe_ratio("40");
-    const std::string weightsPath = (std::filesystem::absolute(this->directoryPath) / "openvino_language_model.bin").lexically_normal().string();
+    const std::string weightsPath = (std::filesystem::canonical(this->directoryPath) / "openvino_language_model.bin").string();
     for (const bool explicitRatio : {false, true}) {
         for (const bool explicitWeightsPath : {false, true}) {
             ovms::GenAiServableProperties properties;
@@ -129,7 +132,7 @@ TEST_F(LLMMoeOffloadingTest, InitializationOverridesAndDefaults) {
     properties.modelsPath = this->directoryPath;
     ASSERT_EQ(ovms::FileSystem::createFileOverwrite((std::filesystem::path(this->directoryPath) / "openvino_model.xml").string(), ""), ovms::StatusCode::OK);
     ASSERT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::OK);
-    EXPECT_EQ(properties.pluginConfig.at("WEIGHTS_PATH").as<std::string>(), (std::filesystem::absolute(this->directoryPath) / "openvino_model.bin").lexically_normal().string());
+    EXPECT_EQ(properties.pluginConfig.at("WEIGHTS_PATH").as<std::string>(), (std::filesystem::canonical(this->directoryPath) / "openvino_model.bin").string());
     properties.pluginConfig.clear();
     nodeOptions.set_offload_moe_ratio("101");
     EXPECT_EQ(ovms::GenAiServableInitializer::applyMoeOffloading(properties, nodeOptions), ovms::StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
@@ -259,6 +262,64 @@ TEST_F(LLMCompletionMetricsTest, FailedPartialResponseDoesNotRecordCompletionMet
     EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_generated_tokens_total{name=\"model\",node=\"llm\"} 0\n"));
     EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_ttft_milliseconds_count{name=\"model\",node=\"llm\"} 0\n"));
     EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_tpot_milliseconds_count{name=\"model\",node=\"llm\"} 0\n"));
+}
+
+TEST(ContinuousBatchingServableTest, CancellationDuringReadDoesNotAccessIncompleteMetrics) {
+    ov::genai::ContinuousBatchingPipeline pipeline(
+        getGenericFullPathForSrcTest("/ovms/src/test/llm_testing/mzeglars/dummy-cyclic-gpt2-ov"),
+        ov::genai::SchedulerConfig{}, "CPU");
+    const auto inputIds = pipeline.get_tokenizer().encode("Keep generating tokens.").input_ids;
+    ov::genai::GenerationConfig generationConfig;
+    generationConfig.max_new_tokens = 64;
+    generationConfig.ignore_eos = true;
+    ContinuousBatchingServable servable;
+    uint64_t requestId = 0;
+    for (const bool streaming : {false, true}) {
+        for (const bool cancel : {false, true}) {
+            SCOPED_TRACE(streaming ? "streaming" : "unary");
+            SCOPED_TRACE(cancel ? "cancel" : "stop");
+            auto context = std::make_shared<ContinuousBatchingServableExecutionContext>();
+            context->generationHandle = pipeline.add_request(requestId++, inputIds, generationConfig);
+            for (size_t step = 0; step < 3; ++step) {
+                pipeline.step();
+                while (context->generationHandle->can_read()) {
+                    context->generationHandle->read();
+                }
+            }
+            ASSERT_EQ(context->generationHandle->get_status(), ov::genai::GenerationStatus::RUNNING);
+
+            auto writer = std::make_shared<MockedServerRequestInterface>();
+            context->payload.client = std::make_shared<HttpClientConnection>(writer);
+            std::promise<void> readStarted;
+            auto readStartedFuture = readStarted.get_future();
+            EXPECT_CALL(*writer, IsDisconnected()).WillOnce([&readStarted]() {
+                readStarted.set_value();
+                return false;
+            });
+            std::shared_ptr<GenAiServableExecutionContext> baseContext = context;
+            auto result = std::async(std::launch::async, [&]() {
+                return streaming ? servable.readPartialExecutionResults(baseContext) : servable.readCompleteExecutionResults(baseContext);
+            });
+            const auto started = readStartedFuture.wait_for(std::chrono::seconds(5));
+            const auto pending = result.wait_for(std::chrono::milliseconds(100));
+            // No executor step runs until the reader has handled cancellation, so metrics remain unavailable.
+            if (cancel) {
+                context->generationHandle->cancel();
+            } else {
+                context->generationHandle->stop();
+            }
+            EXPECT_EQ(started, std::future_status::ready);
+            EXPECT_EQ(pending, std::future_status::timeout);
+            EXPECT_NO_THROW({
+                EXPECT_EQ(result.get().code(), absl::StatusCode::kCancelled);
+            });
+            EXPECT_EQ(context->perfMetrics, nullptr);
+            EXPECT_TRUE(context->generationOutputs.empty());
+            while (pipeline.has_non_finished_requests()) {
+                pipeline.step();
+            }
+        }
+    }
 }
 
 TEST(VideoInputConfigTest, RejectsInvalidValues) {
@@ -554,6 +615,71 @@ TEST_P(LLMFlowHttpTestParameterized, unaryCompletionsJson) {
         ASSERT_EQ(
             handler->dispatchToProcessor(endpointCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
             ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+    }
+}
+
+// Without graph queue, every request runs its own graph, so concurrent requests must not share LLM execution
+// context holders. Requests differ by max_tokens to make a swap observable.
+TEST_F(LLMFlowHttpTest, concurrentUnaryCompletionsWithoutQueueGetOwnAnswers) {
+    constexpr size_t REQUESTS_COUNT = 8;
+    constexpr int ROUNDS = 10;
+    auto requestBody = [](size_t i) {
+        return R"({"model": "lm_cb_regular", "stream": false, "seed": 1, "temperature": 0, "max_tokens": )" +
+               std::to_string(4 + 2 * i) + R"(, "prompt": "What is OpenVINO?"})";
+    };
+    auto complete = [&](size_t i, std::string& text) -> ovms::Status {
+        ovms::Server& server = ovms::Server::instance();
+        ovms::HttpRestApiHandler requestHandler(server, 5);
+        ovms::HttpRequestComponents requestComponents;
+        auto status = requestHandler.parseRequestComponents(requestComponents, "POST", endpointCompletions, headers);
+        if (!status.ok()) {
+            return status;
+        }
+        auto requestWriter = std::make_shared<MockedServerRequestInterface>();
+        auto requestMultiPartParser = std::make_shared<MockedMultiPartParser>();
+        std::string requestResponse;
+        ovms::HttpResponseComponents requestResponseComponents;
+        status = requestHandler.dispatchToProcessor(endpointCompletions, requestBody(i), &requestResponse, requestComponents,
+            requestResponseComponents, requestWriter, requestMultiPartParser);
+        if (!status.ok()) {
+            return status;
+        }
+        rapidjson::Document document;
+        document.Parse(requestResponse.c_str());
+        if (document.HasParseError() || !document.HasMember("choices") || !document["choices"].IsArray() || document["choices"].Empty()) {
+            return ovms::Status(ovms::StatusCode::INTERNAL_ERROR, "unexpected response: " + requestResponse);
+        }
+        text = document["choices"][0]["text"].GetString();
+        return ovms::StatusCode::OK;
+    };
+
+    std::vector<std::string> expected(REQUESTS_COUNT);
+    for (size_t i = 0; i < REQUESTS_COUNT; ++i) {
+        ASSERT_EQ(complete(i, expected[i]), ovms::StatusCode::OK) << "request " << i;
+    }
+    ASSERT_EQ(std::set<std::string>(expected.begin(), expected.end()).size(), REQUESTS_COUNT) << "requests need distinct answers";
+
+    for (int round = 0; round < ROUNDS; ++round) {
+        std::vector<std::string> answers(REQUESTS_COUNT);
+        std::vector<ovms::Status> statuses(REQUESTS_COUNT);
+        std::atomic<size_t> ready{0};
+        std::vector<std::thread> clients;
+        for (size_t i = 0; i < REQUESTS_COUNT; ++i) {
+            clients.emplace_back([&, i]() {
+                ready.fetch_add(1);
+                while (ready.load() < REQUESTS_COUNT) {
+                    std::this_thread::yield();
+                }
+                statuses[i] = complete(i, answers[i]);
+            });
+        }
+        for (auto& client : clients) {
+            client.join();
+        }
+        for (size_t i = 0; i < REQUESTS_COUNT; ++i) {
+            EXPECT_EQ(statuses[i], ovms::StatusCode::OK) << "round " << round << ", request " << i << ": " << statuses[i].string();
+            EXPECT_EQ(answers[i], expected[i]) << "round " << round << ", request " << i;
+        }
     }
 }
 
@@ -6369,8 +6495,8 @@ TEST_F(IsolatedServableTests, PromtSizeExceedsDefaultMaxPromptLenNPU) {
     std::vector<float> randomData(dataSize);
     std::fill(randomData.begin(), randomData.end(), 1.0f);
     ov::Tensor tensor(ov::element::f32, {1, dataSize}, randomData.data());
-    executionContext.inputRequest.inputIds = tensor;
-    auto status = legacyServable.callValidateInputComplianceWithProperties(executionContext.inputRequest.inputIds);
+    executionContext.pipelineInput.inputIds = tensor;
+    auto status = legacyServable.callValidateInputComplianceWithProperties(executionContext.pipelineInput.inputIds);
     ASSERT_EQ(status, absl::InvalidArgumentError("Input length exceeds the maximum allowed length"));
 }
 
@@ -6383,8 +6509,8 @@ TEST_F(IsolatedServableTests, PromtSizeExceedsNonDefaultMaxPromptLenNPU) {
     std::vector<float> randomData(dataSize);
     std::fill(randomData.begin(), randomData.end(), 1.0f);
     ov::Tensor tensor(ov::element::f32, {1, dataSize}, randomData.data());
-    executionContext.inputRequest.inputIds = tensor;
-    auto status = legacyServable.callValidateInputComplianceWithProperties(executionContext.inputRequest.inputIds);
+    executionContext.pipelineInput.inputIds = tensor;
+    auto status = legacyServable.callValidateInputComplianceWithProperties(executionContext.pipelineInput.inputIds);
     ASSERT_EQ(status, absl::InvalidArgumentError("Input length exceeds the maximum allowed length"));
 }
 
@@ -6397,8 +6523,8 @@ TEST_F(IsolatedServableTests, PromtSizeBetweenDefaultAndNonDefaultMaxPromptLenNP
     std::vector<float> randomData(dataSize);
     std::fill(randomData.begin(), randomData.end(), 1.0f);
     ov::Tensor tensor(ov::element::f32, {1, dataSize}, randomData.data());
-    executionContext.inputRequest.inputIds = tensor;
-    auto status = legacyServable.callValidateInputComplianceWithProperties(executionContext.inputRequest.inputIds);
+    executionContext.pipelineInput.inputIds = tensor;
+    auto status = legacyServable.callValidateInputComplianceWithProperties(executionContext.pipelineInput.inputIds);
     ASSERT_EQ(status, absl::OkStatus());
 }
 
@@ -6543,21 +6669,29 @@ TEST_F(LLMStartWithTaskParameter, StartWithModelPathAndTaskAndInvalidPipelineTyp
         << "Server should not start with invalid pipeline_type";
 }
 
+static ConversationRequest makeGuidanceRequest(ToolChoiceMode choice) {
+    ConversationRequest request;
+    request.options.toolCalling.choice = choice;
+    if (choice == ToolChoiceMode::NamedFunction) {
+        request.options.toolCalling.functionName = "weather";
+    }
+    request.chatHistory.set_tools(ov::genai::JsonContainer::from_json_string(
+        R"([{"type":"function","function":{"name":"weather","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}}])"));
+    return request;
+}
+
+static void configureRequestGuidance(GenerationConfigBuilder& builder, const ConversationRequest& request, const ModelGenerationContext& context, const std::string& reasoningParserName) {
+    builder.configureStructuredGeneration(request.options.guidance, getChatTemplateEnableThinking(request.chatHistory), PreparedToolInputs::fromChatHistory(request.chatHistory, request.options.toolCalling), context, reasoningParserName);
+}
+
 class ToolGuidanceConfigTest : public ::testing::TestWithParam<std::string> {
 protected:
-    void configure(GenerationConfigBuilder& builder, const OpenAIRequest& request) {
-        builder.parseConfigFromRequest(request);
-        builder.configureStructuredGeneration(request, {}, "");
+    void configure(GenerationConfigBuilder& builder, const ConversationRequest& request) {
+        configureRequestGuidance(builder, request, {}, "");
     }
 
-    OpenAIRequest toolRequest(ToolChoiceMode choice) {
-        OpenAIRequest request;
-        request.toolChoice = choice;
-        if (choice == ToolChoiceMode::NamedFunction) {
-            request.toolChoiceFunctionName = "weather";
-        }
-        request.toolNameSchemaMap.emplace("weather", ToolSchemaWrapper{nullptr, R"({"type":"object","properties":{"city":{"type":"string"}},"required":["city"]})"});
-        return request;
+    ConversationRequest toolRequest(ToolChoiceMode choice) {
+        return makeGuidanceRequest(choice);
     }
 
     std::shared_ptr<ov::genai::StructuredOutputConfig::TriggeredTags> tags(const ov::genai::GenerationConfig& config) {
@@ -6580,7 +6714,9 @@ TEST_P(ToolGuidanceConfigTest, NamedChoiceActivatesExactlyOneCallWithoutServerFl
 TEST_P(ToolGuidanceConfigTest, RequiredChoiceActivatesWithoutServerFlagAndAllowsMultipleCalls) {
     GenerationConfigBuilder builder{{}, GetParam(), false, DecodingMethod::STANDARD};
     auto request = toolRequest(ToolChoiceMode::Required);
-    request.toolNameSchemaMap.emplace("forecast", ToolSchemaWrapper{nullptr, R"({"type":"object","properties":{},"additionalProperties":false})"});
+    auto tools = request.chatHistory.get_tools();
+    tools.push_back(ov::genai::JsonContainer::from_json_string(R"({"type":"function","function":{"name":"forecast","parameters":{"type":"object","properties":{},"additionalProperties":false}}})"));
+    request.chatHistory.set_tools(tools);
     configure(builder, request);
     ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
     const auto grammar = tags(builder.getConfig());
@@ -6605,21 +6741,21 @@ TEST_P(ToolGuidanceConfigTest, AutoChoiceStillDependsOnServerFlag) {
 
 TEST_P(ToolGuidanceConfigTest, NoToolsLeavesResponseFormatUnchanged) {
     GenerationConfigBuilder builder{{}, GetParam(), true, DecodingMethod::STANDARD};
-    OpenAIRequest request;
-    request.toolChoice = ToolChoiceMode::None;
-    request.responseFormat = R"({"type":"structural_tag","format":{"type":"const_string","value":"answer"}})";
+    ConversationRequest request;
+    request.options.toolCalling.choice = ToolChoiceMode::None;
+    request.options.guidance.responseFormat = R"({"type":"structural_tag","format":{"type":"const_string","value":"answer"}})";
     configure(builder, request);
     const auto& config = builder.getConfig();
     ASSERT_TRUE(config.structured_output_config.has_value());
     const auto& structuralTag = std::get<ov::genai::StructuredOutputConfig::StructuralTag>(*config.structured_output_config->structural_tags_config);
-    EXPECT_EQ(std::get<std::string>(structuralTag), *request.responseFormat);
+    EXPECT_EQ(std::get<std::string>(structuralTag), *request.options.guidance.responseFormat);
 }
 
 TEST_P(ToolGuidanceConfigTest, ActiveToolGuidanceRejectsResponseFormat) {
     for (const ToolChoiceMode choice : {ToolChoiceMode::Auto, ToolChoiceMode::Required, ToolChoiceMode::NamedFunction}) {
         GenerationConfigBuilder builder{{}, GetParam(), true, DecodingMethod::STANDARD};
         auto request = toolRequest(choice);
-        request.responseFormat = R"({"type":"structural_tag","format":{"type":"const_string","value":"answer"}})";
+        request.options.guidance.responseFormat = R"({"type":"structural_tag","format":{"type":"const_string","value":"answer"}})";
         EXPECT_THROW(configure(builder, request), ToolGuidanceRequestError) << static_cast<int>(choice);
     }
 }
@@ -6630,8 +6766,8 @@ TEST_P(ToolGuidanceConfigTest, NoRequestGuidancePreservesModelDefaults) {
     defaultGrammar.regex = "model-default";
     baseConfig.structured_output_config = defaultGrammar;
     GenerationConfigBuilder builder{baseConfig, GetParam(), true, DecodingMethod::STANDARD};
-    OpenAIRequest request;
-    request.toolChoice = ToolChoiceMode::None;
+    ConversationRequest request;
+    request.options.toolCalling.choice = ToolChoiceMode::None;
     configure(builder, request);
     ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
     EXPECT_EQ(builder.getConfig().structured_output_config->regex, defaultGrammar.regex);
@@ -6656,40 +6792,33 @@ TEST_P(ToolGuidanceConfigTest, ToolOnlyRequestReplacesModelGrammar) {
 
 TEST(ToolGuidanceSelectionTest, UnsupportedToolFormatAppliesResponseFormatForAutoChoice) {
     GenerationConfigBuilder builder{{}, "", true, DecodingMethod::STANDARD};
-    OpenAIRequest request;
-    request.toolChoice = ToolChoiceMode::Auto;
-    request.toolNameSchemaMap.emplace("weather", ToolSchemaWrapper{nullptr, R"({"type":"object"})"});
-    request.responseFormat = R"({"type":"structural_tag","format":{"type":"const_string","value":"answer"}})";
-    builder.configureStructuredGeneration(request, {}, "");
+    auto request = makeGuidanceRequest(ToolChoiceMode::Auto);
+    request.options.guidance.responseFormat = R"({"type":"structural_tag","format":{"type":"const_string","value":"answer"}})";
+    configureRequestGuidance(builder, request, {}, "");
     ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
     ASSERT_TRUE(builder.getConfig().structured_output_config->structural_tags_config.has_value());
     const auto& structuralTag = std::get<ov::genai::StructuredOutputConfig::StructuralTag>(*builder.getConfig().structured_output_config->structural_tags_config);
-    EXPECT_EQ(std::get<std::string>(structuralTag), *request.responseFormat);
+    EXPECT_EQ(std::get<std::string>(structuralTag), *request.options.guidance.responseFormat);
 }
 
 TEST(ToolGuidanceSelectionTest, UnsupportedToolFormatRejectsExplicitChoice) {
     for (const ToolChoiceMode choice : {ToolChoiceMode::Required, ToolChoiceMode::NamedFunction}) {
         GenerationConfigBuilder builder{{}, "", true, DecodingMethod::STANDARD};
-        OpenAIRequest request;
-        request.toolChoice = choice;
-        if (choice == ToolChoiceMode::NamedFunction) {
-            request.toolChoiceFunctionName = "weather";
-        }
-        request.toolNameSchemaMap.emplace("weather", ToolSchemaWrapper{nullptr, R"({"type":"object"})"});
-        request.responseFormat = R"({"type":"structural_tag","format":{"type":"const_string","value":"answer"}})";
-        EXPECT_THROW(builder.configureStructuredGeneration(request, {}, ""), ToolGuidanceRequestError) << static_cast<int>(choice);
+        auto request = makeGuidanceRequest(choice);
+        request.options.guidance.responseFormat = R"({"type":"structural_tag","format":{"type":"const_string","value":"answer"}})";
+        EXPECT_THROW(configureRequestGuidance(builder, request, {}, ""), ToolGuidanceRequestError) << static_cast<int>(choice);
     }
 }
 
 TEST(ToolGuidanceSelectionTest, MalformedInternalResponseFormatRaisesInvariantError) {
     GenerationConfigBuilder builder{{}, "qwen3", false, DecodingMethod::STANDARD};
-    OpenAIRequest request;
-    request.responseFormat = "not-a-structural-tag";
+    ConversationRequest request;
+    request.options.guidance.responseFormat = "not-a-structural-tag";
     ModelGenerationContext reasoningContext;
     reasoningContext.reasoning.begin = "<think>";
     reasoningContext.reasoning.end = "</think>";
     reasoningContext.reasoning.implicitStart = true;
-    EXPECT_THROW(builder.configureStructuredGeneration(request, reasoningContext, "qwen3"), ResponseFormatInvariantError);
+    EXPECT_THROW(configureRequestGuidance(builder, request, reasoningContext, "qwen3"), ResponseFormatInvariantError);
 }
 
 INSTANTIATE_TEST_SUITE_P(ExistingFormats, ToolGuidanceConfigTest,
@@ -6700,53 +6829,53 @@ INSTANTIATE_TEST_SUITE_P(ExistingFormats, ToolGuidanceConfigTest,
 TEST(BaseGenerationConfigBuilderTest, TopKDefaultedTo40WhenSamplingEnabled) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
-    OpenAIRequest request;
-    request.temperature = 1.0f;  // enables do_sample; topK not set
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.sampling.temperature = 1.0f;  // enables do_sample; topK not set
+    builder.applyGenerationOptions(request);
     EXPECT_EQ(builder.getConfig().top_k, 40u);
 }
 
 TEST(BaseGenerationConfigBuilderTest, TopKPreservedWhenExplicitlySet) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
-    OpenAIRequest request;
-    request.temperature = 1.0f;
-    request.topK = 10;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.sampling.temperature = 1.0f;
+    request.sampling.topK = 10;
+    builder.applyGenerationOptions(request);
     EXPECT_EQ(builder.getConfig().top_k, 10u);
 }
 
 TEST(BaseGenerationConfigBuilderTest, TopKMinusOneMapsToInactive) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
-    OpenAIRequest request;
-    request.temperature = 1.0f;
-    request.topK = -1;  // sentinel: consider all tokens
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.sampling.temperature = 1.0f;
+    request.sampling.topK = -1;  // sentinel: consider all tokens
+    builder.applyGenerationOptions(request);
     EXPECT_EQ(builder.getConfig().top_k, std::numeric_limits<size_t>::max());
 }
 
 TEST(BaseGenerationConfigBuilderTest, TopKNotChangedWhenSamplingDisabled) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
-    OpenAIRequest request;
-    request.temperature = 0.0f;  // greedy decoding, do_sample = false
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.0f;  // greedy decoding, do_sample = false
+    builder.applyGenerationOptions(request);
     EXPECT_EQ(builder.getConfig().top_k, std::numeric_limits<size_t>::max());
 }
 
 TEST(BaseGenerationConfigBuilderTest, SeedRandomizedWhenOmittedDuringSampling) {
     ov::genai::GenerationConfig baseConfig;
-    OpenAIRequest request;
-    request.temperature = 1.0f;  // enables do_sample; seed not set → must be randomized
+    TokenGenerationOptions request;
+    request.sampling.temperature = 1.0f;  // enables do_sample; seed not set → must be randomized
 
     // Parse the same request twice — seeds must differ (non-deterministic per request)
     BaseGenerationConfigBuilder builder1{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
-    builder1.parseConfigFromRequest(request);
+    builder1.applyGenerationOptions(request);
     const size_t seed1 = builder1.getConfig().rng_seed;
 
     BaseGenerationConfigBuilder builder2{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
-    builder2.parseConfigFromRequest(request);
+    builder2.applyGenerationOptions(request);
     const size_t seed2 = builder2.getConfig().rng_seed;
 
     EXPECT_NE(seed1, 0u);
@@ -6757,10 +6886,10 @@ TEST(BaseGenerationConfigBuilderTest, SeedRandomizedWhenOmittedDuringSampling) {
 TEST(BaseGenerationConfigBuilderTest, SeedPreservedWhenExplicitlySet) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
-    OpenAIRequest request;
-    request.temperature = 1.0f;
-    request.seed = 42u;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.sampling.temperature = 1.0f;
+    request.sampling.seed = 42u;
+    builder.applyGenerationOptions(request);
     EXPECT_EQ(builder.getConfig().rng_seed, 42u);
 }
 
@@ -6769,8 +6898,8 @@ TEST(BaseGenerationConfigBuilderTest, SeedPreservedWhenExplicitlySet) {
 TEST(BaseGenerationConfigBuilderTest, Eagle3DefaultsNumAssistantTokensTo5) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::EAGLE3};
-    OpenAIRequest request;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    builder.applyGenerationOptions(request);
     builder.adjustConfigForDecodingMethod();
     EXPECT_EQ(builder.getConfig().num_assistant_tokens, 5u);
 }
@@ -6778,9 +6907,9 @@ TEST(BaseGenerationConfigBuilderTest, Eagle3DefaultsNumAssistantTokensTo5) {
 TEST(BaseGenerationConfigBuilderTest, Eagle3ExplicitZeroNumAssistantTokensHonored) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::EAGLE3};
-    OpenAIRequest request;
-    request.numAssistantTokens = 0;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.decoding.numAssistantTokens = 0;
+    builder.applyGenerationOptions(request);
     builder.adjustConfigForDecodingMethod();
     EXPECT_EQ(builder.getConfig().num_assistant_tokens, 0u);
 }
@@ -6788,10 +6917,10 @@ TEST(BaseGenerationConfigBuilderTest, Eagle3ExplicitZeroNumAssistantTokensHonore
 TEST(BaseGenerationConfigBuilderTest, Eagle3EnforcesGreedy) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::EAGLE3};
-    OpenAIRequest request;
-    request.temperature = 1.0f;
-    request.bestOf = 2;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.sampling.temperature = 1.0f;
+    request.decoding.bestOf = 2;
+    builder.applyGenerationOptions(request);
     builder.adjustConfigForDecodingMethod();
     EXPECT_FALSE(builder.getConfig().do_sample);
     EXPECT_EQ(builder.getConfig().num_beams, 1u);
@@ -6800,10 +6929,10 @@ TEST(BaseGenerationConfigBuilderTest, Eagle3EnforcesGreedy) {
 TEST(BaseGenerationConfigBuilderTest, Eagle3BranchingFactorAndTreeDepthMapped) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::EAGLE3};
-    OpenAIRequest request;
-    request.branchingFactor = 4u;
-    request.treeDepth = 3u;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.decoding.branchingFactor = 4u;
+    request.decoding.treeDepth = 3u;
+    builder.applyGenerationOptions(request);
     builder.adjustConfigForDecodingMethod();
     EXPECT_EQ(builder.getConfig().branching_factor, 4u);
     EXPECT_EQ(builder.getConfig().tree_depth, 3u);
@@ -6812,18 +6941,18 @@ TEST(BaseGenerationConfigBuilderTest, Eagle3BranchingFactorAndTreeDepthMapped) {
 TEST(BaseGenerationConfigBuilderTest, Eagle3AssistantConfidenceThresholdThrows) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::EAGLE3};
-    OpenAIRequest request;
-    request.assistantConfidenceThreshold = 0.5f;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.decoding.assistantConfidenceThreshold = 0.5f;
+    builder.applyGenerationOptions(request);
     EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
 }
 
 TEST(BaseGenerationConfigBuilderTest, FastDraftDefaultsNumAssistantTokensTo5) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::FAST_DRAFT};
-    OpenAIRequest request;
-    request.temperature = 0.0f;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.0f;
+    builder.applyGenerationOptions(request);
     builder.adjustConfigForDecodingMethod();
     EXPECT_EQ(builder.getConfig().num_assistant_tokens, 5u);
 }
@@ -6831,29 +6960,29 @@ TEST(BaseGenerationConfigBuilderTest, FastDraftDefaultsNumAssistantTokensTo5) {
 TEST(BaseGenerationConfigBuilderTest, FastDraftZeroNumAssistantTokensThrows) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::FAST_DRAFT};
-    OpenAIRequest request;
-    request.numAssistantTokens = 0;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.decoding.numAssistantTokens = 0;
+    builder.applyGenerationOptions(request);
     EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
 }
 
 TEST(BaseGenerationConfigBuilderTest, FastDraftBothAssistantParamsThrows) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::FAST_DRAFT};
-    OpenAIRequest request;
-    request.numAssistantTokens = 5;
-    request.assistantConfidenceThreshold = 0.5f;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.decoding.numAssistantTokens = 5;
+    request.decoding.assistantConfidenceThreshold = 0.5f;
+    builder.applyGenerationOptions(request);
     EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
 }
 
 TEST(BaseGenerationConfigBuilderTest, FastDraftConfidenceThresholdAloneIsValid) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::FAST_DRAFT};
-    OpenAIRequest request;
-    request.temperature = 0.0f;
-    request.assistantConfidenceThreshold = 0.8f;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.0f;
+    request.decoding.assistantConfidenceThreshold = 0.8f;
+    builder.applyGenerationOptions(request);
     EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
     EXPECT_FLOAT_EQ(builder.getConfig().assistant_confidence_threshold, 0.8f);
     EXPECT_FALSE(builder.getConfig().num_assistant_tokens.has_value());
@@ -6862,9 +6991,9 @@ TEST(BaseGenerationConfigBuilderTest, FastDraftConfidenceThresholdAloneIsValid) 
 TEST(BaseGenerationConfigBuilderTest, FastDraftSamplingForcedToGreedy) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::FAST_DRAFT};
-    OpenAIRequest request;
-    request.temperature = 0.7f;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.7f;
+    builder.applyGenerationOptions(request);
     EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
     EXPECT_FALSE(builder.getConfig().do_sample);
     EXPECT_EQ(builder.getConfig().num_beams, 1u);
@@ -6873,18 +7002,18 @@ TEST(BaseGenerationConfigBuilderTest, FastDraftSamplingForcedToGreedy) {
 TEST(BaseGenerationConfigBuilderTest, FastDraftGreedyWithoutMaxTokensIsValid) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::FAST_DRAFT};
-    OpenAIRequest request;
-    request.temperature = 0.0f;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.0f;
+    builder.applyGenerationOptions(request);
     EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
 }
 
 TEST(BaseGenerationConfigBuilderTest, DFlashDefaultsNumAssistantTokensTo5) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::DFLASH};
-    OpenAIRequest request;
-    request.temperature = 0.0f;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.0f;
+    builder.applyGenerationOptions(request);
     builder.adjustConfigForDecodingMethod();
     EXPECT_EQ(builder.getConfig().num_assistant_tokens, 5u);
 }
@@ -6892,27 +7021,27 @@ TEST(BaseGenerationConfigBuilderTest, DFlashDefaultsNumAssistantTokensTo5) {
 TEST(BaseGenerationConfigBuilderTest, DFlashZeroNumAssistantTokensThrows) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::DFLASH};
-    OpenAIRequest request;
-    request.numAssistantTokens = 0;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.decoding.numAssistantTokens = 0;
+    builder.applyGenerationOptions(request);
     EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
 }
 
 TEST(BaseGenerationConfigBuilderTest, DFlashAssistantConfidenceThresholdThrows) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::DFLASH};
-    OpenAIRequest request;
-    request.assistantConfidenceThreshold = 0.5f;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.decoding.assistantConfidenceThreshold = 0.5f;
+    builder.applyGenerationOptions(request);
     EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
 }
 
 TEST(BaseGenerationConfigBuilderTest, DFlashSamplingForcedToGreedy) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::DFLASH};
-    OpenAIRequest request;
-    request.temperature = 0.7f;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.7f;
+    builder.applyGenerationOptions(request);
     EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
     EXPECT_FALSE(builder.getConfig().do_sample);
     EXPECT_EQ(builder.getConfig().num_beams, 1u);
@@ -6921,10 +7050,10 @@ TEST(BaseGenerationConfigBuilderTest, DFlashSamplingForcedToGreedy) {
 TEST(BaseGenerationConfigBuilderTest, DFlashEnforcesGreedy) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::DFLASH};
-    OpenAIRequest request;
-    request.temperature = 1.0f;
-    request.bestOf = 2;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.sampling.temperature = 1.0f;
+    request.decoding.bestOf = 2;
+    builder.applyGenerationOptions(request);
     builder.adjustConfigForDecodingMethod();
     EXPECT_FALSE(builder.getConfig().do_sample);
     EXPECT_EQ(builder.getConfig().num_beams, 1u);
@@ -6933,9 +7062,9 @@ TEST(BaseGenerationConfigBuilderTest, DFlashEnforcesGreedy) {
 TEST(BaseGenerationConfigBuilderTest, DFlashDefaultsMaxNewTokensWhenUnset) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::DFLASH};
-    OpenAIRequest request;
-    request.temperature = 0.0f;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.0f;
+    builder.applyGenerationOptions(request);
     builder.adjustConfigForDecodingMethod();
     EXPECT_EQ(builder.getConfig().max_new_tokens, 1000000u);
     EXPECT_FALSE(builder.getConfig().do_sample);
@@ -6945,9 +7074,9 @@ TEST(BaseGenerationConfigBuilderTest, DFlashDefaultsMaxNewTokensWhenUnset) {
 TEST(BaseGenerationConfigBuilderTest, MtpDefaultsNumAssistantTokensTo5) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::MTP};
-    OpenAIRequest request;
-    request.temperature = 0.0f;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.0f;
+    builder.applyGenerationOptions(request);
     builder.adjustConfigForDecodingMethod();
     EXPECT_EQ(builder.getConfig().num_assistant_tokens, 5u);
 }
@@ -6955,27 +7084,27 @@ TEST(BaseGenerationConfigBuilderTest, MtpDefaultsNumAssistantTokensTo5) {
 TEST(BaseGenerationConfigBuilderTest, MtpZeroNumAssistantTokensThrows) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::MTP};
-    OpenAIRequest request;
-    request.numAssistantTokens = 0;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.decoding.numAssistantTokens = 0;
+    builder.applyGenerationOptions(request);
     EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
 }
 
 TEST(BaseGenerationConfigBuilderTest, MtpAssistantConfidenceThresholdThrows) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::MTP};
-    OpenAIRequest request;
-    request.assistantConfidenceThreshold = 0.5f;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.decoding.assistantConfidenceThreshold = 0.5f;
+    builder.applyGenerationOptions(request);
     EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
 }
 
 TEST(BaseGenerationConfigBuilderTest, MtpSamplingForcedToGreedy) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::MTP};
-    OpenAIRequest request;
-    request.temperature = 0.7f;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.7f;
+    builder.applyGenerationOptions(request);
     EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
     EXPECT_FALSE(builder.getConfig().do_sample);
     EXPECT_EQ(builder.getConfig().num_beams, 1u);
@@ -6984,10 +7113,10 @@ TEST(BaseGenerationConfigBuilderTest, MtpSamplingForcedToGreedy) {
 TEST(BaseGenerationConfigBuilderTest, MtpEnforcesGreedy) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::MTP};
-    OpenAIRequest request;
-    request.temperature = 1.0f;
-    request.bestOf = 2;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.sampling.temperature = 1.0f;
+    request.decoding.bestOf = 2;
+    builder.applyGenerationOptions(request);
     builder.adjustConfigForDecodingMethod();
     EXPECT_FALSE(builder.getConfig().do_sample);
     EXPECT_EQ(builder.getConfig().num_beams, 1u);
@@ -6996,9 +7125,9 @@ TEST(BaseGenerationConfigBuilderTest, MtpEnforcesGreedy) {
 TEST(BaseGenerationConfigBuilderTest, MtpDefaultsMaxNewTokensWhenUnset) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::MTP};
-    OpenAIRequest request;
-    request.temperature = 0.0f;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.0f;
+    builder.applyGenerationOptions(request);
     builder.adjustConfigForDecodingMethod();
     EXPECT_EQ(builder.getConfig().max_new_tokens, 1000000u);
     EXPECT_FALSE(builder.getConfig().do_sample);
@@ -7008,8 +7137,8 @@ TEST(BaseGenerationConfigBuilderTest, MtpDefaultsMaxNewTokensWhenUnset) {
 TEST(BaseGenerationConfigBuilderTest, PromptLookupDefaultsApplied) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::PROMPT_LOOKUP};
-    OpenAIRequest request;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    builder.applyGenerationOptions(request);
     builder.adjustConfigForDecodingMethod();
     EXPECT_EQ(builder.getConfig().num_assistant_tokens, 5u);
     EXPECT_EQ(builder.getConfig().max_ngram_size, 3u);
@@ -7018,18 +7147,18 @@ TEST(BaseGenerationConfigBuilderTest, PromptLookupDefaultsApplied) {
 TEST(BaseGenerationConfigBuilderTest, PromptLookupZeroNumAssistantTokensThrows) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::PROMPT_LOOKUP};
-    OpenAIRequest request;
-    request.numAssistantTokens = 0;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.decoding.numAssistantTokens = 0;
+    builder.applyGenerationOptions(request);
     EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
 }
 
 TEST(BaseGenerationConfigBuilderTest, PromptLookupAssistantConfidenceThresholdThrows) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::PROMPT_LOOKUP};
-    OpenAIRequest request;
-    request.assistantConfidenceThreshold = 0.5f;
-    builder.parseConfigFromRequest(request);
+    TokenGenerationOptions request;
+    request.decoding.assistantConfidenceThreshold = 0.5f;
+    builder.applyGenerationOptions(request);
     EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
 }
 

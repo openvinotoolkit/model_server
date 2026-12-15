@@ -22,7 +22,7 @@
 #include <variant>
 #include <vector>
 
-#include "src/llm/apis/openai_request.hpp"
+#include "src/llm/io_processing/input_request.hpp"
 #include "src/port/rapidjson_document.hpp"
 
 namespace ovms::test {
@@ -44,11 +44,6 @@ inline constexpr std::string_view otherArgumentsSchema =
     R"({"type":"object","properties":{"label":{"type":"string"}},"required":["label"],"additionalProperties":false})";
 inline constexpr std::string_view weatherAndForecastArgumentsSchema =
     R"({"type":"object","properties":{"city":{"type":"string"}},"required":["city"]})";
-
-enum class ParsedSchemaPointer {
-    Present,  // ToolSchemaWrapper carries a parsed RapidJSON schema pointer.
-    Absent,   // ToolSchemaWrapper carries only the serialized schema string.
-};
 
 struct ToolDefinition {
     std::string_view name;
@@ -91,16 +86,23 @@ inline void expectGrammarJson(const ov::genai::GenerationConfig& config, std::st
                                          << actualGrammarJson;
 }
 
-inline OpenAIRequest makeToolGuidanceRequest(const ToolGuidanceInput& input) {
-    OpenAIRequest request;
-    request.toolChoice = input.toolChoice;
+inline ConversationRequest makeToolGuidanceConversation(const ToolGuidanceInput& input) {
+    ConversationRequest request;
+    request.options.toolCalling.choice = input.toolChoice;
     if (!input.selectedFunctionName.empty()) {
-        request.toolChoiceFunctionName = std::string(input.selectedFunctionName);
+        request.options.toolCalling.functionName = std::string(input.selectedFunctionName);
     }
+    auto tools = ov::genai::JsonContainer::array();
     for (const auto& tool : input.tools) {
-        request.toolNameSchemaMap.emplace(std::string(tool.name),
-            ToolSchemaWrapper{nullptr, std::string(tool.parametersSchema)});
+        auto function = ov::genai::JsonContainer::object();
+        function["name"] = std::string(tool.name);
+        function["parameters"] = ov::genai::JsonContainer::from_json_string(std::string(tool.parametersSchema));
+        auto definition = ov::genai::JsonContainer::object();
+        definition["type"] = "function";
+        definition["function"] = function;
+        tools.push_back(definition);
     }
+    request.chatHistory.set_tools(tools);
     return request;
 }
 

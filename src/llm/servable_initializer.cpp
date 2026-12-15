@@ -48,6 +48,7 @@
 #include "io_processing/chat_template/analyzer.hpp"
 #include "io_processing/chat_template/adjuster.hpp"
 #include "io_processing/chat_template/probe.hpp"
+#include "io_processing/base_output_parser.hpp"
 #include "io_processing/parser_config_validation.hpp"
 #include "runtime_chat_template_runtime_loader.hpp"
 #include "src/filesystem/filesystem.hpp"
@@ -392,6 +393,12 @@ void GenAiServableInitializer::selectOutputParsers(
         properties->reasoningParserName.clear();
     }
 
+    if (!properties->reasoningParserName.empty()) {
+        properties->reasoningTagsAreSpecialTokens = hasSingleSpecialTokenTags(properties->tokenizer, getDefaultReasoningParsingConfig(properties->reasoningParserName));
+        SPDLOG_LOGGER_INFO(llm_calculator_logger, "Reasoning parser {} tags are {}special tokens", properties->reasoningParserName,
+            *properties->reasoningTagsAreSpecialTokens ? "" : "not ");
+    }
+
     detectDefaultContentParser(properties);
 }
 
@@ -640,6 +647,12 @@ Status determinePipelineTypeFromIR(const std::filesystem::path& irPath, const me
                 isMultimodal ? "a VLM or VLM_CB pipeline" : "an LM or LM_CB pipeline");
             return StatusCode::INTERNAL_ERROR;
         }
+    }
+    // GenAI selects its embedding-input backend when a separate text embeddings model is present.
+    if (hasTextEmbeddingsModel && (pipelineType == PipelineType::LM || pipelineType == PipelineType::LM_CB)) {
+        SPDLOG_LOGGER_ERROR(modelmanager_logger, "Model at {} requires inputs_embeds, but the {} pipeline supplies input_ids. Use VLM or VLM_CB with a compatible multimodal export, or a text-only export accepting input_ids.",
+            parsedModelsPath, pipelineType == PipelineType::LM ? "LM" : "LM_CB");
+        return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
     }
     return StatusCode::OK;
 }

@@ -348,7 +348,9 @@ bool OutputParser::needSpecialTokensForCurrentDecode(bool userWantsSpecialTokens
         return defaultDecodingWithSpecialTokens || userWantsSpecialTokens;
     }
     if (activeProcessingPhase == REASONING) {
-        return reasoningParser && reasoningParser->getParsingConfig().needsSpecialTokens;
+        // A tool start tag may be decoded in the same chunk as the reasoning end tag.
+        return (toolParser && toolParser->getParsingConfig().needsSpecialTokens) ||
+               (reasoningParser && reasoningParser->getParsingConfig().needsSpecialTokens);
     }
     if (activeProcessingPhase == TOOL_CALLS_PROCESSING_TOOL || activeProcessingPhase == TOOL_CALLS_WAITING_FOR_TOOL) {
         return toolParser && toolParser->getParsingConfig().needsSpecialTokens;
