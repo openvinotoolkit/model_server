@@ -40,6 +40,8 @@ public:
 
     explicit WebRtcPeerConnection(rtc::Configuration configuration);
     ~WebRtcPeerConnection();
+    WebRtcPeerConnection(const WebRtcPeerConnection&) = delete;
+    WebRtcPeerConnection& operator=(const WebRtcPeerConnection&) = delete;
 
     void onLocalDescription(DescriptionCallback callback);
     void onLocalCandidate(CandidateCallback callback);
