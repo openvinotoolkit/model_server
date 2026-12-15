@@ -7059,14 +7059,15 @@ TEST(BaseGenerationConfigBuilderTest, DFlashEnforcesGreedy) {
     EXPECT_EQ(builder.getConfig().num_beams, 1u);
 }
 
-TEST(BaseGenerationConfigBuilderTest, DFlashDefaultsMaxNewTokensWhenUnset) {
+TEST(BaseGenerationConfigBuilderTest, DFlashPreservesUnsetTokenLimits) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::DFLASH};
     TokenGenerationOptions request;
     request.sampling.temperature = 0.0f;
     builder.applyGenerationOptions(request);
     builder.adjustConfigForDecodingMethod();
-    EXPECT_EQ(builder.getConfig().max_new_tokens, 1000000u);
+    EXPECT_EQ(builder.getConfig().max_new_tokens, std::numeric_limits<size_t>::max());
+    EXPECT_EQ(builder.getConfig().max_length, std::numeric_limits<size_t>::max());
     EXPECT_FALSE(builder.getConfig().do_sample);
     EXPECT_EQ(builder.getConfig().num_beams, 1u);
 }

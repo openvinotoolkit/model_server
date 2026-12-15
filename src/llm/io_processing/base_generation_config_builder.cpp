@@ -72,15 +72,6 @@ void BaseGenerationConfigBuilder::adjustConfigForDecodingMethod() {
             config.num_assistant_tokens = 5;
             SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "WARNING: Overriding num_assistant_tokens to default value of 5 for DFlash decoding as it was not set.");
         }
-        // TEMPORARY WORKAROUND: OpenVINO GenAI's DFlashDecodingImpl computes
-        // draft_config.max_new_tokens = config.max_new_tokens + num_assistant_tokens, which
-        // silently overflows (wraps to a tiny value) when max_new_tokens is left at its
-        // SIZE_MAX default (the request has neither max_tokens nor a model-derived max_length).
-        // Remove once fixed upstream.
-        if (config.max_new_tokens == std::numeric_limits<size_t>::max() && config.max_length == std::numeric_limits<size_t>::max()) {
-            config.max_new_tokens = 1'000'000;
-            SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "WARNING: Overriding unset max_tokens to 1000000 for DFlash decoding to avoid an integer overflow in the draft config computation.");
-        }
         // Enforce greedy decoding
         if (config.do_sample || config.num_beams != 1) {
             config.do_sample = false;  // DFlash does not support random sampling
