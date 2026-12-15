@@ -232,8 +232,6 @@ ifneq ($(filter redhat redhat9 redhat10,$(BASE_OS)),)
   DLDT_PACKAGE_URL ?= $(DLDT_PACKAGE_URL_RHEL) # not used
 	DLDT_PACKAGE_SHA256 ?= $(DLDT_PACKAGE_SHA256_RHEL)
 	INSTALL_DRIVER_VERSION ?= $(GPU_DRIVER_VERSION_REDHAT)
-	CM_FE_URL ?= $(CM_FE_URL_REDHAT)
-	CM_FE_SHA256 ?= $(CM_FE_SHA256_REDHAT)
 endif
 
 OVMS_CPP_DOCKER_IMAGE ?= openvino/model_server
@@ -304,8 +302,6 @@ BUILD_ARGS = --build-arg http_proxy=$(HTTP_PROXY)\
 	--build-arg BASE_OS=$(OS)\
 	--build-arg INSTALL_RPMS_FROM_URL=$(INSTALL_RPMS_FROM_URL)\
 	--build-arg INSTALL_DRIVER_VERSION=$(INSTALL_DRIVER_VERSION)\
-	--build-arg CM_FE_URL=$(CM_FE_URL)\
-	--build-arg CM_FE_SHA256=$(CM_FE_SHA256)\
 	--build-arg RELEASE_BASE_IMAGE=$(BASE_IMAGE_RELEASE)\
 	--build-arg JOBS=$(JOBS)\
 	--build-arg CAPI_FLAGS=$(CAPI_FLAGS)\

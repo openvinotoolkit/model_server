@@ -100,20 +100,18 @@ RUN if [[ "$INSTALL_DRIVER_VERSION" != "26.40.40196.8" ]]; then echo "Unsupporte
 # CM compiler frontend (libclangFEWrapper), loaded at runtime by IGC to compile CM kernels such as VLSDPA.
 # Prebuilt, self-contained library from the intel-igc-cm rpm (matched to IGC by interface version, works on UBI9 and UBI10).
 # Only the library and its license are extracted; the rpm itself requires the intel-igc-core rpm.
-# Separate stage so CM_FE pin bumps (versions.mk, passed by the Makefile) do not invalidate the GPU and NPU driver build layers.
+# Separate stage so versions.mk changes do not invalidate the GPU and NPU driver build layers.
 FROM $BASE_IMAGE AS cm-fe
 SHELL ["/bin/bash", "-xo", "pipefail", "-c"]
-ARG CM_FE_URL
-ARG CM_FE_SHA256
 WORKDIR /tmp/cm-fe
-RUN mkdir -p /cm-root && \
-    if [[ -z "$CM_FE_URL" ]]; then echo "Skipping intel-igc-cm (VLSDPA support): CM_FE_URL not set."; exit 0; fi && \
-    curl --retry 5 --retry-delay 2 -fsSL -o intel-igc-cm.rpm "$CM_FE_URL" && \
-    printf '%s  %s\n' "$CM_FE_SHA256" intel-igc-cm.rpm | sha256sum --check - && \
+COPY versions.mk .
+RUN read_pin() { awk -v key="$1" '$1 == key && $2 == "?=" { print $3; exit }' versions.mk; } && \
+    curl --retry 5 --retry-delay 2 -fsSL -o intel-igc-cm.rpm "$(read_pin CM_FE_URL_REDHAT)" && \
+    printf '%s  %s\n' "$(read_pin CM_FE_SHA256_REDHAT)" intel-igc-cm.rpm | sha256sum --check - && \
     rpm2archive - < intel-igc-cm.rpm | tar -xz --wildcards './usr/lib64/libclangFEWrapper.so*' ./usr/share/licenses/intel-igc-cm/LICENSE && \
     mkdir -p /cm-root/usr/lib64 && cp -a usr/lib64/libclangFEWrapper.so* /cm-root/usr/lib64/ && \
     test -e /cm-root/usr/lib64/libclangFEWrapper.so && \
-    install -Dm644 usr/share/licenses/intel-igc-cm/LICENSE /cm-root/usr/share/licenses/ovms-gpu/cm-compiler-LICENSE
+    install -Dpm644 usr/share/licenses/intel-igc-cm/LICENSE /cm-root/usr/share/licenses/ovms-gpu/cm-compiler-LICENSE
 
 FROM $BASE_IMAGE AS gpu-0
 RUN mkdir -p /gpu-root
