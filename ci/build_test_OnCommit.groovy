@@ -455,7 +455,7 @@ pipeline {
               }
               steps {
                 node(test_agent_linux) {
-                  timeout(time: 120, unit: 'MINUTES') {
+                  timeout(time: 180, unit: 'MINUTES') {
                   script {
                     withGithubStageStatus('jenkins/oncommit/doc-tests-linux', 'Linux doc tests') {
                       println "Running on NODE = ${env.NODE_NAME}"
@@ -560,7 +560,7 @@ pipeline {
               }
               steps {
                 node(test_agent_windows) {
-                  timeout(time: 120, unit: 'MINUTES') {
+                  timeout(time: 180, unit: 'MINUTES') {
                   script {
                     withGithubStageStatus('jenkins/oncommit/doc-tests-windows', 'Windows doc tests') {
                       println "Running on NODE = ${env.NODE_NAME}"

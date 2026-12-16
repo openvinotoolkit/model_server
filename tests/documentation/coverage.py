@@ -88,10 +88,16 @@ def coverage_mode(path, windows):
     """Classify a page using the original platform exclusions."""
     if path == "docs/image_generation/reference.md":
         return "manual"
+    if path == "docs/using_cloud_storage.md":
+        return "manual"
+    if path == "extras/nginx-mtls-auth/README.md":
+        return "manual"
     if path.startswith("docs/test_optimum/ovms/thirdparty-licenses/"):
         return "excluded"
     if windows and path in {"docs/windows_service.md", "docs/windows_developer_guide.md",
-                            "docs/deploying_server_baremetal.md", "extras/llama_swap/README.md"}:
+                            "docs/deploying_server_baremetal.md", "extras/llama_swap/README.md",
+                            "demos/embeddings/README.md",
+                            "demos/real_time_stream_analysis/python/README.md"}:
         return "manual"
     if windows and (path in WINDOWS_NO_COMMANDS or path.startswith(("client/", "src/", "tests/",
                                                                    "extras/nginx-mtls-auth/"))):

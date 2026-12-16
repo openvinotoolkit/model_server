@@ -480,11 +480,11 @@ curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.x
 
 ### Start the Model Server Container with Resnet Model
 ```Bash
-docker run --rm -d -u $(id -u) -v ${HOME}/models:/models -p 9000:9000 \
+docker run --rm -d -u $(id -u) -v ${HOME}/models:/models -p 9000:9000 -p 8000:8000 \
   openvino/model_server:latest \
   --model_name resnet --model_path /models/resnet50.xml --batch_size 1 \
   --mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" \
-  --port 9000
+  --port 9000 --rest_port 8000
 ```
 
 Once you finish above steps, you are ready to run the samples.

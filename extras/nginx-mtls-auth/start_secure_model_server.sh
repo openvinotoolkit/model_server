@@ -41,7 +41,7 @@ else
 fi
 
 echo "Starting container. Hit CTRL+C to stop it. Use another terminal to send some requests, e.g. via using test_rest.sh or test_grpc.sh scripts."
-docker run --rm -ti \
+docker run --rm -i \
         -v $(pwd)/model/:/models/face-detection/1/ \
         -v $(pwd)/server.pem:/certs/server.pem:ro \
         -v $(pwd)/server.key:/certs/server.key:ro \

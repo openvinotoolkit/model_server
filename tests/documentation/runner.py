@@ -141,9 +141,26 @@ def code_blocks(path, windows):
     text = Path(path).read_text(encoding="utf-8")
     tokens = MarkdownIt().parse(text)
     tab_platform = {}
+    tab_os = {}
     tab_device = {}
     directives = []
     selected_platform = None
+    host_os = None
+    if not windows:
+        os_release = {}
+        try:
+            for entry in Path('/etc/os-release').read_text(encoding='utf-8').splitlines():
+                key, separator, value = entry.partition('=')
+                if separator:
+                    os_release[key] = value.strip('"')
+            distro = os_release.get('ID', '').lower()
+            version = os_release.get('VERSION_ID', '').split('.')[0]
+            if distro == 'ubuntu':
+                host_os = f'ubuntu{version}'
+            elif distro in {'rhel', 'redhat', 'centos', 'rocky', 'almalinux'}:
+                host_os = f'redhat{version}'
+        except OSError:
+            pass
     for line_number, line in enumerate(text.splitlines()):
         opening = re.match(r"\s*(:{3,})\s*\{([^}]+)\}\s*(.*)", line)
         closing = re.fullmatch(r"\s*(:{3,})\s*", line)
@@ -152,10 +169,20 @@ def code_blocks(path, windows):
             device = (next((name for name in ("CPU", "GPU", "NPU")
                             if re.search(rf"\b{name}\b", label)), None)
                       if opening.group(2) == "tab-item" else None)
-            directives.append((len(opening.group(1)), device))
+            tab_os_name = None
+            if opening.group(2) == "tab-item":
+                lower_label = label.lower()
+                if 'ubuntu 24.04' in lower_label:
+                    tab_os_name = 'ubuntu24'
+                elif 'ubuntu 26.04' in lower_label:
+                    tab_os_name = 'ubuntu26'
+                elif 'rhel' in lower_label or 'red hat' in lower_label:
+                    tab_os_name = 'redhat9'
+            directives.append((len(opening.group(1)), device, tab_os_name))
         elif closing and directives and len(closing.group(1)) >= directives[-1][0]:
             directives.pop()
-        tab_device[line_number] = next((device for _, device in reversed(directives) if device), None)
+        tab_device[line_number] = next((device for _, device, _ in reversed(directives) if device), None)
+        tab_os[line_number] = next((tab_os_name for _, _, tab_os_name in reversed(directives) if tab_os_name), None)
         match = re.match(r"\s*:+\s*\{tab-item\}\s+(.*)", line)
         if match:
             label = match.group(1).lower()
@@ -179,6 +206,10 @@ def code_blocks(path, windows):
             if platform_matches is None or platform_matches != windows:
                 continue
             language = "console"
+        if token.type == "fence":
+            os_matches = tab_os.get(token.map[0])
+            if os_matches is not None and host_os is not None and os_matches != host_os:
+                continue
         if token.type != "fence" or language not in languages:
             continue
         if language == "python":
