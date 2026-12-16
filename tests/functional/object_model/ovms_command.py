@@ -52,6 +52,7 @@ def create_ovms_command(
         single_mediapipe_model_mode=False,
         resolution=None,
         cache_size=None,
+        max_num_seqs=None,
         pooling=None,
 ):
     layout = parameters.get_layout_from_regular_models()
@@ -102,6 +103,7 @@ def create_ovms_command(
         "remove_from_config": remove_from_config,
         "resolution": resolution,
         "cache_size": cache_size,
+        "max_num_seqs": max_num_seqs,
     }
     if config_path is not None:
         if add_to_config or remove_from_config:
@@ -169,6 +171,7 @@ class OvmsCommand:
     remove_from_config: bool = False
     resolution: str = None
     cache_size: int = None
+    max_num_seqs: int = None
     pooling: str = None
     max_length: int = None
 
@@ -220,6 +223,10 @@ class OvmsCommand:
             if self.cache_size is not None:
                 command_parts.append("--cache_size")
                 command_parts.append(str(self.cache_size))
+
+            if self.max_num_seqs is not None:
+                command_parts.append("--max_num_seqs")
+                command_parts.append(str(self.max_num_seqs))
 
             if self.model_path and self.config_path:
                 logger.debug("Both config_path and model_path with model_name not set!!!")
