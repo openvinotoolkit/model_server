@@ -17,7 +17,6 @@
 #include "chat_template_adapter.hpp"
 
 #include <string>
-#include <variant>
 
 #include "../../../logging.hpp"
 
@@ -109,11 +108,8 @@ void applyToHistory(const ChatTemplateCaps& caps, ov::genai::ChatHistory& chatHi
 ChatTemplateAdapter::ChatTemplateAdapter(const ChatTemplateCaps& caps) :
     caps(caps) {}
 
-absl::Status ChatTemplateAdapter::process(InputRequest& req) {
-    if (!std::holds_alternative<ov::genai::ChatHistory>(req.input)) {
-        return absl::OkStatus();
-    }
-    auto& chatHistory = std::get<ov::genai::ChatHistory>(req.input);
+absl::Status ChatTemplateAdapter::process(ConversationRequest& request, PipelineInput&) {
+    auto& chatHistory = request.chatHistory;
     chat_template_adapter::applyToHistory(caps, chatHistory);
     return absl::OkStatus();
 }
