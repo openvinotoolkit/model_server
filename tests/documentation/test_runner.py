@@ -549,6 +549,8 @@ def test_ports_are_shared_with_clients(tmp_path):
     assert f'--rest_port {runner.ports["8000"]}' in server
     assert "--max_prompt_len 8000" in server
     assert f'localhost:{runner.ports["8000"]}' in client
+    http_client = runner._assign_ports("./http_server_live --http_port 8000")
+    assert f'--http_port {runner.ports["8000"]}' in http_client
 
 
 def test_docker_flags_do_not_change_shell_arguments(tmp_path, monkeypatch):

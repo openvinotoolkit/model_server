@@ -567,7 +567,7 @@ class DocumentationRunner:
                     self.ports[original] = str(probe_port(0))
         for original, assigned in self.ports.items():
             command = re.sub(rf"(?<=:)\b{original}\b", assigned, command)
-            command = re.sub(rf"((?:--(?:rest_port|port|grpc_port|rest-port|grpc-port)|-p)(?:=|\s+)){original}(?=[:\s]|$)",
+            command = re.sub(rf"((?:--(?:rest_port|port|grpc_port|http_port|rest-port|grpc-port|http-port)|-p)(?:=|\s+)){original}(?=[:\s]|$)",
                              lambda match: match.group(1) + assigned, command)
         return command
 
