@@ -241,6 +241,8 @@ def test_existing_coverage_is_preserved():
     assert coverage_mode("docs/windows_developer_guide.md", True) == "manual"
     assert coverage_mode("docs/deploying_server_baremetal.md", True) == "manual"
     assert coverage_mode("extras/llama_swap/README.md", True) == "manual"
+    assert coverage_mode("demos/embeddings/README.md", True) == "manual"
+    assert coverage_mode("demos/real_time_stream_analysis/python/README.md", True) == "manual"
     assert coverage_mode("docs/test_optimum/ovms/thirdparty-licenses/protobuf-README.md", True) == "excluded"
 
 
@@ -423,6 +425,21 @@ def test_device_tabs_with_platform_labels_are_selected(tmp_path, monkeypatch):
 
     assert runner.run_document(page) == 1
     assert [block.content.strip() for block in blocks] == ["echo common"]
+
+
+def test_os_tabs_are_selected_for_host(tmp_path, monkeypatch):
+    page = tmp_path / "README.md"
+    page.write_text("# Demo\n::::{tab-set}\n::: {tab-item} Ubuntu 24.04\n"
+                    "```bash\necho ubuntu24\n```\n:::\n"
+                    ":::{tab-item} Ubuntu 26.04\n```bash\necho ubuntu26\n```\n:::\n"
+                    ":::{tab-item} Red Hat Enterprise Linux 9\n```bash\necho redhat9\n```\n:::\n::::\n",
+                    encoding="utf-8")
+    runner = DocumentationRunner(tmp_path)
+    blocks = []
+    monkeypatch.setattr(runner, "run_block", blocks.append)
+
+    assert runner.run_document(page) == 1
+    assert [block.content.strip() for block in blocks] == ["echo ubuntu24"]
 
 
 def test_target_device_commands_are_selected(tmp_path, monkeypatch):
