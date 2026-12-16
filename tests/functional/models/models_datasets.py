@@ -170,7 +170,7 @@ class VideoLanguageModelDataset(VisionLanguageModelDataset):
     datasets = ["https://storage.openvinotoolkit.org/repositories/openvino_notebooks/data/data/video/"
                 "Sheldon%20Cooper%20Jim%20Parsons%20at%20Intels%20Lab.mp4"]
     user_content_text = "Describe this video. What happens in it?"
-    user_content_video_url = {"url": "data:image/jpeg;base64,CONVERT_CONTENT_0"}
+    user_content_video_url = {"url": "CONVERT_CONTENT_0"}
     user_content = [
         {
             ChatCompletionsApi.CONTENT_TYPE: ChatCompletionsApi.CONTENT_TYPE_TEXT,
@@ -182,6 +182,13 @@ class VideoLanguageModelDataset(VisionLanguageModelDataset):
     ]
     user_data = [ChatCompletionsApi.ROLE_USER, user_content]
     input_data = [user_data]
+
+    def __init__(self, data_sample=0):
+        input_data_str = json.dumps(self.input_data)
+        for i, url in enumerate(self.datasets):
+            input_data_str = input_data_str.replace(f"CONVERT_CONTENT_{i}", url)
+        self.input_data = json.loads(input_data_str)
+        self.default_input_data = self.input_data
 
 
 class FeatureExtractionModelDataset(LargeLanguageModelDataset):
