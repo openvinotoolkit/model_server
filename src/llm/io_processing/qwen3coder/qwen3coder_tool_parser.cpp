@@ -127,9 +127,11 @@ bool Qwen3CoderToolParserImpl::parseUntilStateChange(ToolCalls_t& toolCalls) {
     switch (this->currentState) {
     case State::Content: {
         // normally we expect <tool_call> tag but we observed that sometimes model generates <function=...> directly
-        // so we will check for both tags and handle accordingly
+        // so we will check for both tags and handle accordingly when bare <function=...> fallback is enabled
         auto posTool = this->streamContent.find(Qwen3CoderToolParser::TOOL_START_TAG, this->getLastProcessedPosition());
-        auto posFunc = this->streamContent.find(Qwen3CoderToolParser::FUNCTION_NAME_TAG, this->getLastProcessedPosition());
+        auto posFunc = this->allowBareFunctionStartTag
+                           ? this->streamContent.find(Qwen3CoderToolParser::FUNCTION_NAME_TAG, this->getLastProcessedPosition())
+                           : std::string::npos;
         if (posFunc == std::string::npos && posTool == std::string::npos) {
             SPDLOG_TRACE("Did not find: {} or {}", Qwen3CoderToolParser::TOOL_START_TAG, Qwen3CoderToolParser::FUNCTION_NAME_TAG);
         } else if (posTool < posFunc) {
@@ -264,14 +266,27 @@ std::optional<ToolCalls_t> Qwen3CoderToolParserImpl::finalizeOnGenerationEnd() {
     return std::nullopt;
 }
 
-Qwen3CoderToolParser::Qwen3CoderToolParser(ov::genai::Tokenizer& tokenizer, const ToolsSchemas_t& toolSchemas,
-    std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
-    BaseOutputParser(tokenizer, [&]() {
-        if (configOverride.has_value())
-            return std::move(*configOverride);
-        OutputParsingConfig cfg;
+OutputParsingConfig Qwen3CoderToolParser::getDefaultToolParsingConfig(bool allowBareFunctionStartTag) {
+    OutputParsingConfig cfg;
+    if (allowBareFunctionStartTag) {
         cfg.startTags = {TOOL_START_TAG, FUNCTION_NAME_TAG};
-        return cfg; }(), context), toolSchemas(toolSchemas), toolsParametersTypes(createToolsParametersTypesMap(toolSchemas)), streamParser(this->toolsParametersTypes) {
+    } else {
+        cfg.startTags = {TOOL_START_TAG};
+    }
+    return cfg;
+}
+
+Qwen3CoderToolParser::Qwen3CoderToolParser(ov::genai::Tokenizer& tokenizer, const ToolsSchemas_t& toolSchemas,
+    std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context,
+    bool allowBareFunctionStartTag) :
+    BaseOutputParser(tokenizer,
+        configOverride.has_value()
+            ? std::move(*configOverride)
+            : withDetectedSpecialTokens(getDefaultToolParsingConfig(allowBareFunctionStartTag), context.tool.tagsAreSpecialTokens),
+        context),
+    toolSchemas(toolSchemas),
+    toolsParametersTypes(createToolsParametersTypesMap(toolSchemas)),
+    streamParser(this->toolsParametersTypes, allowBareFunctionStartTag) {
 }
 
 std::optional<std::string> Qwen3CoderToolParserImpl::getCurrentFunctionName() const {
@@ -331,6 +346,7 @@ std::optional<Delta> Qwen3CoderToolParser::parseChunk(const std::string& newChun
     }
     return std::nullopt;
 }
-Qwen3CoderToolParserImpl::Qwen3CoderToolParserImpl(const ToolsParameterTypeMap_t& toolsParametersTypeMap) :
-    toolsParametersTypeMap(toolsParametersTypeMap) {}
+Qwen3CoderToolParserImpl::Qwen3CoderToolParserImpl(const ToolsParameterTypeMap_t& toolsParametersTypeMap, bool allowBareFunctionStartTag) :
+    toolsParametersTypeMap(toolsParametersTypeMap),
+    allowBareFunctionStartTag(allowBareFunctionStartTag) {}
 }  // namespace ovms
