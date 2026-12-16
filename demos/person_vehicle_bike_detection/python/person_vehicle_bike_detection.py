@@ -71,6 +71,8 @@ def build_argparser():
   args.add_argument('-p', '--port', help='port of the ovms', required=True)
   args.add_argument('--limit_frames', type=int, default=0,
       help='Maximum frames to process before exiting (0 means no limit)')
+  args.add_argument('--no_show', action='store_true',
+      help='Run without displaying video windows')
 
   return parser
 
@@ -267,6 +269,9 @@ def main():
   # For whatever reasons, cv2.imshow() doesn't work from threads. Hence we shove the
   # inferred data to the main thread to display.
   while exit_ok == False:
+    if args.no_show:
+      sleep(0.01)
+      continue
     for i in range(num_cam + len(video_files)):
       if disp_buf[i] is not None:
         cv2.imshow('Predictions {}'.format(i), disp_buf[i])
@@ -283,7 +288,8 @@ def main():
       worker.join()
 
   # close all open windows
-  cv2.destroyAllWindows()
+  if not args.no_show:
+    cv2.destroyAllWindows()
   log.warning('Good Bye!')
 
 if __name__ == '__main__':

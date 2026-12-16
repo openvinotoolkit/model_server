@@ -29,7 +29,7 @@ def test_documentation_commands(doc_file, doc_device, request):
     if mode == "excluded":
         pytest.skip("Excluded by the existing documentation command suite")
     if mode == "manual":
-        pytest.skip("Windows installation, build, or service instructions require an isolated, privileged host")
+        pytest.skip("Reference examples or privileged installation workflows require manual setup")
     if mode == "sanity":
         if doc_device not in {"AUTO", "CPU"}:
             pytest.skip("Existing no-command sanity checks cover CPU only")

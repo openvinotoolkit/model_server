@@ -26,11 +26,24 @@ This guide shows how to interact with KServe API endpoints on both gRPC and HTTP
 
 ## Install necessary packages
 
-The current Triton client requires CMake 3.31.8 or newer. Install a recent CMake
-separately if your distribution provides an older version.
+The current Triton client requires CMake 3.31.8 or newer. Install it in a Python
+virtual environment so an older system CMake does not take precedence.
 
+```bash
+sudo apt-get update
+sudo apt-get install build-essential libssl-dev zlib1g-dev git rapidjson-dev python3 python3-pip python3-venv
 ```
-apt-get update && apt-get install cmake build-essential libssl-dev zlib1g-dev git rapidjson-dev python3
+
+The `rapidjson-dev` package provides `RapidJSONConfig.cmake`, which Triton's
+HTTP client dependency requires during CMake configuration. Omit `sudo` when
+running as root.
+
+Install the required CMake version in an isolated environment:
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+pip install "cmake>=3.31.8"
 ```
 
 ### Clone OpenVINO&trade; Model Server GitHub repository and go to the top directory.
@@ -47,7 +60,7 @@ docker run --rm -d -v $(pwd)/src/test/dummy:/models -p 9000:9000 -p 8000:8000 op
 ### Build client library and samples
 ```Bash
 cd client/cpp/kserve-api
-cmake . && make
+cmake . && cmake --build . --parallel "$(nproc)"
 cd samples
 ```
 

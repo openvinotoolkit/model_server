@@ -26,24 +26,19 @@ NUMA node4 CPU(s):                    128-159,320-351
 NUMA node5 CPU(s):                    160-191,352-383
 ```
 
-Download the export_model.py script and install python dependencies:
+Download the pre-exported model once into a shared model repository:
 ```bash
-curl https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/export_models/export_model.py -o export_model.py
-pip3 install -r https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/export_models/requirements.txt
-mkdir models
-```
-Use the export_model.py script:
-```bash
-python export_model.py text_generation --source_model meta-llama/Meta-Llama-3-8B-Instruct --model_name Meta-Llama-3-8B-Instruct_FP16 --weight-format fp16 --model_repository_path models
+mkdir -p "${HOME}/models"
+docker run --user $(id -u):$(id -g) --rm -v "${HOME}/models:/models:rw" openvino/model_server:latest --pull --model_repository_path /models --source_model OpenVINO/Qwen3-8B-fp16-ov --task text_generation --target_device CPU
 ```
 Start the Model Server instances:
 ```bash
-docker run --cpuset-cpus $(lscpu | grep node0 | cut -d: -f2)  -d --rm -p 8003:8003 -v $(pwd)/models/Meta-Llama-3-8B-Instruct_FP16:/model:ro openvino/model_server:latest --rest_port 8003 --model_name meta-llama/Meta-Llama-3-8B-Instruct --model_path /model
-docker run --cpuset-cpus $(lscpu | grep node1 | cut -d: -f2)  -d --rm -p 8004:8004 -v $(pwd)/models/Meta-Llama-3-8B-Instruct_FP16:/model:ro openvino/model_server:latest --rest_port 8004 --model_name meta-llama/Meta-Llama-3-8B-Instruct --model_path /model
-docker run --cpuset-cpus $(lscpu | grep node2 | cut -d: -f2)  -d --rm -p 8005:8005 -v $(pwd)/models/Meta-Llama-3-8B-Instruct_FP16:/model:ro openvino/model_server:latest --rest_port 8005 --model_name meta-llama/Meta-Llama-3-8B-Instruct --model_path /model
-docker run --cpuset-cpus $(lscpu | grep node3 | cut -d: -f2)  -d --rm -p 8006:8006 -v $(pwd)/models/Meta-Llama-3-8B-Instruct_FP16:/model:ro openvino/model_server:latest --rest_port 8006 --model_name meta-llama/Meta-Llama-3-8B-Instruct --model_path /model
-docker run --cpuset-cpus $(lscpu | grep node4 | cut -d: -f2)  -d --rm -p 8007:8007 -v $(pwd)/models/Meta-Llama-3-8B-Instruct_FP16:/model:ro openvino/model_server:latest --rest_port 8007 --model_name meta-llama/Meta-Llama-3-8B-Instruct --model_path /model
-docker run --cpuset-cpus $(lscpu | grep node5 | cut -d: -f2)  -d --rm -p 8008:8008 -v $(pwd)/models/Meta-Llama-3-8B-Instruct_FP16:/model:ro openvino/model_server:latest --rest_port 8008 --model_name meta-llama/Meta-Llama-3-8B-Instruct --model_path /model
+docker run --cpuset-cpus $(lscpu | grep node0 | cut -d: -f2)  -d --rm -p 8003:8003 -v "${HOME}/models:/models:ro" openvino/model_server:latest --rest_port 8003 --model_name OpenVINO/Qwen3-8B-fp16-ov --model_path /models/OpenVINO/Qwen3-8B-fp16-ov
+docker run --cpuset-cpus $(lscpu | grep node1 | cut -d: -f2)  -d --rm -p 8004:8004 -v "${HOME}/models:/models:ro" openvino/model_server:latest --rest_port 8004 --model_name OpenVINO/Qwen3-8B-fp16-ov --model_path /models/OpenVINO/Qwen3-8B-fp16-ov
+docker run --cpuset-cpus $(lscpu | grep node2 | cut -d: -f2)  -d --rm -p 8005:8005 -v "${HOME}/models:/models:ro" openvino/model_server:latest --rest_port 8005 --model_name OpenVINO/Qwen3-8B-fp16-ov --model_path /models/OpenVINO/Qwen3-8B-fp16-ov
+docker run --cpuset-cpus $(lscpu | grep node3 | cut -d: -f2)  -d --rm -p 8006:8006 -v "${HOME}/models:/models:ro" openvino/model_server:latest --rest_port 8006 --model_name OpenVINO/Qwen3-8B-fp16-ov --model_path /models/OpenVINO/Qwen3-8B-fp16-ov
+docker run --cpuset-cpus $(lscpu | grep node4 | cut -d: -f2)  -d --rm -p 8007:8007 -v "${HOME}/models:/models:ro" openvino/model_server:latest --rest_port 8007 --model_name OpenVINO/Qwen3-8B-fp16-ov --model_path /models/OpenVINO/Qwen3-8B-fp16-ov
+docker run --cpuset-cpus $(lscpu | grep node5 | cut -d: -f2)  -d --rm -p 8008:8008 -v "${HOME}/models:/models:ro" openvino/model_server:latest --rest_port 8008 --model_name OpenVINO/Qwen3-8B-fp16-ov --model_path /models/OpenVINO/Qwen3-8B-fp16-ov
 ```
 Confirm in logs if the containers loaded the models successfully.
 
@@ -80,37 +75,10 @@ docker run -v $(pwd)/nginx.conf:/etc/nginx/nginx.conf:ro -d --net=host -p 80:80 
 
 ### Testing the scalability
 
-Let's use the benchmark_serving script from vllm repository. First, we need to install the vllm repository and download the dataset.
-```bash
-git clone --branch v0.7.3 --depth 1 https://github.com/vllm-project/vllm
-cd vllm
-pip3 install -r requirements-cpu.txt --extra-index-url https://download.pytorch.org/whl/cpu
-cd benchmarks
-curl -L https://huggingface.co/datasets/anon8231489123/ShareGPT_Vicuna_unfiltered/resolve/main/ShareGPT_V3_unfiltered_cleaned_split.json -o ShareGPT_V3_unfiltered_cleaned_split.json
-```
-Then, we can run the benchmark script:
-```bash
-python benchmark_serving.py --host localhost --port 80 --endpoint /v3/chat/completions --backend openai-chat --model meta-llama/Meta-Llama-3-8B-Instruct --dataset-path ShareGPT_V3_unfiltered_cleaned_split.json --num-prompts 6000 --request-rate 20
-Initial test run completed. Starting main benchmark run...
-Traffic request rate: 20
-
-============ Serving Benchmark Result ============
-Successful requests:                     6000
-Benchmark duration (s):                  475.21
-Total input tokens:                      1321177
-Total generated tokens:                  1101195
-Request throughput (req/s):              12.61
-Output token throughput (tok/s):         2317.29
-Total Token throughput (tok/s):          5097.49
----------------Time to First Token----------------
-Mean TTFT (ms):                          34457.47
-Median TTFT (ms):                        30524.49
-P99 TTFT (ms):                           86403.04
------Time per Output Token (excl. 1st token)------
-Mean TPOT (ms):                          223.55
-Median TPOT (ms):                        238.49
-P99 TPOT (ms):                           261.74
-```
+Follow the [OpenAI-compatible benchmark guide](../../benchmark/openai/README.md),
+targeting the Nginx load balancer at `http://localhost:80` and the served model
+`OpenVINO/Qwen3-8B-fp16-ov`. Compare throughput and latency as the
+number of server instances and concurrent requests increases.
 
 ## Scaling horizontally on a multi GPU host
 
@@ -130,6 +98,9 @@ renderD129
 renderD130
 renderD131
 ```
+
+For the GPU examples below, prepare the export script and Python dependencies
+as described in the [model export guide](../../common/export_models/README.md).
 
 Export the model:
 ```bash
@@ -175,70 +146,33 @@ docker run -v $(pwd)/nginx.conf:/etc/nginx/nginx.conf:ro -d --net=host -p 80:80 
 
 ### Testing the scalability
 
-Start benchmarking script like in [demo](../README.md), pointing to the load balancer port and host.
-```bash
-python benchmark_serving.py --host localhost --port 80 --endpoint /v3/chat/completions --backend openai-chat --model meta-llama/Meta-Llama-3-8B-Instruct --dataset-path ShareGPT_V3_unfiltered_cleaned_split.json --num-prompts 4000 --request-rate 20
-Initial test run completed. Starting main benchmark run...
-Traffic request rate: 20
-
-============ Serving Benchmark Result ============
-Successful requests:                     4000
-Benchmark duration (s):                  241.01
-Total input tokens:                      888467
-Total generated tokens:                  729546
-Request throughput (req/s):              16.60
-Output token throughput (tok/s):         3027.02
-Total Token throughput (tok/s):          6713.44
----------------Time to First Token----------------
-Mean TTFT (ms):                          1286.58
-Median TTFT (ms):                        931.86
-P99 TTFT (ms):                           4392.03
------Time per Output Token (excl. 1st token)------
-Mean TPOT (ms):                          92.25
-Median TPOT (ms):                        97.33
-P99 TPOT (ms):                           122.52
-```
+Follow the [OpenAI-compatible benchmark guide](../../benchmark/openai/README.md),
+targeting the Nginx load balancer at `http://localhost:80` and the served model
+`meta-llama/Meta-Llama-3-8B-Instruct`.
 
 
 ## Multi GPU configuration loading models exceeding a single card VRAM
 
 It is possible to load models bigger in size from the single GPU card capacity. 
-Below is an example of the deployment 32B parameters LLM model on 2 BMG cards.
+Below is an example of deploying a 30B-parameter LLM on 2 BMG cards.
 
 ### Start the Model Server instances
 
-Export the model:
+Pull the pre-exported model into the shared repository. Existing model weights
+are reused when already present:
 ```bash
-python export_model.py text_generation --source_model deepseek-ai/DeepSeek-R1-Distill-Qwen-32B --model_name DeepSeek-R1-Distill-Qwen-32B_INT4 --weight-format int4 --model_repository_path models --target_device HETERO:GPU.0,GPU.1 --pipeline_type LM_CB
+mkdir -p "${HOME}/models"
+docker run --user $(id -u):$(id -g) --rm -v "${HOME}/models:/models:rw" openvino/model_server:latest-gpu --pull --model_repository_path /models --source_model OpenVINO/Muse-Glimmer-30B-int4-ov --task text_generation --target_device HETERO:GPU.0,GPU.1
 ```
 
 Deploy model:
 ```bash
-docker run --device /dev/dri -d --rm -p 8000:8000 -u 0 -v $(pwd)/models/DeepSeek-R1-Distill-Qwen-32B_INT4:/model:ro openvino/model_server:latest-gpu --rest_port 8000 --model_name deepseek-ai/DeepSeek-R1-Distill-Qwen-32B --model_path /model
+docker run --device /dev/dri -d --rm -p 8000:8000 -u 0 -v "${HOME}/models:/models:ro" openvino/model_server:latest-gpu --rest_port 8000 --model_name OpenVINO/Muse-Glimmer-30B-int4-ov --model_path /models/OpenVINO/Muse-Glimmer-30B-int4-ov
 ```
 
 ### Testing the scalability
 
-Start benchmarking script like in [demo](../README.md), pointing to the load balancer port and host.
-
-```bash
-python benchmark_serving.py --host localhost --port 8000 --endpoint /v3/chat/completions --backend openai-chat --model deepseek-ai/DeepSeek-R1-Distill-Qwen-32B --dataset-path ShareGPT_V3_unfiltered_cleaned_split.json --num-prompts 10 --max-concurrency 1
-
-============ Serving Benchmark Result ============
-Successful requests: 10
-Benchmark duration (s): 232.18
-Total input tokens: 1372
-Total generated tokens: 2287
-Request throughput (req/s): 0.04
-Output token throughput (tok/s): 9.85
-Total Token throughput (tok/s): 15.76
----------------Time to First Token----------------
-Mean TTFT (ms): 732.52
-Median TTFT (ms): 466.59
-P99 TTFT (ms): 1678.66
------Time per Output Token (excl. 1st token)------
-Mean TPOT (ms): 64.23
-Median TPOT (ms): 52.06
-P99 TPOT (ms): 132.36
-```
+Follow the [OpenAI-compatible benchmark guide](../../benchmark/openai/README.md),
+targeting the server at `http://localhost:8000` and the served model
+`OpenVINO/Muse-Glimmer-30B-int4-ov`.
 

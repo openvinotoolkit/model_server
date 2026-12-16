@@ -25,12 +25,15 @@ NO_COMMANDS = {
     "demos/image_classification/README.md", "demos/integrations.md", "demos/mediapipe_demos.md",
     "demos/object_detection/python/README.md", "demos/omni/README.md", "demos/python_node.md",
     "demos/text_generation.md",
+    *{f"demos/benchmark/openai/results/{name}.md" for name in (
+        "lru", "priority", "priority_retention", "priority_retention_pressure", "shared_prefix",
+    )},
     "demos/integration_with_deepagents_code/.deepagents/agents/mcp-tester/AGENTS.md",
     "demos/integration_with_deepagents_code/.deepagents/skills/python-mcp-sdk-skill/SKILL.md",
     "tests/documentation/README.md",
     *{f"docs/{name}.md" for name in (
         "advanced_topics", "clients_genai", "contributing", "custom_metrics", "custom_model_loader",
-        "deploying_server", "deploying_server_kubernetes", "features", "genai",
+        "deploying_server", "deploying_server_kubernetes", "developer_guide", "features", "genai",
         "idle_servable_management", "llm/reference", "mediapipe", "mediapipe_conversion",
         "model_server_c_api", "model_server_grpc_api_kfs", "model_server_rest_api_chat",
         "model_server_rest_api_completions", "model_server_rest_api_embeddings",
@@ -64,7 +67,6 @@ SPECIALIZED = {
     "demos/continuous_batching/scaling/README.md": "scaling",
     "docs/build_from_source.md": "build",
     "docs/deploying_server_baremetal.md": "package",
-    "docs/developer_guide.md": "developer",
     "docs/model_cache.md": "cache",
     "docs/using_cloud_storage.md": "cloud",
     "extras/nginx-mtls-auth/README.md": "mtls",
@@ -84,6 +86,8 @@ NO_PYTHON_EXAMPLES = {
 
 def coverage_mode(path, windows):
     """Classify a page using the original platform exclusions."""
+    if path == "docs/image_generation/reference.md":
+        return "manual"
     if path.startswith("docs/test_optimum/ovms/thirdparty-licenses/"):
         return "excluded"
     if windows and path in {"docs/windows_service.md", "docs/windows_developer_guide.md",

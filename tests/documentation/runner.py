@@ -43,13 +43,13 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_COMMANDS = {"--pull", "--configure", "--add_to_config", "--remove_from_config",
                    "--list_models", "--help", "--version"}
 SHELL_COMMAND = re.compile(
-    r"^(?:\$\s+)?(?:\.[\\/][\w./\\-]+|(?:\.?[\\/])?(?:(?:[\w.-]+[\\/])+python(?:\.exe)?|[\w./\\-]+\.(?:sh|bat|exe)|"
-    r"python[\d.]*|pip[\d.]*|docker|ovms|curl|wget|git|cd|mkdir|chmod|cp|copy|xcopy|"
+    r"^(?:\$\s+)?(?:\.\s+[\w./\\-]+|\.[\\/][\w./\\-]+|(?:\.?[\\/])?(?:(?:[\w.-]+[\\/])+python(?:\.exe)?|[\w./\\-]+\.(?:sh|bat|exe)|"
+    r"python[\d.]*|pip[\d.]*|virtualenv|docker|ovms|curl|wget|git|cd|mkdir|chmod|cp|copy|xcopy|"
     r"mv|move|rm|rmdir|del|export|set|echo|printf|cat|type|ls|dir|tree|make|cmake|"
     r"g\+\+|gcc|clang\+\+|cl|bash|sh|source|call|if|for|sudo|tar|unzip|"
     r"ffmpeg|ffplay|mediamtx|winget|nproc|lscpu|stat|sed|apt|apt-get|yum|dnf|"
     r"uv|npx|npm|java|mvn|protoc|optimum-cli|convert_tokenizer|saved_model_cli|"
-    r"lm_eval|mteb|aiperf|vllm|huggingface-cli|hf|benchmark_app|mcpo))(?:\s|$)"
+    r"lm_eval|mteb|aiperf|vllm|huggingface-cli|hf|benchmark_app|perf_analyzer|mcpo))(?:\s|$)"
 )
 
 
@@ -149,7 +149,9 @@ def code_blocks(path, windows):
         closing = re.fullmatch(r"\s*(:{3,})\s*", line)
         if opening:
             label = opening.group(3).strip()
-            device = label if opening.group(2) == "tab-item" and label in {"CPU", "GPU", "NPU"} else None
+            device = (next((name for name in ("CPU", "GPU", "NPU")
+                            if re.search(rf"\b{name}\b", label)), None)
+                      if opening.group(2) == "tab-item" else None)
             directives.append((len(opening.group(1)), device))
         elif closing and directives and len(closing.group(1)) >= directives[-1][0]:
             directives.pop()
@@ -262,6 +264,7 @@ class DocumentationRunner:
         self.server_containers = set()
         self.cached_docker_directories = set()
         self.cached_models = set()
+        self.composed_images = set()
         self.package_binary = None
         if self.binary:
             setup = self.binary.parent / "setupvars.bat"
@@ -440,7 +443,8 @@ class DocumentationRunner:
         return stdout
 
     def _refresh_package_binary(self):
-        candidates = list(self.cwd.glob("*/ovms.exe")) + list(self.cwd.glob("**/ovms/ovms.exe"))
+        candidates = (list(self.cwd.glob("*/ovms.exe")) + list(self.cwd.glob("**/ovms/ovms.exe"))
+                  + list(self.cwd.glob("**/ovms/bin/ovms")))
         for candidate in candidates:
             if candidate.resolve() == (self.binary.resolve() if self.binary else None):
                 continue
@@ -560,6 +564,15 @@ class DocumentationRunner:
         return None
 
     def _assign_ports(self, command):
+        if command.startswith("docker run ") and "bluenviron/mediamtx" in command:
+            published_port = re.search(
+                r"(?<!\S)(?:-p|--publish)(?:=|\s+)(?P<host>\d+):(?P<container>\d+)", command
+            )
+            if published_port:
+                original = published_port.group("host")
+                assigned = self.ports.setdefault(original, str(probe_port(0)))
+                return (command[:published_port.start("host")] + assigned +
+                        command[published_port.end("host"):])
         if command.startswith(("ovms", "docker run ", "mcpo ")):
             for match in re.finditer(r"--(?:rest_port|port)(?:=|\s+)(\d+)", command):
                 original = match.group(1)
@@ -613,7 +626,7 @@ class DocumentationRunner:
         pattern = re.compile(
             r'''(?P<flag>(?:-v|--volume)(?:=|\s+))(?P<quote>["']?)'''
             r'''(?:\$\(pwd\)|\$\{PWD\}|\$PWD|\$\{HOME\}|\$HOME)/models'''
-            r'''(?P<target>:/models/?(?::(?:rw|ro))?)(?P=quote)(?=\s|$)'''
+            r'''(?P<target>:/[\w./-]+(?::(?:rw|ro))?)(?P=quote)(?=\s|$)'''
         )
         local_config = self.cwd / "models"
         result = pattern.sub(lambda match: match.group("flag") +
@@ -690,7 +703,7 @@ class DocumentationRunner:
             and not re.search(r"(?:^|\s)--output_dir(?:\s|=)", command)):
             command += f' --output_dir "{self.work_dir / "models"}"'
         if (command.startswith(("ovms ", "ovms.exe ", "docker run "))
-            and re.search(r"--(?:source_model|model_path)(?:\s|=)", command)
+            and re.search(r"--source_model(?:\s|=)", command)
             and "--target_device" not in command and "--config_path" not in command
             and self.device in {"CPU", "GPU", "NPU"}):
             command += f" --target_device {self.device}"
@@ -715,7 +728,12 @@ class DocumentationRunner:
         if ("person_vehicle_bike_detection.py" in command
                 and "--limit_frames" not in command):
             command += " --limit_frames 30"
+        if "person_vehicle_bike_detection.py" in command and "--no_show" not in command:
+            command += " --no_show"
         if self.windows:
+            if (re.match(r"(?i)^curl(?:\.exe)?(?:\s|$)", command)
+                    and not re.search(r"(?:^|\s)--ca-native(?:\s|$)", command)):
+                command = re.sub(r"(?i)^(curl(?:\.exe)?)", r"\1 --ca-native", command, count=1)
             command = re.sub(r"'(rtsp://[^']+)'", r'"\1"', command)
         if re.search(r"(?:client(?:_stream|_unary)?\.py).*--(?:input_stream|input_video)", command):
             if "--limit_stream_duration" not in command and "--limit_frames" not in command:
@@ -891,10 +909,13 @@ class DocumentationRunner:
                     continue
             if re.match(r"^(?:\.?[\\/])?ovms(?:\.exe)?\s+", command):
                 self._start_cached_binary(command)
-            elif command.startswith("docker run ") and re.search(r"openvino/model_server:", command):
-                if not self.image:
-                    raise ValueError("Docker documentation examples require --ovms-image")
-                command = re.sub(r"openvino/model_server:[\w.\-]+", self.image, command)
+            elif command.startswith("docker run ") and (
+                    re.search(r"openvino/model_server:", command)
+                    or self.composed_images.intersection(shlex.split(command, posix=not self.windows))):
+                if re.search(r"openvino/model_server:", command):
+                    if not self.image:
+                        raise ValueError("Docker documentation examples require --ovms-image")
+                    command = re.sub(r"openvino/model_server:([\w.\-]+)", lambda match: self.image, command)
                 if CONFIG_COMMANDS.intersection(shlex.split(command, posix=not self.windows)):
                     model_root = self._docker_model_root(command)
                     if model_root:
@@ -911,6 +932,7 @@ class DocumentationRunner:
                     self.container_names[original_name.group(1)] = name
                     command = command[:original_name.start()] + command[original_name.end():]
                 command = re.sub(r"\s(?:-d|-it|-i|-t)(?=\s|$)", "", command)
+                command = re.sub(r"\s--rm(?=\s|$)", "", command)
                 command = command.replace("docker run ", f"docker run -d --name {name} ", 1)
                 self.containers.append(name)
                 self.server_containers.add(name)
@@ -992,6 +1014,10 @@ class DocumentationRunner:
                 self._record_execution("COMMAND", command, "0", stdout=str(self.cwd / directory))
             else:
                 self._run(command)
+                if re.search(r"\bcompose\.py(?:\s|$)", command):
+                    output_name = re.search(r'''(?:--output-name|-o)(?:=|\s+)(?:"([^"]+)"|'([^']+)'|(\S+))''', command)
+                    self.composed_images.add(next(value for value in output_name.groups() if value is not None)
+                                             if output_name else "ovms-custom")
             output.append(self.last_output)
         if block.expected:
             actual = "\n".join(output).replace("\\", "/")
@@ -1013,10 +1039,11 @@ class DocumentationRunner:
                                 rf"{re.escape(label_id)} {re.escape(label)}\s*$")
                     if re.search(mismatch, actual):
                         continue
-                expected = re.sub(r'(?i)(\bversion:\s*"?)\d+(?:\.[\w-]+)+',
+                expected = re.sub(r'''(?i)(\bversion\b["']?\s*:\s*["']?)\d+(?:\.[\w-]+)+''',
                                   r'\1__OVMS_VERSION__', expected)
                 pattern = re.escape(expected)
                 pattern = pattern.replace("__OVMS_VERSION__", r"\d+(?:\.[\w-]+)+")
+                pattern = pattern.replace(r"\.\.\.", ".*")
                 pattern = re.sub(r"\d+(?:\\\.\d+)?", r"[0-9.]+", pattern)
                 pattern = pattern.replace(r"\ ", r"\s+")
                 if not re.search(pattern, actual):
@@ -1033,6 +1060,13 @@ class DocumentationRunner:
             section = " ".join(block.section)
             devices = {device for device in ("CPU", "GPU", "NPU")
                        if re.search(rf"\b{device}\b", section)}
+            target_device = re.search(
+                r"--target_device(?:=|\s+)(?:\"([^\"]+)\"|'([^']+)'|(\S+))",
+                block.content,
+            )
+            if target_device:
+                value = next(group for group in target_device.groups() if group is not None)
+                devices.update(re.findall(r"\b(?:CPU|GPU|NPU)\b", value.upper()))
             if devices and self.device != "AUTO" and self.device not in devices:
                 continue
             if self.mode == "scaling" and block.expected:

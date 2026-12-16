@@ -63,7 +63,7 @@ docker run --rm -d -u $(id -u) -v ${HOME}/models:/models -p 9000:9000 -p 8000:80
   --port 9000 --rest_port 8000
 ```
 
-> Note: The model default setting is to accept inputs in layout NCHW, but we change it to NHWC to make it work with samples using either regular, array-like input data or JPEG encoded images. The model has a dynamic batch dimension, so `--batch_size 1` is set to enable resizing JPEG images to the model resolution.
+> Note: The model accepts NCHW RGB input. The NumPy samples reverse the BGR channels in their input arrays, while JPEG inputs are decoded by the server. The layout option converts NHWC arrays to NCHW. The mean and scale values match the model's Hugging Face config. The model has a dynamic batch dimension, so `--batch_size 1` enables resizing JPEG images to the model resolution.
 
 Once you finish above steps, you are ready to run the samples.
 
@@ -629,7 +629,7 @@ optional arguments:
 
 ```Bash
 python ./http_model_metadata.py --http_port 8000 --http_address localhost --model_name resnet
-{'name': 'resnet', 'versions': ['1'], 'platform': 'OpenVINO', 'inputs': [{'name': 'image', 'datatype': 'FP32', 'shape': [1, 224, 224, 3]}], 'outputs': [{'name': 'output', 'datatype': 'FP32', 'shape': [1, 1000]}]}
+{'name': 'resnet', ...
 ```
 
 ### Run the Client to perform inference

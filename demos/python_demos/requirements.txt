@@ -1,5 +1,5 @@
 --extra-index-url "https://download.pytorch.org/whl/cpu"
-optimum-intel
+optimum-intel>=2.4.0
 pillow==13.0.0
 tritonclient[grpc]  # Required to use batch string serialization/deserialization (4byte length prepend)
 nncf>=2.11.0

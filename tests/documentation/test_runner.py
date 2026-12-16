@@ -235,6 +235,8 @@ def test_existing_coverage_is_preserved():
     assert coverage_mode("demos/audio/README.md", True) == "audio"
     assert coverage_mode("demos/continuous_batching/accuracy/README.md", False) == "sanity"
     assert coverage_mode("demos/omni/README.md", False) == "sanity"
+    assert coverage_mode("docs/developer_guide.md", False) == "sanity"
+    assert coverage_mode("docs/image_generation/reference.md", False) == "manual"
     assert coverage_mode("docs/windows_service.md", True) == "manual"
     assert coverage_mode("docs/windows_developer_guide.md", True) == "manual"
     assert coverage_mode("docs/deploying_server_baremetal.md", True) == "manual"
@@ -396,6 +398,33 @@ def test_device_tabs_are_selected(tmp_path, monkeypatch):
     assert [block.content.strip() for block in blocks] == ["echo gpu", "echo common"]
 
 
+def test_device_tabs_with_platform_labels_are_selected(tmp_path, monkeypatch):
+    page = tmp_path / "README.md"
+    page.write_text("# Demo\n::::{tab-set}\n::: {tab-item} Docker (Linux) - GPU\n"
+                    "```bash\necho gpu\n```\n:::\n::::\n```bash\necho common\n```\n",
+                    encoding="utf-8")
+    runner = DocumentationRunner(tmp_path)
+    runner.device = "CPU"
+    blocks = []
+    monkeypatch.setattr(runner, "run_block", blocks.append)
+
+    assert runner.run_document(page) == 1
+    assert [block.content.strip() for block in blocks] == ["echo common"]
+
+
+def test_target_device_commands_are_selected(tmp_path, monkeypatch):
+    page = tmp_path / "README.md"
+    page.write_text("```bash\ndocker run image --target_device GPU\n```\n"
+                    "```bash\necho common\n```\n", encoding="utf-8")
+    runner = DocumentationRunner(tmp_path)
+    runner.device = "CPU"
+    blocks = []
+    monkeypatch.setattr(runner, "run_block", blocks.append)
+
+    assert runner.run_document(page) == 1
+    assert [block.content.strip() for block in blocks] == ["echo common"]
+
+
 def test_existing_illustrative_python_exclusion(tmp_path, monkeypatch):
     page = tmp_path / "README.md"
     page.write_text("```console\necho command\n```\n```python\nillustrative_code()\n```\n", encoding="utf-8")
@@ -424,6 +453,51 @@ def test_docker_pull_is_synchronous(tmp_path, monkeypatch):
                               "--source_model OpenVINO/model", 1))
     assert commands == ["docker run --rm local/ovms:test --pull --source_model OpenVINO/model --target_device CPU"]
     assert not runner.containers
+
+
+def test_managed_ovms_container_is_retained_for_log_collection(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path, image="local/ovms:test")
+    commands = []
+    monkeypatch.setattr(runner, "_run", commands.append)
+    monkeypatch.setattr(runner, "_wait_for_server", lambda command: None)
+
+    runner.run_block(CodeBlock(
+        "bash", "docker run --rm -d -p 9000:9000 openvino/model_server:latest --port 9000", 1
+    ))
+
+    assert len(commands) == 1
+    assert "--rm" not in commands[0]
+    assert commands[0].startswith("docker run -d --name ovms-doc-")
+    assert runner.containers == [commands[0].split("--name ", 1)[1].split()[0]]
+
+
+@pytest.mark.parametrize("image", ["openvino/model_server:weekly", "openvino/model_server:latest-py", "local/ovms:test"])
+def test_python_enabled_documentation_uses_exact_image_override(tmp_path, monkeypatch, image):
+    runner = DocumentationRunner(tmp_path, image=image)
+    commands = []
+    monkeypatch.setattr(runner, "_run", commands.append)
+    monkeypatch.setattr(runner, "_wait_for_server", lambda command: None)
+
+    runner.run_block(CodeBlock(
+        "bash", "docker run -d openvino/model_server:latest-py --rest_port 8000", 1
+    ))
+
+    assert f"{image} --rest_port" in commands[0]
+
+
+def test_composed_image_is_managed_without_overriding_tag(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path, image="openvino/model_server:weekly")
+    commands = []
+    readiness = []
+    monkeypatch.setattr(runner, "_run", commands.append)
+    monkeypatch.setattr(runner, "_wait_for_server", readiness.append)
+    runner.run_block(CodeBlock("bash", "python compose.py --output-name ovms-python:custom", 1))
+    runner.run_block(CodeBlock("bash", "docker run -d --rm ovms-python:custom --rest_port 8000", 2))
+    assert runner.composed_images == {"ovms-python:custom"}
+    assert "ovms-python:custom --rest_port" in commands[1]
+    assert "openvino/model_server:weekly" not in commands[1]
+    assert readiness == [commands[1]]
+    assert runner.server_containers
 
 
 def test_shell_state_survives_commands(tmp_path):
@@ -464,6 +538,18 @@ def test_shell_example_recognizes_local_executable():
         "./grpc_server_live --help", "Usage: grpc_server_live")
 
 
+def test_shell_example_recognizes_perf_analyzer():
+    assert shell_example("perf_analyzer") == ("perf_analyzer", "")
+
+
+def test_shell_example_recognizes_virtualenv():
+    assert shell_example("virtualenv .venv") == ("virtualenv .venv", "")
+
+
+def test_shell_example_recognizes_posix_dot_activation():
+    assert shell_example(". .venv/bin/activate") == (". .venv/bin/activate", "")
+
+
 @pytest.mark.parametrize("language", ["cpp", "go", "java"])
 def test_kserve_client_examples_are_discovered(language):
     blocks = code_blocks(REPO_ROOT / "client" / language / "kserve-api" / "README.md", False)
@@ -493,6 +579,16 @@ def test_expected_server_version_accepts_other_releases(tmp_path):
     runner = DocumentationRunner(tmp_path)
     runner.run_block(CodeBlock("console", "echo 'name:\"OpenVINO Model Server\"  version:\"2027.0.0.e51cc088a\"'", 1,
                               'name:"OpenVINO Model Server" version:"2022.3.8fb11b33"'))
+    runner.run_block(CodeBlock("console", "echo \"{'name': 'OpenVINO Model Server', 'version': '2027.0.0.e51cc088a'}\"", 1,
+                              "{'name': 'OpenVINO Model Server', 'version': '2022.2.c290da85'}"))
+
+
+def test_expected_output_ellipsis_abbreviates_trailing_data(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    runner.run_block(CodeBlock(
+        "console", "echo \"{'name': 'resnet', 'rt_info': {'labels': 'many'}}\"", 1,
+        "{'name': 'resnet', ..."
+    ))
 
 
 def test_classification_accepts_reported_expected_label(tmp_path):
@@ -551,6 +647,18 @@ def test_ports_are_shared_with_clients(tmp_path):
     assert f'localhost:{runner.ports["8000"]}' in client
     http_client = runner._assign_ports("./http_server_live --http_port 8000")
     assert f'--http_port {runner.ports["8000"]}' in http_client
+
+
+def test_mediamtx_docker_host_port_is_dynamic_and_shared(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    server = runner._assign_ports(
+        "docker run --rm -d -p 8554:8554 bluenviron/mediamtx:latest"
+    )
+    client = runner._assign_ports("ffmpeg -i rtsp://localhost:8554/channel1")
+    assigned = runner.ports["8554"]
+
+    assert f"-p {assigned}:8554" in server
+    assert f"rtsp://localhost:{assigned}/channel1" in client
 
 
 def test_docker_flags_do_not_change_shell_arguments(tmp_path, monkeypatch):
@@ -662,11 +770,36 @@ def test_client_python_override():
     assert client_python(page, "custom-python") == "custom-python"
 
 
+def test_extracted_linux_package_binary_is_discovered(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    runner.windows = False
+    binary = tmp_path / "ovms" / "bin" / "ovms"
+    binary.parent.mkdir(parents=True)
+    binary.touch()
+    runner._refresh_package_binary()
+    assert runner.package_binary == binary.resolve()
+    assert runner.binary == binary.resolve()
+
+
+@pytest.mark.parametrize("executable", ["curl", "curl.exe", "CURL.EXE"])
+@pytest.mark.parametrize("windows", [False, True])
+def test_curl_uses_native_ca_only_on_windows(tmp_path, executable, windows):
+    runner = DocumentationRunner(tmp_path)
+    runner.windows = windows
+    command = f"{executable} -fL https://example.com/model.bin -o model.bin"
+    expected = command.replace(executable, executable + " --ca-native", 1) if windows else command
+    assert runner._prepare_command(command) == expected
+    assert runner._prepare_command(expected) == expected
+
+
 def test_selected_device_is_used_for_direct_models(tmp_path):
     runner = DocumentationRunner(tmp_path)
     runner.device = "GPU"
     assert runner._prepare_command("ovms --source_model OpenVINO/model").endswith("--target_device GPU")
     assert runner._prepare_command("ovms --config_path config.json") == "ovms --config_path config.json"
+    assert runner._prepare_command("ovms --model_path models/exported-graph") == "ovms --model_path models/exported-graph"
+    command = "docker run openvino/model_server:latest --model_path /model --rest_port 8000"
+    assert "--target_device" not in runner._prepare_command(command)
 
 
 def test_automatic_device_selection_is_not_overridden(tmp_path):
@@ -682,7 +815,7 @@ def test_person_vehicle_demo_is_bounded_for_documentation(tmp_path):
     command = runner._prepare_command(
         'python person_vehicle_bike_detection.py -n model -l data -o output -d 1024 -c 0'
     )
-    assert command.endswith("--limit_frames 30")
+    assert command.endswith("--limit_frames 30 --no_show")
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows WinGet layout")
@@ -878,6 +1011,12 @@ def test_docker_generative_cache_uses_shared_mount_and_local_config(tmp_path, mo
                                            "--add_to_config --config_path /models/config.json "
                                            "--model_path OpenVINO/other-ov --model_name other")
     assert "--model_path OpenVINO/other-ov" in other_config
+    serving = runner._prepare_command(f'docker run -v "{mount}:/workspace:ro" '
+                                      'openvino/model_server:latest --rest_port 8000 '
+                                      '--config_path /workspace/config.json')
+    assert str(runner.work_dir / "models") + ":/workspace:ro" in serving
+    assert str(cache) + ":/ovms-doc-cache" in serving
+    assert "--config_path /workspace/config.json" in serving
 
 
 def test_unrelated_docker_model_mount_is_not_rewritten(tmp_path):
