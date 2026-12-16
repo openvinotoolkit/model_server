@@ -103,7 +103,7 @@ void Minicpm5ToolParserImpl::addParameterToCurrentFunctionDoc(std::string& param
         isStringParameter = paramJt != paramIt->second.end() && paramJt->second == ParameterType::STRING;
     }
 
-    if (isStringParameter) {
+    if (this->currentParameterHasCdata && isStringParameter) {
         valueCopy.SetString(parameterValueAsString.c_str(), static_cast<rapidjson::SizeType>(parameterValueAsString.size()), allocator);
     } else {
         temp.Parse(parameterValueAsString.c_str());

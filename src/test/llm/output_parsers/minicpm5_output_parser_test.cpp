@@ -433,14 +433,15 @@ TEST(Minicpm5ToolParserImplTest, SingleCallNoContent) {
     EXPECT_FALSE(calls[0].id.empty());
 }
 
-// A string parameter keeps the model's text as written. The last two values would otherwise be
-// reparsed as JSON, the last one after its single quotes were converted to double quotes.
-TEST(Minicpm5ToolParserImplTest, StringParameterKeepsOriginalText) {
+TEST(Minicpm5ToolParserImplTest, StringParameterConversionMatchesMain) {
     const std::vector<std::pair<std::string, std::string>> valuesAndExpectedArguments = {
         {"1.10", R"({"query":"1.10"})"},
         {"[1, 2,   3]", R"({"query":"[1, 2,   3]"})"},
         {"{'a': 1}", R"({"query":"{'a': 1}"})"},
-        {"\"quoted\"", R"({"query":"\"quoted\""})"},
+        {"\"quoted\"", R"({"query":"quoted"})"},
+        {R"("line\nnext")", R"({"query":"line\nnext"})"},
+        {R"("\u0041")", R"({"query":"A"})"},
+        {R"("unterminated)", R"({"query":"\"unterminated"})"},
     };
     for (const auto& [value, expectedArguments] : valuesAndExpectedArguments) {
         const std::string input = R"(<function name="search"><param name="query">)" + value + R"(</param></function>)";
@@ -584,6 +585,7 @@ TEST(Minicpm5ToolParserImplStreamTest, CdataValuesAcrossChunkBoundaries) {
         {"<![CDATA[first]]><![CDATA[second]]>", "firstsecond"},
         {"prefix<![CDATA[<raw>&]]>suffix", "prefix<raw>&suffix"},
         {"\n<![CDATA[\n  padded\n]]>\n", "\n  padded\n"},
+        {R"(<![CDATA["quoted"]]>)", "\"quoted\""},
         {R"(<![CDATA["hello\nworld"]]>)", R"("hello\nworld")"},
         {"<![CDATA[1.10]]>", "1.10"},
         {"<![CDATA[{'key': 1}]]>", "{'key': 1}"},
@@ -628,7 +630,7 @@ TEST(Minicpm5ToolParserImplStreamTest, CdataMultipleParametersAndCalls) {
         auto calls = streamInFragments(input, fragmentSize, minicpm5TypeMap);
         ASSERT_EQ(calls.size(), 2u);
         EXPECT_EQ(calls[0].name, "get_weather");
-        EXPECT_EQ(calls[0].arguments, R"({"city":"<Paris>","unit":"\"celsius\""})");
+        EXPECT_EQ(calls[0].arguments, R"({"city":"<Paris>","unit":"celsius"})");
         EXPECT_EQ(calls[1].name, "calculate");
         EXPECT_EQ(calls[1].arguments, R"({"a":7,"b":3})");
     }
