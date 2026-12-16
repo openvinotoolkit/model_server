@@ -85,6 +85,21 @@ Status initializeCalculatorMetricsForNode(
             graphName, node.name()));
     return StatusCode::OK;
 }
+
+void addMissingLlmExecutionContextSidePackets(::mediapipe::CalculatorGraphConfig& config, const std::string& graphName) {
+    static const std::string tagPrefix = "LLM_NODE_EXECUTION_CONTEXTS:";
+    for (auto& node : *config.mutable_node()) {
+        if (node.calculator() != "HttpLLMCalculator") {
+            continue;
+        }
+        const bool hasExecutionContextSidePacket = std::any_of(node.input_side_packet().begin(), node.input_side_packet().end(),
+            [](const std::string& sidePacket) { return startsWith(sidePacket, tagPrefix); });
+        if (!hasExecutionContextSidePacket) {
+            SPDLOG_DEBUG("Adding missing LLM_NODE_EXECUTION_CONTEXTS side packet to node: {} in mediapipe: {}", node.name(), graphName);
+            node.add_input_side_packet(tagPrefix + LLM_EXECUTION_CONTEXT_SESSION_SIDE_PACKET_TAG);
+        }
+    }
+}
 }  // namespace
 
 const tensor_map_t MediapipeGraphDefinition::getInputsInfo() const {
@@ -206,30 +221,6 @@ Status MediapipeGraphDefinition::resolveGraphQueueSize() {
                 }
             }
         }
-        // 3. Backward compatibility: HttpLLMCalculator requires LLM_NODE_EXECUTION_CONTEXTS
-        //    side packet for correct graph queue operation. Old pbtxt files may be missing it,
-        //    which causes issues with enabled graph queue
-        for (int i = 0; i < this->config.node_size(); ++i) {
-            const auto& node = this->config.node(i);
-            if (node.calculator() != "HttpLLMCalculator") {
-                continue;
-            }
-            bool hasExecutionContextSidePacket = false;
-            for (const auto& sidePacket : node.input_side_packet()) {
-                if (sidePacket.find("LLM_NODE_EXECUTION_CONTEXTS") != std::string::npos) {
-                    hasExecutionContextSidePacket = true;
-                    break;
-                }
-            }
-            if (!hasExecutionContextSidePacket) {
-                SPDLOG_WARN("HttpLLMCalculator in mediapipe: {} is missing LLM_NODE_EXECUTION_CONTEXTS side packet "
-                            "which is required for graph queue operation. "
-                            "Regenerate graph.pbtxt with the current OVMS version to enable graph pooling.",
-                    getName());
-                this->mgconfig.clearGraphQueueSize();
-                return StatusCode::OK;
-            }
-        }
         return StatusCode::OK;
     }
     SPDLOG_DEBUG("Graph queue disabled by default for mediapipe: {}. Add '# OVMS_GRAPH_QUEUE_MAX_SIZE: <value>' directive in graph.pbtxt to enable.", getName());
@@ -259,6 +250,7 @@ Status MediapipeGraphDefinition::validateForConfigLoadableness() {
             "Failed parsing graph calculator/operation/options: " + joins(operations, ", ") +
                 getOpenCvCalculatorsPluginDiagnostic());
     }
+    addMissingLlmExecutionContextSidePackets(this->config, getName());
     return StatusCode::OK;
 }
 
