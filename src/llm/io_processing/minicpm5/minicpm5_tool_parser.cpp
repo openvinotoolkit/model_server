@@ -56,6 +56,25 @@ void Minicpm5ToolParserImpl::addParameterToCurrentFunctionDoc(std::string& param
     if (this->removeNewlineAroundParameters)
         trimNewline(parameterValueAsString);
 
+    // Strip XML CDATA wrapper(s) (<![CDATA[...]]>) specified by MiniCPM5's chat_template.jinja.
+    static const std::string cdataStart = "<![CDATA[";
+    static const std::string cdataEnd = "]]>";
+    while (parameterValueAsString.size() >= cdataStart.size() &&
+           parameterValueAsString.compare(0, cdataStart.size(), cdataStart) == 0) {
+        if (parameterValueAsString.size() >= cdataStart.size() + cdataEnd.size() &&
+            parameterValueAsString.compare(parameterValueAsString.size() - cdataEnd.size(), cdataEnd.size(), cdataEnd) == 0) {
+            parameterValueAsString = parameterValueAsString.substr(
+                cdataStart.size(),
+                parameterValueAsString.size() - cdataStart.size() - cdataEnd.size());
+        } else {
+            parameterValueAsString = parameterValueAsString.substr(cdataStart.size());
+        }
+    }
+    if (parameterValueAsString.size() >= cdataEnd.size() &&
+        parameterValueAsString.compare(parameterValueAsString.size() - cdataEnd.size(), cdataEnd.size(), cdataEnd) == 0) {
+        parameterValueAsString.resize(parameterValueAsString.size() - cdataEnd.size());
+    }
+
     auto paramIt = this->toolsParametersTypeMap.find(this->currentFunction.name);
     auto& currentFunctionArgsDoc = this->currentFunction.argumentsAsDocument;
     auto& allocator = currentFunctionArgsDoc.GetAllocator();

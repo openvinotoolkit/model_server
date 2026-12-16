@@ -433,6 +433,33 @@ TEST(Minicpm5ToolParserImplTest, SingleCallWithEmptyParam) {
     EXPECT_EQ(calls[0].arguments, R"({"config":""})");
 }
 
+TEST(Minicpm5ToolParserImplTest, StripsCdataWrapperFromParamValue) {
+    const std::string input =
+        R"(<function name="search"><param name="query"><![CDATA[line1
+line2 & <tag>]]></param></function>)";
+    auto content = input;
+    Minicpm5ToolParserImpl parser(minicpm5TypeMap);
+    auto callsOpt = parser.parseChunk(content);
+    ASSERT_TRUE(callsOpt.has_value());
+    auto& calls = callsOpt.value();
+    ASSERT_EQ(calls.size(), 1u);
+    EXPECT_EQ(calls[0].name, "search");
+    EXPECT_EQ(calls[0].arguments, R"({"query":"line1\nline2 & <tag>"})");
+}
+
+TEST(Minicpm5ToolParserImplTest, StripsDoubleCdataWrapperFromParamValue) {
+    const std::string input =
+        R"(<function name="search"><param name="query"><![CDATA[<![CDATA[- old\n+ new]]></param></function>)";
+    auto content = input;
+    Minicpm5ToolParserImpl parser(minicpm5TypeMap);
+    auto callsOpt = parser.parseChunk(content);
+    ASSERT_TRUE(callsOpt.has_value());
+    auto& calls = callsOpt.value();
+    ASSERT_EQ(calls.size(), 1u);
+    EXPECT_EQ(calls[0].name, "search");
+    EXPECT_EQ(calls[0].arguments, R"({"query":"- old\\n+ new"})");
+}
+
 TEST(Minicpm5ToolParserImplTest, SingleCallWithNoArgs) {
     const std::string input =
         R"(<function name="dummy"></function>)";
