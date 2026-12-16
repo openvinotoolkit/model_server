@@ -13,7 +13,7 @@
 :: See the License for the specific language governing permissions and
 :: limitations under the License.
 ::
-@echo off
+@echo on
 setlocal EnableExtensions EnableDelayedExpansion
 :: Need to set shorter build paths for bazel cache for too long commands in mediapipe compilation
 :: We expect a first script argument to be "PR-1234" number passed here from jenkins so that a tmp directory will be created
@@ -100,10 +100,12 @@ set "opencvBatch=call C:\opt\opencv_!opencv_version!\setup_vars_opencv4.cmd"
 
 :: OpenVINO and OpenCV setup scripts are used only for dependency DLLs and library paths.
 :: Their Python environment is not the repo runtime; pin the canonical Python 3.14 once.
+echo @on
 %openvinoBatch%
 if !errorlevel! neq 0 exit /b !errorlevel!
 %opencvBatch%
 if !errorlevel! neq 0 exit /b !errorlevel!
+@echo @off
 
 set "PYTHONHOME=C:\opt\Python314"
 set "PYTHONPATH=%basePythonPath%"
