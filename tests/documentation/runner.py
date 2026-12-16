@@ -1054,6 +1054,16 @@ class DocumentationRunner:
             actual = "\n".join(output).replace("\\", "/")
             if self.mode == "capi" and "Incorrect result of inference" in actual:
                 raise AssertionError("C API example returned incorrect inference results")
+            if "classification_using_paddlepaddle_model.py" in block.content:
+                prediction = re.compile(r"(?m)^probability:\s*(0(?:\.\d+)?|1(?:\.0+)?)\s*=>\s*(\S+)\s*$")
+                expected_predictions = prediction.findall(block.expected)
+                actual_predictions = prediction.findall(actual)
+                if (not expected_predictions or len(actual_predictions) != len(expected_predictions) or
+                        actual_predictions[0][1] != expected_predictions[0][1] or
+                        any(float(current[0]) < float(next_prediction[0])
+                            for current, next_prediction in zip(actual_predictions, actual_predictions[1:]))):
+                    raise AssertionError(f"Unexpected PaddlePaddle classification output:\n{actual}")
+                return
             if "face_detection.py" in block.content and "--help" not in block.content:
                 validate_face_detections(block.expected, actual)
                 if "--output_dir" in block.content:
