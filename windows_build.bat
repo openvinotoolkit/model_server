@@ -102,6 +102,10 @@ set "opencvBatch=call C:\opt\opencv_!opencv_version!\setup_vars_opencv4.cmd"
 dir C:\WINDOWS-SRC\openvino\setupvars.bat
 dir C:\WINDOWS-SRC\openvino_genai_rzl_ax_windows_2612_python313_build
 
+mkdir "%BAZEL_SHORT_PATH%\%genai_dir%"
+C:\Windows\System32\tar.exe -xf "%genai_zip%" -C "%BAZEL_SHORT_PATH%\%genai_dir%"
+
+
 :: OpenVINO and OpenCV setup scripts are used only for dependency DLLs and library paths.
 :: Their Python environment is not the repo runtime; pin the canonical Python 3.14 once.
 %openvinoBatch%
