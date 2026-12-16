@@ -373,6 +373,7 @@ class OvmsDockerLauncher:
                 remove_from_config=remove_from_config,
                 resolution=resolution,
                 cache_size=cache_size,
+                max_num_seqs=parameters.max_num_seqs,
                 pooling=model.pooling if model is not None else None,
                 single_mediapipe_model_mode=parameters.single_mediapipe_model_mode,
             )
