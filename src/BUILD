@@ -2550,11 +2550,15 @@ ovms_cc_test_library(
         ":test_test_models",
         ":test_test_with_temp_dir",
         "//src/servable_management:modelmanager",
-        "//src/mediapipe_internal:libovms_mediapipe",
-        "//src/mediapipe_internal:pipelinedefinitionstatus",
         "//src:modelconfig",
         "@com_google_googletest//:gtest",
-    ],
+    ] + select({
+        "//:not_disable_mediapipe": [
+            "//src/mediapipe_internal:libovms_mediapipe",
+            "//src/mediapipe_internal:pipelinedefinitionstatus",
+        ],
+        "//:disable_mediapipe": [],
+    }),
 )
 
 ovms_cc_test_library(

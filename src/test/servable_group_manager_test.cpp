@@ -20,7 +20,9 @@
 #include <iterator>
 #include <memory>
 #include <mutex>
+#if (MEDIAPIPE_DISABLE == 0)
 #include <optional>
+#endif
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -32,9 +34,11 @@
 
 #include "src/servable_management/servable_group_manager.hpp"
 #include "constructor_enabled_model_manager.hpp"
+#if (MEDIAPIPE_DISABLE == 0)
 #include "src/mediapipe_internal/mediapipegraphdefinition.hpp"
 #include "src/mediapipe_internal/mediapipegraphexecutor.hpp"
 #include "src/mediapipe_internal/pipelinedefinitionstatus.hpp"
+#endif
 #include "src/model.hpp"
 #include "src/servable_management/servable_loading_queue.hpp"
 #include "src/servable_management/servable_loading_task.hpp"
@@ -215,6 +219,7 @@ protected:
         std::ofstream(brokenModelDir() + "/1/broken.xml") << "not a valid IR model";
     }
 
+#if (MEDIAPIPE_DISABLE == 0)
     std::string passthroughGraphPath() const {
         return directoryPath + "/passthrough.pbtxt";
     }
@@ -234,13 +239,14 @@ protected:
     std::string reloadedGraphPath() const {
         return directoryPath + "/h2.pbtxt";
     }
+#endif
 
     std::string configFilePath() const {
         return directoryPath + "/config.json";
     }
 
     std::string swapConfig() const {
-        return R"({"model_config_list": [
+        std::string config = R"({"model_config_list": [
             {"config": {"name": "a1", "base_path": ")" +
                dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupA"}},
             {"config": {"name": "a2", "base_path": ")" +
@@ -257,7 +263,9 @@ protected:
                brokenModelDir() + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupD"}},
             {"config": {"name": "d2", "base_path": ")" +
                dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupD"}}
-        ],
+            ])";
+#if (MEDIAPIPE_DISABLE == 0)
+            config += R"(,
         "mediapipe_config_list": [
             {"name": "g1", "graph_path": ")" +
                passthroughGraphPath() + R"(", "group_name": "groupG"},
@@ -265,14 +273,19 @@ protected:
                passthroughGraphPath() + R"(", "group_name": "groupH"},
             {"name": "h2", "graph_path": ")" +
                reloadedGraphPath() + R"(", "group_name": "groupH"}
-        ]})";
+        ])";
+#endif
+        config += "}";
+        return config;
     }
 
     void SetUp() override {
         TestWithTempDir::SetUp();
         writeBrokenModel();
+#if (MEDIAPIPE_DISABLE == 0)
         writePassthroughGraph(passthroughGraphPath());
         writePassthroughGraph(reloadedGraphPath());
+    #endif
         std::ofstream(configFilePath()) << swapConfig();
 
         mm = std::make_unique<ConstructorEnabledModelManager>(uint64_t{30'000'000});
@@ -404,6 +417,7 @@ TEST_F(ServableGroupSwapTest, RequestedServableIsLoadedFirstWithinGroupFirstAlph
     expectRequestedLoadsFirst("a1");
 }
 
+#if (MEDIAPIPE_DISABLE == 0)
 // Inference may start after the swap's drain check but before the put-to-sleep task runs.
 TEST_F(ServableGroupSwapTest, FailedGraphUnloadDoesNotReportGroupUnloaded) {
     ASSERT_TRUE(groupManager->ensureServableLoaded("g1", *mm).ok());
@@ -463,6 +477,7 @@ TEST_F(ServableGroupSwapTest, GraphFailedOnConfigReloadIsPutToSleepAndRetriedOnW
     EXPECT_TRUE(status.ok()) << "next wake-up must retry loading the failed graph: " << status.string();
     EXPECT_EQ(failed->getStateCode(), PipelineDefinitionStateCode::AVAILABLE);
 }
+#endif
 
 TEST_F(ServableGroupSwapTest, GroupWithFailedModelMemberIsFullyPutToSleep) {
     ASSERT_NO_FATAL_FAILURE(ensureLoaded("c1"));
