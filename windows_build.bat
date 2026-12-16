@@ -98,14 +98,16 @@ set "PATH=%setPath%"
 set "openvinoBatch=call !BAZEL_SHORT_PATH!\openvino\setupvars.bat"
 set "opencvBatch=call C:\opt\opencv_!opencv_version!\setup_vars_opencv4.cmd"
 
+
+dir C:\WINDOWS-SRC\openvino\setupvars.bat
+dir C:\WINDOWS-SRC\openvino_genai_rzl_ax_windows_2612_python313_build
+
 :: OpenVINO and OpenCV setup scripts are used only for dependency DLLs and library paths.
 :: Their Python environment is not the repo runtime; pin the canonical Python 3.14 once.
-echo @on
 %openvinoBatch%
 if !errorlevel! neq 0 exit /b !errorlevel!
 %opencvBatch%
 if !errorlevel! neq 0 exit /b !errorlevel!
-@echo @off
 
 set "PYTHONHOME=C:\opt\Python314"
 set "PYTHONPATH=%basePythonPath%"
