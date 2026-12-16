@@ -36,8 +36,14 @@ FetchContent_Declare(
   GIT_TAG v3.0.0  
 )
 FetchContent_MakeAvailable(cxxopts)
-link_directories("${triton-client_BINARY_DIR}/cc-clients/install/lib")
-include_directories("${triton-client_BINARY_DIR}/cc-clients/install/include")
-include_directories("${cxxopts_SOURCE_DIR}/include")
-
-add_subdirectory(samples)
+include(ExternalProject)
+ExternalProject_Add(kserve-samples
+  SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/samples"
+  BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/samples"
+  CMAKE_CACHE_ARGS
+    -DTRITON_CLIENT_INSTALL_PREFIX:PATH=${triton-client_BINARY_DIR}/cc-clients/install
+    -DTRITON_THIRD_PARTY_INSTALL_PREFIX:PATH=${triton-client_BINARY_DIR}/third-party
+    -DCXXOPTS_INCLUDE_DIR:PATH=${cxxopts_SOURCE_DIR}/include
+  INSTALL_COMMAND ""
+  DEPENDS cc-clients
+)

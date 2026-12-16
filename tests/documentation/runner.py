@@ -1057,9 +1057,12 @@ class DocumentationRunner:
         for block in blocks:
             if block.language == "python" and not self.include_python:
                 continue
-            section = " ".join(block.section)
-            devices = {device for device in ("CPU", "GPU", "NPU")
-                       if re.search(rf"\b{device}\b", section)}
+            devices = set()
+            for heading in reversed(block.section):
+                devices = {device for device in ("CPU", "GPU", "NPU")
+                           if re.search(rf"\b{device}\b", heading)}
+                if devices:
+                    break
             target_device = re.search(
                 r"--target_device(?:=|\s+)(?:\"([^\"]+)\"|'([^']+)'|(\S+))",
                 block.content,

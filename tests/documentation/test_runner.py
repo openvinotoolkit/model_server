@@ -385,6 +385,19 @@ def test_device_sections_are_selected(tmp_path, monkeypatch):
     assert "echo cpu" in blocks[0].content
 
 
+def test_nearest_device_heading_overrides_mixed_title(tmp_path, monkeypatch):
+    page = tmp_path / "README.md"
+    page.write_text("# CPU and GPU scaling\n## CPU deployment\n### Start server\n"
+                    "```bash\necho cpu\n```\n## Multi GPU deployment\n### Start server\n"
+                    "```bash\necho gpu\n```\n", encoding="utf-8")
+    runner = DocumentationRunner(tmp_path)
+    runner.device = "CPU"
+    blocks = []
+    monkeypatch.setattr(runner, "run_block", blocks.append)
+    assert runner.run_document(page) == 1
+    assert blocks[0].content.strip() == "echo cpu"
+
+
 def test_device_tabs_are_selected(tmp_path, monkeypatch):
     page = tmp_path / "README.md"
     page.write_text("# Demo\n::::{tab-set}\n::: {tab-item} GPU\n```bash\necho gpu\n```\n:::\n"

@@ -31,12 +31,10 @@ virtual environment so an older system CMake does not take precedence.
 
 ```bash
 sudo apt-get update
-sudo apt-get install build-essential libssl-dev zlib1g-dev git rapidjson-dev python3 python3-pip python3-venv
+sudo apt-get install build-essential libssl-dev zlib1g-dev git python3 python3-pip python3-venv
 ```
 
-The `rapidjson-dev` package provides `RapidJSONConfig.cmake`, which Triton's
-HTTP client dependency requires during CMake configuration. Omit `sudo` when
-running as root.
+Omit `sudo` when running as root.
 
 Install the required CMake version in an isolated environment:
 
@@ -44,6 +42,22 @@ Install the required CMake version in an isolated environment:
 python3 -m venv .venv
 . .venv/bin/activate
 pip install "cmake>=3.31.8"
+```
+
+Install a fixed RapidJSON revision into a local prefix. The RapidJSON 1.1.0
+headers provided by some distributions fail to compile with current compilers.
+`RapidJSON_ROOT` makes Triton's nested CMake build use these headers and their
+`RapidJSONConfig.cmake` instead of the system package. `CPLUS_INCLUDE_PATH`
+also supplies the headers because Triton expects a different include-variable
+name than upstream RapidJSON exports:
+
+```bash
+git clone https://github.com/Tencent/rapidjson.git
+git -C rapidjson checkout 297637bc0a0f00dc504dbc1a47ebdaa577f8ae19
+cmake -S rapidjson -B rapidjson/build -DRAPIDJSON_BUILD_DOC=OFF -DRAPIDJSON_BUILD_EXAMPLES=OFF -DRAPIDJSON_BUILD_TESTS=OFF -DCMAKE_INSTALL_PREFIX="${PWD}/rapidjson/install"
+cmake --install rapidjson/build
+export RapidJSON_ROOT="${PWD}/rapidjson/install"
+export CPLUS_INCLUDE_PATH="${RapidJSON_ROOT}/include${CPLUS_INCLUDE_PATH:+:${CPLUS_INCLUDE_PATH}}"
 ```
 
 ### Clone OpenVINO&trade; Model Server GitHub repository and go to the top directory.
