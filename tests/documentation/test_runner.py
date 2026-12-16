@@ -582,6 +582,22 @@ def test_output_mismatch_fails(tmp_path):
         runner.run_block(CodeBlock("console", "echo actual", 1, "expected"))
 
 
+def test_paddlepaddle_classification_checks_top_prediction(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path)
+    expected = "probability: 0.76 => Labrador_retriever\nprobability: 0.01 => pug"
+    block = CodeBlock("console", "python classification_using_paddlepaddle_model.py", 1, expected)
+    output = ["probability: 0.74 => Labrador_retriever\nprobability: 0.01 => schipperke"]
+    monkeypatch.setattr(runner, "_run", lambda command: setattr(runner, "last_output", output[0]))
+    runner.run_block(block)
+    for invalid in ("probability: 0.74 => other\nprobability: 0.01 => schipperke",
+                    "probability: 0.74 => Labrador_retriever",
+                    "probability: 0.01 => Labrador_retriever\nprobability: 0.74 => schipperke",
+                    "probability: 0.74 => Labrador_retriever\nprobability: 1.1 => schipperke"):
+        output[0] = invalid
+        with pytest.raises(AssertionError, match="Unexpected PaddlePaddle classification output"):
+            runner.run_block(block)
+
+
 def test_expected_output_whitespace(tmp_path):
     runner = DocumentationRunner(tmp_path)
     runner.run_block(CodeBlock("console", "echo usage: client.py [-h]", 1,
