@@ -60,7 +60,7 @@ private:
 
 static InputProcessorTestState makeChatRequest(ov::genai::ChatHistory chatHistory) {
     InputProcessorTestState req;
-    req.request.input = std::move(chatHistory);
+    req.request.chatHistory = std::move(chatHistory);
     return req;
 }
 
@@ -77,7 +77,7 @@ TEST(ImageDecodingProcessorTest, NoImagesInTextOnlyMessage) {
     EXPECT_TRUE(status.ok());
     EXPECT_TRUE(req.pipelineInput.inputImages.empty());
     // Content unchanged
-    const auto& resultHistory = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& resultHistory = req.request.chatHistory;
     EXPECT_EQ(resultHistory[0]["content"].as_string().value_or(""), "Hello, world!");
 }
 
@@ -154,7 +154,7 @@ TEST(ImageDecodingProcessorTest, TextOnlyArrayLeftUntouched) {
 
     ASSERT_TRUE(status.ok());
     EXPECT_TRUE(req.pipelineInput.inputImages.empty());
-    const auto& resultHistory = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& resultHistory = req.request.chatHistory;
     // Content remains an array (not flattened to string)
     EXPECT_TRUE(resultHistory[0]["content"].is_array());
     EXPECT_EQ(resultHistory[0]["content"].size(), 2u);
@@ -431,7 +431,7 @@ TEST(ImageDecodingProcessorTest, Base64ImageDecodedAndStoredInInputImages) {
     ASSERT_TRUE(status.ok());
     ASSERT_EQ(req.pipelineInput.inputImages.size(), 1u);
     // Content is an array with image_url replaced by text tag part
-    const auto& resultHistory = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& resultHistory = req.request.chatHistory;
     const auto content = resultHistory[0]["content"];
     ASSERT_TRUE(content.is_array());
     ASSERT_EQ(content.size(), 1u);
@@ -464,7 +464,7 @@ TEST(ImageDecodingProcessorTest, ImageReplacedWhileOtherPartsPreserved) {
 
     ASSERT_TRUE(status.ok());
     ASSERT_EQ(req.pipelineInput.inputImages.size(), 1u);
-    const auto& resultHistory = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& resultHistory = req.request.chatHistory;
     const auto content = resultHistory[0]["content"];
     ASSERT_TRUE(content.is_array());
     ASSERT_EQ(content.size(), 3u);
