@@ -118,9 +118,9 @@ def validate_face_detections(expected, actual):
         if len(expected_boxes) != len(actual_boxes):
             raise AssertionError(f"Unexpected number of detections for {filename}")
         for expected_box in expected_boxes:
-            match = next((box for box in actual_boxes if box[0] <= expected_box[0] and
-                          box[1] <= expected_box[1] and box[2] >= expected_box[2] and
-                          box[3] >= expected_box[3]), None)
+            match = next((box for box in actual_boxes if all(
+                abs(actual_coordinate - expected_coordinate) <= 1
+                for actual_coordinate, expected_coordinate in zip(box, expected_box))), None)
             if match is None:
                 raise AssertionError(f"Incorrect bounding box for {filename}: {expected_box}")
             actual_boxes.remove(match)
@@ -1021,6 +1021,8 @@ class DocumentationRunner:
             output.append(self.last_output)
         if block.expected:
             actual = "\n".join(output).replace("\\", "/")
+            if self.mode == "capi" and "Incorrect result of inference" in actual:
+                raise AssertionError("C API example returned incorrect inference results")
             if "face_detection.py" in block.content and "--help" not in block.content:
                 validate_face_detections(block.expected, actual)
                 if "--output_dir" in block.content:
@@ -1046,6 +1048,7 @@ class DocumentationRunner:
                 pattern = pattern.replace(r"\.\.\.", ".*")
                 pattern = re.sub(r"\d+(?:\\\.\d+)?", r"[0-9.]+", pattern)
                 pattern = pattern.replace(r"\ ", r"\s+")
+                pattern = pattern.replace(r"\)", r"\s*\)")
                 if not re.search(pattern, actual):
                     raise AssertionError(f"Expected output not found: {expected}\nActual output:\n{actual}")
 

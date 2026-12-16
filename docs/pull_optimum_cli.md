@@ -107,6 +107,6 @@ docker run -e TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor -e HF_HOME=/hf_home/cac
 ```
 
 or deploy without caching the model files with passed HF_TOKEN for authorization:
-```bash
+```text
 docker run -p 8000:8000 -e HF_TOKEN=$HF_TOKEN ovms-python:custom --model_repository_path /tmp --source_model meta-llama/Llama-3.2-1B-Instruct --task text_generation --weight-format int8 --target_device CPU --rest_port 8000
 ```

@@ -99,19 +99,17 @@ renderD130
 renderD131
 ```
 
-For the GPU examples below, prepare the export script and Python dependencies
-as described in the [model export guide](../../common/export_models/README.md).
-
-Export the model:
+Pull the pre-exported INT4 model once into the shared repository:
 ```bash
-python export_model.py text_generation --source_model meta-llama/Meta-Llama-3-8B-Instruct --model_name Meta-Llama-3-8B-Instruct_INT4 --weight-format int4 --model_repository_path models --target_device GPU --cache 4
+mkdir -p "${HOME}/models"
+docker run --user $(id -u):$(id -g) --rm -v "${HOME}/models:/models:rw" openvino/model_server:latest-gpu --pull --model_repository_path /models --source_model OpenVINO/Qwen3-8B-int4-ov --task text_generation --target_device GPU
 ```
 Start the Model Server instances:
 ```bash
-docker run --device /dev/dri/renderD128 -d --rm -p 8003:8003 -u 0 -v $(pwd)/models/Meta-Llama-3-8B-Instruct_INT4:/model:ro openvino/model_server:latest-gpu --rest_port 8003 --model_name meta-llama/Meta-Llama-3-8B-Instruct --model_path /model
-docker run --device /dev/dri/renderD129 -d --rm -p 8004:8004 -u 0 -v $(pwd)/models/Meta-Llama-3-8B-Instruct_INT4:/model:ro openvino/model_server:latest-gpu --rest_port 8004 --model_name meta-llama/Meta-Llama-3-8B-Instruct --model_path /model
-docker run --device /dev/dri/renderD130 -d --rm -p 8005:8005 -u 0 -v $(pwd)/models/Meta-Llama-3-8B-Instruct_INT4:/model:ro openvino/model_server:latest-gpu --rest_port 8005 --model_name meta-llama/Meta-Llama-3-8B-Instruct --model_path /model
-docker run --device /dev/dri/renderD131 -d --rm -p 8006:8006 -u 0 -v $(pwd)/models/Meta-Llama-3-8B-Instruct_INT4:/model:ro openvino/model_server:latest-gpu --rest_port 8006 --model_name meta-llama/Meta-Llama-3-8B-Instruct --model_path /model
+docker run --device /dev/dri/renderD128 -d --rm -p 8003:8003 -u 0 -v "${HOME}/models:/models:ro" openvino/model_server:latest-gpu --rest_port 8003 --model_name OpenVINO/Qwen3-8B-int4-ov --model_path /models/OpenVINO/Qwen3-8B-int4-ov
+docker run --device /dev/dri/renderD129 -d --rm -p 8004:8004 -u 0 -v "${HOME}/models:/models:ro" openvino/model_server:latest-gpu --rest_port 8004 --model_name OpenVINO/Qwen3-8B-int4-ov --model_path /models/OpenVINO/Qwen3-8B-int4-ov
+docker run --device /dev/dri/renderD130 -d --rm -p 8005:8005 -u 0 -v "${HOME}/models:/models:ro" openvino/model_server:latest-gpu --rest_port 8005 --model_name OpenVINO/Qwen3-8B-int4-ov --model_path /models/OpenVINO/Qwen3-8B-int4-ov
+docker run --device /dev/dri/renderD131 -d --rm -p 8006:8006 -u 0 -v "${HOME}/models:/models:ro" openvino/model_server:latest-gpu --rest_port 8006 --model_name OpenVINO/Qwen3-8B-int4-ov --model_path /models/OpenVINO/Qwen3-8B-int4-ov
 ```
 Confirm in logs if the containers loaded the models successfully.
 
@@ -148,7 +146,7 @@ docker run -v $(pwd)/nginx.conf:/etc/nginx/nginx.conf:ro -d --net=host -p 80:80 
 
 Follow the [OpenAI-compatible benchmark guide](../../benchmark/openai/README.md),
 targeting the Nginx load balancer at `http://localhost:80` and the served model
-`meta-llama/Meta-Llama-3-8B-Instruct`.
+`OpenVINO/Qwen3-8B-int4-ov`.
 
 
 ## Multi GPU configuration loading models exceeding a single card VRAM

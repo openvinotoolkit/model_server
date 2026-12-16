@@ -622,15 +622,39 @@ def test_expected_output_windows_paths(tmp_path):
     runner.run_block(CodeBlock("console", command, 1, "results/1_0.jpg"))
 
 
+def test_expected_help_parenthesis_can_wrap(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path)
+    outputs = iter(["/ovms/config.json\n    )", "/ovms/config.json"])
+    def run(command):
+        runner.last_output = next(outputs)
+    monkeypatch.setattr(runner, "_run", run)
+    block = CodeBlock("console", "echo help", 1, "/ovms/config.json)")
+    runner.run_block(block)
+    with pytest.raises(AssertionError, match="Expected output not found"):
+        runner.run_block(block)
+
+
 def test_expected_array_column_padding(tmp_path):
     runner = DocumentationRunner(tmp_path)
     runner.run_block(CodeBlock("console", "echo detection 9 0.56628066 0.13994816", 1,
                               "detection 9    0.566281   0.13994813"))
 
 
+def test_capi_incorrect_inference_results_are_rejected(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path)
+    runner.mode = "capi"
+    def run(command):
+        runner.last_output = "Incorrect result of inference\nmain() exit"
+    monkeypatch.setattr(runner, "_run", run)
+    with pytest.raises(AssertionError, match="incorrect inference results"):
+        runner.run_block(CodeBlock("console", "./main_capi", 1, "main() exit"))
+
+
 def test_face_detection_boxes_are_checked():
     expected = "['one.jpeg']\nx_min 1\ny_min 2\nx_max 5\ny_max 6\nsaving result to result.jpg"
     validate_face_detections(expected, expected)
+    validate_face_detections(expected, expected.replace("y_min 2", "y_min 3"))
+    validate_face_detections(expected, expected.replace("x_max 5", "x_max 4"))
     with pytest.raises(AssertionError, match="Incorrect bounding box"):
         validate_face_detections(expected, expected.replace("x_min 1", "x_min 4"))
 
