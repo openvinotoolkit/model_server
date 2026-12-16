@@ -219,8 +219,8 @@ protected:
         return directoryPath + "/passthrough.pbtxt";
     }
 
-    void writePassthroughGraph() {
-        std::ofstream(passthroughGraphPath()) << R"(
+    void writePassthroughGraph(const std::string& path) {
+        std::ofstream(path) << R"(
             input_stream: "SOME:in"
             output_stream: "SOME:out"
             node {
@@ -229,6 +229,14 @@ protected:
               output_stream: "SOME:out"
             }
         )";
+    }
+
+    std::string reloadedGraphPath() const {
+        return directoryPath + "/h2.pbtxt";
+    }
+
+    std::string configFilePath() const {
+        return directoryPath + "/config.json";
     }
 
     std::string swapConfig() const {
@@ -252,19 +260,23 @@ protected:
         ],
         "mediapipe_config_list": [
             {"name": "g1", "graph_path": ")" +
-               passthroughGraphPath() + R"(", "group_name": "groupG"}
+               passthroughGraphPath() + R"(", "group_name": "groupG"},
+            {"name": "h1", "graph_path": ")" +
+               passthroughGraphPath() + R"(", "group_name": "groupH"},
+            {"name": "h2", "graph_path": ")" +
+               reloadedGraphPath() + R"(", "group_name": "groupH"}
         ]})";
     }
 
     void SetUp() override {
         TestWithTempDir::SetUp();
         writeBrokenModel();
-        writePassthroughGraph();
-        std::string configFilePath = directoryPath + "/config.json";
-        std::ofstream(configFilePath) << swapConfig();
+        writePassthroughGraph(passthroughGraphPath());
+        writePassthroughGraph(reloadedGraphPath());
+        std::ofstream(configFilePath()) << swapConfig();
 
         mm = std::make_unique<ConstructorEnabledModelManager>(uint64_t{30'000'000});
-        auto status = mm->loadConfig(configFilePath);
+        auto status = mm->loadConfig(configFilePath());
         ASSERT_TRUE(status.ok()) << status.string();
         groupManager = mm->getGroupManager();
         ASSERT_NE(groupManager, nullptr);
@@ -422,6 +434,54 @@ TEST_F(ServableGroupSwapTest, FailedGraphUnloadDoesNotReportGroupUnloaded) {
 
     mm->getLoadingQueue().setTaskObserver(nullptr);
     inFlight->reset();
+}
+
+TEST_F(ServableGroupSwapTest, GraphFailedOnConfigReloadIsPutToSleepAndRetriedOnWakeUp) {
+    auto* healthy = mm->getMediapipeFactory().findDefinitionByName("h1");
+    auto* failed = mm->getMediapipeFactory().findDefinitionByName("h2");
+    ASSERT_NE(healthy, nullptr);
+    ASSERT_NE(failed, nullptr);
+
+    ASSERT_TRUE(groupManager->ensureServableLoaded("h1", *mm).ok());
+    ASSERT_EQ(groupManager->getActiveGroupName(), "groupH");
+    ASSERT_EQ(healthy->getStateCode(), PipelineDefinitionStateCode::AVAILABLE);
+    ASSERT_EQ(failed->getStateCode(), PipelineDefinitionStateCode::AVAILABLE);
+
+    std::ofstream(reloadedGraphPath()) << "not a valid graph";
+    (void)mm->loadConfig(configFilePath());
+    ASSERT_EQ(failed->getStateCode(), PipelineDefinitionStateCode::LOADING_PRECONDITION_FAILED);
+    ASSERT_EQ(groupManager->getActiveGroupName(), "groupH");
+
+    auto status = groupManager->ensureServableLoaded("b1", *mm);
+    EXPECT_TRUE(status.ok()) << "a graph that failed to load holds nothing, so it must not block the swap: " << status.string();
+    EXPECT_EQ(groupManager->getActiveGroupName(), "groupB");
+    EXPECT_EQ(healthy->getStateCode(), PipelineDefinitionStateCode::SLEEPING);
+    EXPECT_EQ(failed->getStateCode(), PipelineDefinitionStateCode::SLEEPING);
+
+    writePassthroughGraph(reloadedGraphPath());
+    status = groupManager->ensureServableLoaded("h2", *mm);
+    EXPECT_TRUE(status.ok()) << "next wake-up must retry loading the failed graph: " << status.string();
+    EXPECT_EQ(failed->getStateCode(), PipelineDefinitionStateCode::AVAILABLE);
+}
+
+TEST_F(ServableGroupSwapTest, GroupWithFailedModelMemberIsFullyPutToSleep) {
+    ASSERT_NO_FATAL_FAILURE(ensureLoaded("c1"));
+    ASSERT_EQ(groupManager->getActiveGroupName(), "groupC");
+    auto failed = mm->findModelByName("c2")->getDefaultModelInstance();
+    ASSERT_NE(failed, nullptr);
+    ASSERT_NE(failed->getStatus().getState(), ModelVersionState::AVAILABLE);
+
+    ASSERT_NO_FATAL_FAILURE(ensureLoaded("b1"));
+    EXPECT_EQ(groupManager->getActiveGroupName(), "groupB");
+    EXPECT_EQ(mm->findModelByName("c1")->getDefaultModelInstance()->getStatus().getState(), ModelVersionState::SLEEPING);
+    EXPECT_EQ(failed->getStatus().getState(), ModelVersionState::SLEEPING);
+
+    clearRecorded();
+    EXPECT_FALSE(groupManager->ensureServableLoaded("c2", *mm).ok());
+    auto executed = recorded(TaskEvent::Executed);
+    EXPECT_TRUE(std::any_of(executed.begin(), executed.end(), [](const RecordedEvent& e) {
+        return e.type == ServableLoadingTaskType::WakeUpModel && e.name == "c2";
+    })) << "next request must retry loading the failed model";
 }
 
 TEST_F(ServableGroupSwapTest, GroupLoadHidesSiblingFailureButDirectRequestSeesIt) {
