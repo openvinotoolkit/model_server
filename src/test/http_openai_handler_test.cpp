@@ -5790,6 +5790,310 @@ TEST_F(HttpOpenAIHandlerParsingTest, ResponsesBfclReplayShapeWithEchoedAssistant
         })");
 }
 
+TEST_F(HttpOpenAIHandlerParsingTest, ResponsesAssistantPreambleBeforeFunctionCallSharesTurn) {
+    expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
+        R"({
+            "model": "llama",
+            "input": [
+                {"role": "user", "content": "weather?"},
+                {"type": "reasoning", "summary": [{"type":"summary_text","text":"need weather"}]},
+                {"role": "assistant", "content": [{"type":"output_text","text":"Checking the weather."}]},
+                {"type": "function_call", "call_id": "call_1", "name": "get_weather", "arguments": "{\"city\":\"Paris\"}"},
+                {"type": "function_call_output", "call_id": "call_1", "output": "sunny"},
+                {"role": "assistant", "content": [{"type":"output_text","text":"It is sunny."}]}
+            ]
+        })",
+        R"({
+            "messages": [
+                {"role":"user","content":"weather?"},
+                {"role":"assistant","content":[{"type":"text","text":"Checking the weather."}],"reasoning_content":"need weather","tool_calls":[
+                    {"id":"call_1","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Paris\"}"}}
+                ]},
+                {"role":"tool","tool_call_id":"call_1","content":"sunny"},
+                {"role":"assistant","content":[{"type":"text","text":"It is sunny."}]}
+            ]
+        })");
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ResponsesAssistantPreambleWithMultipleFunctionCallsAndTrailingCall) {
+    expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
+        R"({
+            "model": "llama",
+            "input": [
+                {"role": "user", "content": "do work"},
+                {"role": "assistant", "content": "Starting."},
+                {"type": "function_call", "call_id": "fc1", "name": "a", "arguments": "{}"},
+                {"type": "function_call", "call_id": "fc2", "name": "b", "arguments": "{}"},
+                {"type": "function_call_output", "call_id": "fc1", "output": "1"},
+                {"type": "function_call_output", "call_id": "fc2", "output": "2"},
+                {"role": "assistant", "content": "Next."},
+                {"type": "function_call", "call_id": "fc3", "name": "c", "arguments": "{}"}
+            ]
+        })",
+        R"({
+            "messages": [
+                {"role":"user","content":"do work"},
+                {"role":"assistant","content":"Starting.","tool_calls":[
+                    {"id":"fc1","type":"function","function":{"name":"a","arguments":"{}"}},
+                    {"id":"fc2","type":"function","function":{"name":"b","arguments":"{}"}}
+                ]},
+                {"role":"tool","tool_call_id":"fc1","content":"1"},
+                {"role":"tool","tool_call_id":"fc2","content":"2"},
+                {"role":"assistant","content":"Next.","tool_calls":[
+                    {"id":"fc3","type":"function","function":{"name":"c","arguments":"{}"}}
+                ]}
+            ]
+        })");
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ResponsesFunctionCallAfterUserOrReasoningIsNotAttachedToEarlierAssistant) {
+    expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
+        R"({
+            "model": "llama",
+            "input": [
+                {"role": "user", "content": "hi"},
+                {"role": "assistant", "content": "hello"},
+                {"type": "reasoning", "summary": [{"type":"summary_text","text":"call a tool"}]},
+                {"type": "function_call", "call_id": "fc1", "name": "a", "arguments": "{}"},
+                {"type": "function_call_output", "call_id": "fc1", "output": "1"},
+                {"role": "assistant", "content": "done"},
+                {"role": "user", "content": "more"},
+                {"type": "function_call", "call_id": "fc2", "name": "b", "arguments": "{}"},
+                {"type": "function_call_output", "call_id": "fc2", "output": "2"}
+            ]
+        })",
+        R"({
+            "messages": [
+                {"role":"user","content":"hi"},
+                {"role":"assistant","content":"hello"},
+                {"role":"assistant","content":"","reasoning_content":"call a tool","tool_calls":[
+                    {"id":"fc1","type":"function","function":{"name":"a","arguments":"{}"}}
+                ]},
+                {"role":"tool","tool_call_id":"fc1","content":"1"},
+                {"role":"assistant","content":"done"},
+                {"role":"user","content":"more"},
+                {"role":"assistant","content":"","tool_calls":[
+                    {"id":"fc2","type":"function","function":{"name":"b","arguments":"{}"}}
+                ]},
+                {"role":"tool","tool_call_id":"fc2","content":"2"}
+            ]
+        })");
+}
+
+struct ResponsesStreamItemEvent {
+    std::string eventType;
+    uint64_t outputIndex;
+    std::string itemType;
+};
+
+static std::vector<ResponsesStreamItemEvent> collectOutputItemEvents(const std::string& serialized, std::vector<std::string>* completedOutputTypes = nullptr,
+    std::string* completedOutputJson = nullptr) {
+    std::vector<ResponsesStreamItemEvent> events;
+    size_t start = 0;
+    while (start < serialized.size()) {
+        size_t end = serialized.find("\n\ndata: ", start);
+        std::string event = serialized.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        if (event.rfind("data: ", 0) == 0)
+            event = event.substr(6);
+        rapidjson::Document parsed;
+        parsed.Parse(event.c_str());
+        EXPECT_FALSE(parsed.HasParseError()) << event;
+        if (!parsed.HasParseError() && parsed.HasMember("type")) {
+            const std::string type = parsed["type"].GetString();
+            if (type == "response.output_item.added" || type == "response.output_item.done") {
+                events.push_back({type, parsed["output_index"].GetUint64(), parsed["item"]["type"].GetString()});
+            } else if (type == "response.completed" && completedOutputTypes != nullptr) {
+                for (const auto& item : parsed["response"]["output"].GetArray())
+                    completedOutputTypes->push_back(item["type"].GetString());
+                if (completedOutputJson != nullptr) {
+                    rapidjson::StringBuffer buffer;
+                    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+                    parsed["response"]["output"].Accept(writer);
+                    *completedOutputJson = buffer.GetString();
+                }
+            }
+        }
+        if (end == std::string::npos)
+            break;
+        start = end + 8;
+    }
+    return events;
+}
+
+class HttpOpenAIHandlerResponsesStreamingIndexTest : public HttpOpenAIHandlerParsingTest {
+protected:
+    std::shared_ptr<ovms::OpenAIResponsesHandler> createStreamingHandler() {
+        std::string json = R"({"model":"llama","input":"go","stream":true})";
+        doc.Parse(json.c_str());
+        EXPECT_FALSE(doc.HasParseError());
+        auto apiHandler = std::make_shared<ovms::OpenAIResponsesHandler>(doc, ovms::Endpoint::RESPONSES, std::chrono::system_clock::now(), *tokenizer);
+        EXPECT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt), absl::OkStatus());
+        return apiHandler;
+    }
+
+    std::vector<ResponsesStreamItemEvent> stream(std::vector<ovms::Delta> deltas, std::vector<std::string>* completedOutputTypes,
+        std::string* completedOutputJson = nullptr) {
+        auto apiHandler = createStreamingHandler();
+        std::string all;
+        for (size_t i = 0; i < deltas.size(); ++i) {
+            const auto finish = (i + 1 == deltas.size()) ? ov::genai::GenerationFinishReason::STOP : ov::genai::GenerationFinishReason::NONE;
+            const std::string chunk = apiHandler->serializeStreamingChunk(std::move(deltas[i]), finish);
+            if (!chunk.empty())
+                all += (all.empty() ? "" : "\n\ndata: ") + chunk;
+        }
+        return collectOutputItemEvents(all, completedOutputTypes, completedOutputJson);
+    }
+
+    static void expectEachItemHasOneStableIndex(const std::vector<ResponsesStreamItemEvent>& events) {
+        std::map<uint64_t, std::string> addedByIndex;
+        for (const auto& event : events) {
+            if (event.eventType == "response.output_item.added") {
+                EXPECT_TRUE(addedByIndex.emplace(event.outputIndex, event.itemType).second)
+                    << "output_index " << event.outputIndex << " reused by " << event.itemType;
+            } else {
+                ASSERT_TRUE(addedByIndex.count(event.outputIndex)) << "done for unopened index " << event.outputIndex;
+                EXPECT_EQ(addedByIndex[event.outputIndex], event.itemType) << "index " << event.outputIndex;
+            }
+        }
+    }
+
+    static void expectCompletedOutputFollowsIndices(const std::vector<ResponsesStreamItemEvent>& events,
+        const std::vector<std::string>& completedOutput) {
+        std::map<uint64_t, std::string> addedByIndex;
+        for (const auto& event : events)
+            if (event.eventType == "response.output_item.added")
+                addedByIndex.emplace(event.outputIndex, event.itemType);
+        std::vector<std::string> streamedOrder;
+        for (uint64_t i = 0; i < addedByIndex.size(); ++i) {
+            ASSERT_TRUE(addedByIndex.count(i)) << "output_index " << i << " was never opened";
+            streamedOrder.push_back(addedByIndex[i]);
+        }
+        EXPECT_EQ(completedOutput, streamedOrder);
+    }
+};
+
+TEST_F(HttpOpenAIHandlerResponsesStreamingIndexTest, InterleavedToolCallTextToolCallKeepsCompletedOrder) {
+    std::vector<ovms::Delta> deltas;
+    deltas.push_back(makeToolCallFirstDelta("call_1", "a", 0));
+    deltas.push_back(makeToolCallArgsDelta("{}", 0));
+    deltas.push_back(makeContentDelta("between"));
+    deltas.push_back(makeToolCallFirstDelta("call_2", "b", 1));
+    deltas.push_back(makeToolCallArgsDelta("{}", 1));
+    deltas.push_back(makeFinishChunk());
+    std::vector<std::string> completedOutput;
+    std::string completedOutputJson;
+    auto events = stream(std::move(deltas), &completedOutput, &completedOutputJson);
+    expectEachItemHasOneStableIndex(events);
+    expectCompletedOutputFollowsIndices(events, completedOutput);
+    EXPECT_EQ(completedOutput, (std::vector<std::string>{"function_call", "message", "function_call"}));
+
+    ASSERT_GT(completedOutputJson.size(), 2u);
+    const std::string replayedItems = completedOutputJson.substr(1, completedOutputJson.size() - 2);
+    expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
+        R"({"model":"llama","input":[{"role":"user","content":"go"},)" + replayedItems +
+            R"(,{"type":"function_call_output","call_id":"call_1","output":"1"},
+               {"type":"function_call_output","call_id":"call_2","output":"2"}]})",
+        R"({
+            "messages": [
+                {"role":"user","content":"go"},
+                {"role":"assistant","content":[{"type":"text","text":"between"}],"tool_calls":[
+                    {"id":"call_1","type":"function","function":{"name":"a","arguments":"{}"}},
+                    {"id":"call_2","type":"function","function":{"name":"b","arguments":"{}"}}
+                ]},
+                {"role":"tool","tool_call_id":"call_1","content":"1"},
+                {"role":"tool","tool_call_id":"call_2","content":"2"}
+            ]
+        })");
+}
+
+TEST_F(HttpOpenAIHandlerResponsesStreamingIndexTest, PreambleBeforeTwoToolCallsUsesDistinctIndices) {
+    std::vector<ovms::Delta> deltas;
+    deltas.push_back(makeReasoningDelta("plan"));
+    deltas.push_back(makeContentDelta("Calling two tools."));
+    deltas.push_back(makeToolCallFirstDelta("call_1", "a", 0));
+    deltas.push_back(makeToolCallArgsDelta("{}", 0));
+    deltas.push_back(makeToolCallFirstDelta("call_2", "b", 1));
+    deltas.push_back(makeToolCallArgsDelta("{}", 1));
+    deltas.push_back(makeFinishChunk());
+    std::vector<std::string> completedOutput;
+    auto events = stream(std::move(deltas), &completedOutput);
+    expectEachItemHasOneStableIndex(events);
+    expectCompletedOutputFollowsIndices(events, completedOutput);
+    EXPECT_EQ(completedOutput, (std::vector<std::string>{"reasoning", "message", "function_call", "function_call"}));
+}
+
+TEST_F(HttpOpenAIHandlerResponsesStreamingIndexTest, PreambleBeforeToolCallUsesDistinctIndices) {
+    std::vector<ovms::Delta> deltas;
+    deltas.push_back(makeReasoningDelta("plan"));
+    deltas.push_back(makeContentDelta("Running the benchmark."));
+    deltas.push_back(makeToolCallFirstDelta("call_1", "run_benchmark"));
+    deltas.push_back(makeToolCallArgsDelta("{}"));
+    deltas.push_back(makeFinishChunk());
+    std::vector<std::string> completedOutput;
+    auto events = stream(std::move(deltas), &completedOutput);
+    expectEachItemHasOneStableIndex(events);
+    std::map<std::string, uint64_t> addedIndex;
+    for (const auto& event : events)
+        if (event.eventType == "response.output_item.added")
+            addedIndex[event.itemType] = event.outputIndex;
+    EXPECT_EQ(addedIndex["reasoning"], 0u);
+    EXPECT_EQ(addedIndex["message"], 1u);
+    EXPECT_EQ(addedIndex["function_call"], 2u);
+    EXPECT_EQ(completedOutput, (std::vector<std::string>{"reasoning", "message", "function_call"}));
+}
+
+TEST_F(HttpOpenAIHandlerResponsesStreamingIndexTest, ToolCallsWithoutTextKeepExistingIndices) {
+    std::vector<ovms::Delta> deltas;
+    deltas.push_back(makeReasoningDelta("plan"));
+    deltas.push_back(makeToolCallFirstDelta("call_1", "a", 0));
+    deltas.push_back(makeToolCallArgsDelta("{}", 0));
+    deltas.push_back(makeToolCallFirstDelta("call_2", "b", 1));
+    deltas.push_back(makeToolCallArgsDelta("{}", 1));
+    deltas.push_back(makeFinishChunk());
+    std::vector<std::string> completedOutput;
+    auto events = stream(std::move(deltas), &completedOutput);
+    expectEachItemHasOneStableIndex(events);
+    std::vector<std::pair<uint64_t, std::string>> added;
+    for (const auto& event : events)
+        if (event.eventType == "response.output_item.added")
+            added.emplace_back(event.outputIndex, event.itemType);
+    EXPECT_EQ(added, (std::vector<std::pair<uint64_t, std::string>>{{0, "reasoning"}, {1, "function_call"}, {2, "function_call"}}));
+    EXPECT_EQ(completedOutput, (std::vector<std::string>{"reasoning", "function_call", "function_call"}));
+}
+
+TEST_F(HttpOpenAIHandlerResponsesStreamingIndexTest, TextAfterToolCallUsesNextIndex) {
+    std::vector<ovms::Delta> deltas;
+    deltas.push_back(makeToolCallFirstDelta("call_1", "a"));
+    deltas.push_back(makeToolCallArgsDelta("{}"));
+    deltas.push_back(makeContentDelta("after"));
+    deltas.push_back(makeFinishChunk());
+    std::vector<std::string> completedOutput;
+    auto events = stream(std::move(deltas), &completedOutput);
+    expectEachItemHasOneStableIndex(events);
+    std::vector<std::pair<uint64_t, std::string>> added;
+    for (const auto& event : events)
+        if (event.eventType == "response.output_item.added")
+            added.emplace_back(event.outputIndex, event.itemType);
+    EXPECT_EQ(added, (std::vector<std::pair<uint64_t, std::string>>{{0, "function_call"}, {1, "message"}}));
+    EXPECT_EQ(completedOutput, (std::vector<std::string>{"function_call", "message"}));
+}
+
+TEST_F(HttpOpenAIHandlerResponsesStreamingIndexTest, TextOnlyKeepsExistingIndices) {
+    std::vector<ovms::Delta> deltas;
+    deltas.push_back(makeReasoningDelta("plan"));
+    deltas.push_back(makeContentDelta("answer"));
+    deltas.push_back(makeFinishChunk());
+    std::vector<std::string> completedOutput;
+    auto events = stream(std::move(deltas), &completedOutput);
+    expectEachItemHasOneStableIndex(events);
+    std::vector<std::pair<uint64_t, std::string>> added;
+    for (const auto& event : events)
+        if (event.eventType == "response.output_item.added")
+            added.emplace_back(event.outputIndex, event.itemType);
+    EXPECT_EQ(added, (std::vector<std::pair<uint64_t, std::string>>{{0, "reasoning"}, {1, "message"}}));
+    EXPECT_EQ(completedOutput, (std::vector<std::string>{"reasoning", "message"}));
+}
+
 // ---------------------------------------------------------------------------
 // Responses-only input_image shape coverage. The OpenAI Responses API accepts
 // `image_url` either as a flat string or as an object `{"url": "..."}`. Both
