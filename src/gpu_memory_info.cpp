@@ -238,6 +238,7 @@ void queryMemory(GpuMemoryInfo& info, zes_device_handle_t device, const detail::
     bool allRegionsShowUsage = true;
     bool rootMemory = false;
     bool tileMemory = false;
+    bool poolsOverlap = false;
     size_t selectedModules = 0;
     const auto recordFailure = [&](ze_result_t failure, const char* operation) {
         if (info.status != GpuMemoryStatus::ERROR) {
@@ -250,8 +251,10 @@ void queryMemory(GpuMemoryInfo& info, zes_device_handle_t device, const detail::
         properties.stype = ZES_STRUCTURE_TYPE_MEM_PROPERTIES;
         result = api.memoryProperties(module, &properties);
         if (result != ZE_RESULT_SUCCESS) {
+            capacityKnown = false;
+            freeKnown = false;
             recordFailure(result, "zesMemoryGetProperties");
-            return;
+            continue;
         }
         if (properties.type == ZES_MEM_TYPE_SRAM || properties.type == ZES_MEM_TYPE_L1 ||
             properties.type == ZES_MEM_TYPE_L3 || properties.type == ZES_MEM_TYPE_GRF || properties.type == ZES_MEM_TYPE_SLM)
@@ -261,11 +264,7 @@ void queryMemory(GpuMemoryInfo& info, zes_device_handle_t device, const detail::
         rootMemory |= !properties.onSubdevice;
         tileMemory |= properties.onSubdevice != 0;
         ++selectedModules;
-        if ((rootMemory && tileMemory) || (info.sharedMemory && selectedModules > 1)) {
-            if (info.status != GpuMemoryStatus::ERROR)
-                info.reason = "Memory pools may overlap; no aggregate is available";
-            return;
-        }
+        poolsOverlap |= (rootMemory && tileMemory) || (info.sharedMemory && selectedModules > 1);
         zes_mem_state_t state{};
         state.stype = ZES_STRUCTURE_TYPE_MEM_STATE;
         result = api.memoryState(module, &state);
@@ -275,23 +274,31 @@ void queryMemory(GpuMemoryInfo& info, zes_device_handle_t device, const detail::
         }
         if ((result == ZE_RESULT_SUCCESS && properties.physicalSize && state.free > properties.physicalSize) ||
             (result == ZE_RESULT_SUCCESS && !info.sharedMemory && state.size && state.free > state.size) ||
-            properties.physicalSize > std::numeric_limits<uint64_t>::max() - total ||
-            (result == ZE_RESULT_SUCCESS && state.free > std::numeric_limits<uint64_t>::max() - free)) {
+            (!poolsOverlap && properties.physicalSize > std::numeric_limits<uint64_t>::max() - total) ||
+            (!poolsOverlap && result == ZE_RESULT_SUCCESS && state.free > std::numeric_limits<uint64_t>::max() - free)) {
             info.status = GpuMemoryStatus::ERROR;
             info.reason = "Invalid or overflowing physical memory counters";
             return;
         }
         capacityKnown &= properties.physicalSize != 0;
-        total += properties.physicalSize;
+        if (!poolsOverlap)
+            total += properties.physicalSize;
         if (result == ZE_RESULT_SUCCESS) {
-            free += state.free;
+            if (!poolsOverlap)
+                free += state.free;
             allRegionsShowUsage &= state.size != 0 && state.free < state.size;
             if (info.sharedMemory)
                 sharedMemoryStateSize = state.size;
         }
     }
     if (selectedModules == 0) {
-        info.reason = "No supported global memory modules reported by Sysman";
+        if (info.reason.empty())
+            info.reason = "No supported global memory modules reported by Sysman";
+        return;
+    }
+    if (poolsOverlap) {
+        if (info.reason.empty())
+            info.reason = "Memory pools may overlap; no aggregate is available";
         return;
     }
     if (capacityKnown)
@@ -641,6 +648,8 @@ MemoryLimit cgroupMemoryFromMounts(const std::string& selfCgroup, const std::str
 GpuMemoryInfoResult getGpuMemoryInfo(const ov::Core& core) {
     try {
         auto devices = openvinoGpuIdentities<GpuMemoryInfo>(core);
+        if (devices.empty())
+            return {GpuMemoryStatus::AVAILABLE, "", {}};
         try {
             return detail::collectGpuMemoryInfo(devices, sysmanApi());
         } catch (const std::exception& error) {

@@ -587,8 +587,13 @@ TEST_F(GpuMemoryInfoTest, IgnoresCachesAndSystemPoolsOnDiscreteGpu) {
 TEST_F(GpuMemoryInfoTest, PartialModuleFailureDoesNotPublishPartialTotals) {
     physical[0].modules.push_back(MemoryModule{});
     physical[0].modules[1].propertiesResult = ZE_RESULT_ERROR_DEVICE_LOST;
-    const auto result = collect();
+    auto result = collect();
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::ERROR);
+    EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
+    EXPECT_FALSE(result.devices[0].totalPhysicalBytes);
+    physical[0].modules[1].propertiesResult = ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+    result = collect();
+    EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::UNAVAILABLE);
     EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
     EXPECT_FALSE(result.devices[0].totalPhysicalBytes);
 }
@@ -609,6 +614,29 @@ TEST_F(GpuMemoryInfoTest, ModuleFailurePreservesSeriousError) {
     result = collect();
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::ERROR);
     EXPECT_NE(result.devices[0].reason.find(std::to_string(static_cast<uint32_t>(ZE_RESULT_ERROR_DEVICE_LOST))), std::string::npos);
+    EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
+    EXPECT_FALSE(result.devices[0].totalPhysicalBytes);
+    std::swap(physical[0].modules[0], physical[0].modules[1]);
+    result = collect();
+    EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::ERROR);
+    EXPECT_NE(result.devices[0].reason.find(std::to_string(static_cast<uint32_t>(ZE_RESULT_ERROR_DEVICE_LOST))), std::string::npos);
+    EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
+    EXPECT_FALSE(result.devices[0].totalPhysicalBytes);
+    physical[0].modules[1].propertiesResult = ZE_RESULT_ERROR_DEVICE_LOST;
+    result = collect();
+    EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::ERROR);
+    EXPECT_NE(result.devices[0].reason.find(std::to_string(static_cast<uint32_t>(ZE_RESULT_ERROR_DEVICE_LOST))), std::string::npos);
+    EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
+    EXPECT_FALSE(result.devices[0].totalPhysicalBytes);
+    physical[0].modules = {MemoryModule{}, MemoryModule{}, MemoryModule{}, MemoryModule{}};
+    physical[0].modules[0].propertiesResult = ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+    physical[0].modules[2].tile = true;
+    physical[0].modules[3].stateResult = ZE_RESULT_ERROR_DEVICE_LOST;
+    result = collect();
+    EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::ERROR);
+    EXPECT_NE(result.devices[0].reason.find(std::to_string(static_cast<uint32_t>(ZE_RESULT_ERROR_DEVICE_LOST))), std::string::npos);
+    EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
+    EXPECT_FALSE(result.devices[0].totalPhysicalBytes);
 }
 
 TEST_F(GpuMemoryInfoTest, RejectsInvalidAndOverflowingCounters) {
