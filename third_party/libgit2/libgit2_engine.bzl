@@ -71,7 +71,7 @@ def _impl(repository_ctx):
     else:
         lib_name = "libgit2"
         out_static = ""
-        out_libs = "out_shared_libs = [\"{lib_name}.so\"],".format(lib_name=lib_name)
+        out_libs = "out_shared_libs = [\"{lib_name}.so\", \"{lib_name}.so.2.0\", \"{lib_name}.so.2.0.0\"],".format(lib_name=lib_name)
         cache_entries = """
         "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
         "CMAKE_CXX_FLAGS": " /guard:cf -s -D_GLIBCXX_USE_CXX11_ABI=1 -Wno-error=deprecated-declarations -Wuninitialized",

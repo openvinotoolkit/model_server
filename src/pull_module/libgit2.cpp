@@ -146,6 +146,45 @@ static void clearStaleErrorFile(const std::string& repositoryPath) {
     }
 }
 
+/**
+ * Durably persists the current pending LFS filter error (if any) to lfs_error.txt in
+ * the given repository/workdir path.
+ *
+ * This provides feature parity with the old libgit2 patch, which wrote this file
+ * synchronously from inside the LFS filter itself before returning control to OVMS, so
+ * that even an abrupt crash immediately afterwards (OOM kill, power loss, external
+ * kill signal) still left durable, on-disk evidence for a later `--pull` invocation to
+ * detect. The current upstream fork logs LFS filter errors to stderr only, which does
+ * not survive a crash or a lost/rotated log. This function restores that durability
+ * from the OVMS side: it must be called immediately after the clone/checkout call that
+ * may have triggered the LFS filter's error, before any other libgit2 call overwrites
+ * the thread-local git_error_last() state.
+ *
+ * Only persists when the pending error is filter-class (GIT_ERROR_FILTER), i.e. an
+ * actual LFS filter failure (bad pointer file, checksum mismatch, HTTP error, etc.), not
+ * a generic git error or a user-requested cancellation. Does not log or clear the
+ * error; callers already do that via their own git_error_last() read.
+ *
+ * @param repositoryPath Path to the git repository working directory (or repo root).
+ */
+static void persistLfsFilterErrorMarker(const std::string& repositoryPath) {
+    if (repositoryPath.empty())
+        return;
+    const git_error* err = git_error_last();
+    if (err == nullptr || err->klass != GIT_ERROR_FILTER)
+        return;
+    std::error_code ec;
+    if (!fs::exists(repositoryPath, ec) || ec)
+        return;
+    const fs::path errorFilePath = fs::path(repositoryPath) / "lfs_error.txt";
+    std::ofstream errorFile(errorFilePath, std::ios::trunc);
+    if (!errorFile) {
+        SPDLOG_WARN("Failed to persist LFS filter error marker at {}", errorFilePath.string());
+        return;
+    }
+    errorFile << err->message << "\n";
+}
+
 }  // namespace libgit2
 
 namespace {
@@ -1000,6 +1039,8 @@ Status restoreMissingTrackedNonLfsFiles(git_repository* repo, const std::vector<
         }
         const git_error* e = git_error_last();
         SPDLOG_ERROR("Pull restore failed for non-lfs files in {} rc:{} msg:{}", callName, rc, e && e->message ? e->message : "no message");
+        if (const char* workdir = git_repository_workdir(repo))
+            libgit2::persistLfsFilterErrorMarker(workdir);
         return StatusCode::HF_GIT_STATUS_FAILED;
     };
 
@@ -1070,6 +1111,8 @@ Status restoreMissingTrackedNonLfsFiles(git_repository* repo, const std::vector<
 
     const git_error* e = git_error_last();
     SPDLOG_ERROR("Pull restore failed for non-LFS file rc:{} msg:{}", rc, e && e->message ? e->message : "no message");
+    if (const char* workdir = git_repository_workdir(repo))
+        libgit2::persistLfsFilterErrorMarker(workdir);
     return StatusCode::HF_GIT_STATUS_FAILED;
 }
 
@@ -1105,6 +1148,8 @@ Status resumeLfsDownloadForFile(git_repository* repo, const char* filePathInRepo
         }
         const git_error* e = git_error_last();
         SPDLOG_ERROR("Pull resume failed in {} for path: {} rc:{} msg:{}", callName, filePathInRepo, rc, e && e->message ? e->message : "no message");
+        if (const char* workdir = git_repository_workdir(repo))
+            libgit2::persistLfsFilterErrorMarker(workdir);
         return StatusCode::HF_GIT_LIBGIT2_LFS_DOWNLOAD_FAILED;
     };
 
@@ -1241,6 +1286,8 @@ Status restoreGitIndexToHead(git_repository* repo) {
         }
         const git_error* e = git_error_last();
         SPDLOG_ERROR("Pull resume failed for index normalization in {} rc:{} msg:{}", callName, rc, e && e->message ? e->message : "no message");
+        if (const char* workdir = git_repository_workdir(repo))
+            libgit2::persistLfsFilterErrorMarker(workdir);
         return StatusCode::HF_GIT_STATUS_FAILED;
     };
 
@@ -1476,6 +1523,7 @@ Status executeClone(const std::string& downloadPath, const std::string& repoUrl,
             SPDLOG_ERROR("Libgit2 clone error: {} message: {}", err->klass, err->message);
         else
             SPDLOG_ERROR("Libgit2 clone error: {}", error);
+        libgit2::persistLfsFilterErrorMarker(downloadPath);
         return StatusCode::HF_GIT_CLONE_FAILED;
     }
     if (clonedRepo) {
