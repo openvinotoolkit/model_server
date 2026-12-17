@@ -52,12 +52,17 @@ def pytest_addoption(parser):
     group.addoption("--doc-client-python", help="Python executable for isolated documentation clients")
 
 
-def discover_documents(repo_root):
+def discover_documents(repo_root, work_dir=None):
     result = subprocess.run(
         ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.md"],
         cwd=repo_root, capture_output=True, check=True,
     )
     paths = set()
+    excluded_roots = [(repo_root / "documentation_tests").resolve()]
+    if work_dir:
+        excluded_root = Path(work_dir).resolve()
+        if excluded_root != repo_root.resolve():
+            excluded_roots.append(excluded_root)
     for raw_path in result.stdout.split(b"\0"):
         if not raw_path:
             continue
@@ -66,6 +71,8 @@ def discover_documents(repo_root):
             continue
         path = repo_root / relative
         if not path.is_file() or not path.resolve().is_relative_to(repo_root.resolve()):
+            continue
+        if any(path.resolve().is_relative_to(root) for root in excluded_roots):
             continue
         if any((parent / ".git").exists() for parent in path.parents if parent != repo_root and
                parent.is_relative_to(repo_root)):
@@ -79,7 +86,7 @@ def pytest_generate_tests(metafunc):
         return
     files = metafunc.config.getoption("doc_file")
     if not files and metafunc.config.getoption("doc_all"):
-        files = discover_documents(REPO_ROOT)
+        files = discover_documents(REPO_ROOT, metafunc.config.getoption("doc_work_dir"))
     files = files or ["README.md"]
     paths = []
     for filename in files:

@@ -60,7 +60,6 @@ pipeline {
     agent none
     parameters {
       string(name: 'DOC_TEST_OVMS_BINARY', defaultValue: '', description: 'Optional extracted OVMS package directory on the Windows documentation test node')
-      choice(name: 'DOC_TEST_DEVICES', choices: ['CPU,GPU,NPU', 'CPU', 'GPU', 'NPU', 'CPU,GPU'], description: 'Existing documentation command-test device matrix')
     }
     options {
       timeout(time: 16, unit: 'HOURS')
@@ -464,7 +463,7 @@ pipeline {
                         deleteDir()
                       }
                       def docFiles = test_doc_files_linux.split('\n').collect { "--doc-file '${it}'" }.join(' ')
-                      def docDevices = (params.DOC_TEST_DEVICES ?: 'CPU,GPU,NPU').split(',').collect { "--doc-device ${it}" }.join(' ')
+                      def docDevices = '--doc-device AUTO'
                       sh 'python3 -m venv tests/.venv && tests/.venv/bin/python -m pip install -r tests/requirements.txt'
                       def docImage = 'registry.toolbox.iotg.sclab.intel.com/openvino/model_server:ubuntu24_main'
                       if ( image_build_needed == "true" ) {
@@ -569,7 +568,7 @@ pipeline {
                         deleteDir()
                       }
                       def docFiles = test_doc_files_windows.split('\n').collect { "--doc-file \"${it}\"" }.join(' ')
-                      def docDevices = (params.DOC_TEST_DEVICES ?: 'CPU,GPU,NPU').split(',').collect { "--doc-device ${it}" }.join(' ')
+                      def docDevices = '--doc-device AUTO'
                       bat 'python -m venv tests\\.venv && tests\\.venv\\Scripts\\python.exe -m pip install -r tests\\requirements.txt'
                       def docBinary = params.DOC_TEST_OVMS_BINARY?.trim()
                       if (!docBinary) {

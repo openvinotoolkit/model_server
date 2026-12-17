@@ -259,6 +259,11 @@ class DocumentationRunner:
         default_cache = "C:/models" if self.windows else Path.home() / "models"
         self.model_cache = Path(model_cache or os.environ.get("DOC_MODEL_CACHE") or default_cache).expanduser().resolve()
         self.env = os.environ.copy()
+        for name in ("http_proxy", "https_proxy", "no_proxy"):
+            if self.env.get(name) and not self.env.get(name.upper()):
+                self.env[name.upper()] = self.env[name]
+            elif self.env.get(name.upper()) and not self.env.get(name):
+                self.env[name] = self.env[name.upper()]
         path_entries = [str(Path(sys.executable).parent), str(self.binary.parent) if self.binary else ""]
         if self.windows and os.environ.get("LOCALAPPDATA"):
             winget_links = Path(os.environ["LOCALAPPDATA"]) / "Microsoft" / "WinGet" / "Links"
@@ -283,6 +288,8 @@ class DocumentationRunner:
         self.background_commands = []
         self.last_output = ""
         self.device = "AUTO"
+        self.available_devices = None
+        self.skipped_device_sections = []
         self.sample_video = None
         self.source_path = None
         self.mode = "commands"
@@ -704,10 +711,87 @@ class DocumentationRunner:
                 return Path(host)
         return None
 
+    def _available_devices(self):
+        if self.available_devices is not None:
+            return self.available_devices
+        devices = {"CPU"}
+        if self.windows:
+            result = subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 "$ErrorActionPreference='Stop'; Get-PnpDevice -PresentOnly | "
+                 "Where-Object { $_.Manufacturer -match 'Intel' -and "
+                 "($_.Class -eq 'Display' -or $_.FriendlyName -match 'NPU|Neural Processing') } | "
+                 "Select-Object Class,FriendlyName | ConvertTo-Json -Compress"],
+                capture_output=True, text=True, check=True, timeout=30,
+            )
+            entries = json.loads(result.stdout) if result.stdout.strip() else []
+            if isinstance(entries, dict):
+                entries = [entries]
+            for kind in ("GPU", "NPU"):
+                count = sum((entry.get("Class") == "Display") == (kind == "GPU") for entry in entries)
+                if count:
+                    devices.add(kind)
+                    devices.update(f"{kind}.{index}" for index in range(count))
+        else:
+            for kind, directory, pattern in (("GPU", Path("/dev/dri"), "renderD*"),
+                                             ("NPU", Path("/dev/accel"), "accel*")):
+                count = sum(path.is_char_device() for path in directory.glob(pattern))
+                if count:
+                    devices.add(kind)
+                    devices.update(f"{kind}.{index}" for index in range(count))
+        self.available_devices = devices
+        return devices
+
     def _prepare_command(self, command):
         command = re.sub(r"^(?:[\w.:/\\-]+[/\\])ovms(?:\.exe)?(?=\s)", "ovms", command)
+        install_pattern = r"(^|(?:&&|;)\s*)((?:sudo\s+)?apt-get(?:\s+-[^\s]+)*\s+install)(?=\s|$)"
+        def noninteractive_install(match):
+            arguments = re.split(r"\s*(?:&&|;)\s*", command[match.end():], maxsplit=1)[0]
+            options = shlex.split(match.group(2)) + shlex.split(arguments)
+            flags = []
+            if not any(option == "--fix-broken" or re.fullmatch(r"-[a-zA-Z]*f[a-zA-Z]*", option)
+                       for option in options):
+                flags.append("-f")
+            if not any(option in {"--yes", "--assume-yes"} or re.fullmatch(r"-[a-zA-Z]*y[a-zA-Z]*", option)
+                       for option in options):
+                flags.append("-y")
+            return match.group(0) + (" " + " ".join(flags) if flags else "")
+        command = re.sub(install_pattern, noninteractive_install, command)
+        docker = re.match(r"^docker\s+(build|run)\s+", command)
+        if docker:
+            option = "--build-arg" if docker.group(1) == "build" else "-e"
+            tokens = shlex.split(command, posix=not self.windows)
+            proxy_options = []
+            for name in ("http_proxy", "https_proxy", "no_proxy", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"):
+                if not self.env.get(name):
+                    continue
+                existing = {f"{option}={name}", f"--env={name}", f"-e{name}"}
+                prefixes = (f"{option}={name}=", f"--env={name}=", f"-e{name}=")
+                if any(token in existing or token.startswith(prefixes) or
+                       (index > 0 and tokens[index - 1] in {option, "--env"} and
+                        (token == name or token.startswith(f"{name}=")))
+                       for index, token in enumerate(tokens)):
+                    continue
+                proxy_options.extend((option, name))
+            if proxy_options:
+                command = command[:docker.end()] + " ".join(proxy_options) + " " + command[docker.end():]
         command = self._assign_ports(command)
         command = self._isolate_docker_model_mounts(command)
+        if (not self.windows and self.device == "AUTO" and command.startswith("docker run ") and
+                (re.search(r"(?<![\w./-])openvino/model_server(?::[\w.-]+)?(?=\s|$)", command) or
+                 self.composed_images.intersection(shlex.split(command)))):
+            device_options = []
+            groups = set()
+            for directory, pattern in ((Path("/dev/dri"), "renderD*"), (Path("/dev/accel"), "accel*")):
+                nodes = [node for node in directory.glob(pattern) if node.is_char_device()]
+                if not nodes or re.search(rf"--device(?:=|\s+){re.escape(str(directory))}(?:[:/\s]|$)", command):
+                    continue
+                device_options.extend(("--device", str(directory)))
+                groups.update(node.stat().st_gid for node in nodes)
+            for group in sorted(groups):
+                device_options.extend(("--group-add", str(group)))
+            if device_options:
+                command = command.replace("docker run ", "docker run " + " ".join(device_options) + " ", 1)
         if not command.startswith("docker "):
             path_pattern = re.compile(r'''(?i)(--model_path(?:=|\s+))(?:"([^"]+)"|'([^']+)'|(\S+))''')
             def cached_local_path(match):
@@ -941,12 +1025,13 @@ class DocumentationRunner:
             if re.match(r"^(?:\.?[\\/])?ovms(?:\.exe)?\s+", command):
                 self._start_cached_binary(command)
             elif command.startswith("docker run ") and (
-                    re.search(r"openvino/model_server:", command)
+                    re.search(r"(?<![\w./-])openvino/model_server(?::[\w.-]+)?(?=\s|$)", command)
                     or self.composed_images.intersection(shlex.split(command, posix=not self.windows))):
-                if re.search(r"openvino/model_server:", command):
+                if re.search(r"(?<![\w./-])openvino/model_server(?::[\w.-]+)?(?=\s|$)", command):
                     if not self.image:
                         raise ValueError("Docker documentation examples require --ovms-image")
-                    command = re.sub(r"openvino/model_server:([\w.\-]+)", lambda match: self.image, command)
+                    command = re.sub(r"(?<![\w./-])openvino/model_server(?::[\w.-]+)?(?=\s|$)",
+                                     lambda match: self.image, command)
                 if CONFIG_COMMANDS.intersection(shlex.split(command, posix=not self.windows)):
                     model_root = self._docker_model_root(command)
                     if model_root:
@@ -1098,6 +1183,8 @@ class DocumentationRunner:
         self._record_execution("DOCUMENT", str(self.source_path), "started")
         blocks = code_blocks(path, self.windows)
         executed = 0
+        skipped_section = None
+        missing = set()
         for block in blocks:
             if block.language == "python" and not self.include_python:
                 continue
@@ -1114,6 +1201,24 @@ class DocumentationRunner:
             if target_device:
                 value = next(group for group in target_device.groups() if group is not None)
                 devices.update(re.findall(r"\b(?:CPU|GPU|NPU)\b", value.upper()))
+            if self.device == "AUTO":
+                if block.section != skipped_section:
+                    missing = set()
+                if target_device:
+                    required = set(re.findall(r"\b(?:CPU|GPU|NPU)(?:\.\d+)?\b", value.upper()))
+                    available = self._available_devices() if required - {"CPU"} else {"CPU"}
+                    if value.upper().startswith("AUTO:") and required & available:
+                        missing = set()
+                    else:
+                        missing = required - available
+                    skipped_section = block.section if missing else None
+                if missing:
+                    reason = f"Unavailable device(s): {', '.join(sorted(missing))}"
+                    print(f"Skipping documentation line {block.line}: {reason}")
+                    self._record_execution("DOCUMENTATION BLOCK", f"line {block.line} ({block.language})",
+                                           f"skipped; {reason}")
+                    self.skipped_device_sections.append((block.line, reason))
+                    continue
             if devices and self.device != "AUTO" and self.device not in devices:
                 continue
             if self.mode == "scaling" and block.expected:

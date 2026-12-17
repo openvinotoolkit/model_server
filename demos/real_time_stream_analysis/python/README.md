@@ -132,7 +132,7 @@ docker run --rm -d -p 8554:8554 -e RTSP_PROTOCOLS=tcp bluenviron/mediamtx:latest
 or, download and extract a standalone binary from the [mediamtx release page](https://github.com/bluenviron/mediamtx/releases/) that corresponds to your operating system and architecture 
 alternatively you can install it for windows using `winget`.
 
-```bat
+```text
 winget install mediamtx --silent --accept-source-agreements
 ```
 

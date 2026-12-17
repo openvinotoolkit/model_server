@@ -72,6 +72,11 @@ downloads and server logs for diagnosis and reuse. Windows `c:\models` paths
 are relocated into that workspace except for the shared model pulls below. Dependencies, model downloads,
 and inference require network access and suitable hardware. Default command and
 startup timeout is 1500 seconds; override with `--doc-command-timeout`.
+In AUTO mode, Linux OVMS containers receive available GPU and NPU device nodes.
+Examples that explicitly target an unavailable GPU or NPU, and subsequent
+dependent commands in their section, are skipped and recorded in the transcript.
+Docker builds and containers inherit configured HTTP(S) and no-proxy settings;
+documented proxy options take precedence. `apt-get install` runs with `-f -y`.
 Each page/device work directory contains `execution.log`, with commands and
 their stdout/stderr in execution order followed by complete OVMS logs when those
 processes are stopped. Jenkins publishes these transcripts and the separate raw
@@ -121,10 +126,9 @@ Jenkins documentation stages use the repository's `tests/.venv`, pass changed
 pages via `--doc-file`, and archive logs and JUnit reports. Linux uses the built
 image or the main image. Windows uses the built ZIP or the main package;
 `DOC_TEST_OVMS_BINARY` overrides it with a package already on the test node.
-`DOC_TEST_DEVICES` defaults to the existing CPU/GPU/NPU matrix. The Jenkins job
-selects changed Markdown pages and the nearest demo README for changed files
-under `demos/`; commit-message file overrides may narrow that list. Review
-selected commands before execution: some documentation changes system settings
+Jenkins uses AUTO only. The job selects changed Markdown pages and the nearest
+demo README for changed files under `demos/`; commit-message file overrides may
+narrow that list. Review selected commands before execution: some documentation changes system settings
 or installs services and requires a disposable, appropriately provisioned host.
 The Windows service, developer, bare-metal installation and llama-swap pages are
 explicitly skipped because they require privileged host changes or an installed

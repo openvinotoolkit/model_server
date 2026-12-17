@@ -40,12 +40,15 @@ def test_discover_repository_documents(tmp_path):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     (tmp_path / ".gitignore").write_text("ignored/\n", encoding="utf-8")
     for filename in ("README.md", "docs/guide.md", "demos/demo/README.md", "ignored/private.md",
-                     "external/nested.md", ".github/template.md"):
+                     "external/nested.md", ".github/template.md",
+                     "documentation_tests/package/thirdparty-licenses/README.md",
+                     "custom-work/output/README.md"):
         path = tmp_path / filename
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("# Document\n", encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(tmp_path / "external")], check=True)
-    assert discover_documents(tmp_path) == ["README.md", "demos/demo/README.md", "docs/guide.md"]
+    assert discover_documents(tmp_path, tmp_path / "custom-work") == [
+        "README.md", "demos/demo/README.md", "docs/guide.md"]
 
 
 @pytest.mark.parametrize("platform", ["linux", "windows"])
@@ -455,6 +458,99 @@ def test_target_device_commands_are_selected(tmp_path, monkeypatch):
     assert [block.content.strip() for block in blocks] == ["echo common"]
 
 
+def test_auto_skips_unavailable_explicit_device_and_following_section_commands(tmp_path, monkeypatch):
+    page = tmp_path / "README.md"
+    page.write_text("# Demo\n```bash\necho setup\n```\n"
+                    "## NPU\n```bash\novms --target_device NPU\n```\n"
+                    "```bash\necho npu client\n```\n"
+                    "## GPU\n```bash\novms --target_device GPU\n```\n"
+                    "```bash\necho gpu client\n```\n", encoding="utf-8")
+    runner = DocumentationRunner(tmp_path)
+    runner.available_devices = {"CPU", "GPU"}
+    blocks = []
+    monkeypatch.setattr(runner, "run_block", blocks.append)
+
+    assert runner.run_document(page) == 3
+    assert [block.content.strip() for block in blocks] == [
+        "echo setup", "ovms --target_device GPU", "echo gpu client"]
+    assert len(runner.skipped_device_sections) == 2
+    assert "NPU" in runner.skipped_device_sections[0][1]
+
+
+def test_auto_preserves_commands_before_unavailable_target_in_same_section(tmp_path, monkeypatch):
+    page = tmp_path / "README.md"
+    page.write_text("# Demo\n```bash\necho setup\n```\n"
+                    "```bash\novms --target_device NPU\n```\n"
+                    "```bash\necho npu client\n```\n", encoding="utf-8")
+    runner = DocumentationRunner(tmp_path)
+    runner.available_devices = {"CPU"}
+    blocks = []
+    monkeypatch.setattr(runner, "run_block", blocks.append)
+
+    assert runner.run_document(page) == 1
+    assert [block.content.strip() for block in blocks] == ["echo setup"]
+
+
+def test_auto_target_with_cpu_fallback_is_not_skipped(tmp_path, monkeypatch):
+    page = tmp_path / "README.md"
+    page.write_text("```bash\novms --target_device AUTO:GPU,CPU\n```\n", encoding="utf-8")
+    runner = DocumentationRunner(tmp_path)
+    runner.available_devices = {"CPU"}
+    blocks = []
+    monkeypatch.setattr(runner, "run_block", blocks.append)
+
+    assert runner.run_document(page) == 1
+    assert not runner.skipped_device_sections
+
+
+def test_auto_skips_missing_indexed_device(tmp_path, monkeypatch):
+    page = tmp_path / "README.md"
+    page.write_text("```bash\novms --target_device HETERO:GPU.0,GPU.1\n```\n", encoding="utf-8")
+    runner = DocumentationRunner(tmp_path)
+    runner.available_devices = {"CPU", "GPU", "GPU.0"}
+    monkeypatch.setattr(runner, "run_block", lambda block: pytest.fail("Missing GPU.1 was used"))
+
+    assert runner.run_document(page) == 0
+    assert "GPU.1" in runner.skipped_device_sections[0][1]
+
+
+def test_linux_device_inventory_counts_accelerators(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path)
+    runner.windows = False
+    node = types.SimpleNamespace(is_char_device=lambda: True)
+    monkeypatch.setattr(Path, "glob", lambda path, pattern: iter(
+        [node, node] if str(path) == "/dev/dri" else [node] if str(path) == "/dev/accel" else []))
+
+    assert runner._available_devices() == {"CPU", "GPU", "GPU.0", "GPU.1", "NPU", "NPU.0"}
+
+
+def test_windows_device_inventory_counts_accelerators(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path)
+    runner.windows = True
+    result = types.SimpleNamespace(stdout='[{"Class":"Display"},{"Class":"ComputeAccelerator"}]')
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: result)
+
+    assert runner._available_devices() == {"CPU", "GPU", "GPU.0", "NPU", "NPU.0"}
+
+
+def test_auto_exposes_host_accelerators_to_ovms_containers(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path)
+    runner.env = {key: value for key, value in runner.env.items() if not key.lower().endswith("_proxy")}
+    render = types.SimpleNamespace(is_char_device=lambda: True, stat=lambda: types.SimpleNamespace(st_gid=123))
+    accelerator = types.SimpleNamespace(is_char_device=lambda: True, stat=lambda: types.SimpleNamespace(st_gid=456))
+    monkeypatch.setattr(Path, "glob", lambda path, pattern: iter(
+        [render] if str(path) == "/dev/dri" else [accelerator] if str(path) == "/dev/accel" else []))
+
+    command = runner._prepare_command("docker run openvino/model_server:latest --source_model example")
+    assert "--device /dev/dri" in command
+    assert "--device /dev/accel" in command
+    assert "--group-add 123" in command
+    assert "--group-add 456" in command
+    assert "--target_device" not in command
+    explicit = runner._prepare_command("docker run --device /dev/dri openvino/model_server:latest")
+    assert explicit.count("--device /dev/dri") == 1
+
+
 def test_existing_illustrative_python_exclusion(tmp_path, monkeypatch):
     page = tmp_path / "README.md"
     page.write_text("```console\necho command\n```\n```python\nillustrative_code()\n```\n", encoding="utf-8")
@@ -476,6 +572,7 @@ def test_local_source_resolution():
 
 def test_docker_pull_is_synchronous(tmp_path, monkeypatch):
     runner = DocumentationRunner(tmp_path, image="local/ovms:test")
+    runner.env = {key: value for key, value in runner.env.items() if not key.lower().endswith("_proxy")}
     runner.device = "CPU"
     commands = []
     monkeypatch.setattr(runner, "_run", commands.append)
@@ -483,6 +580,32 @@ def test_docker_pull_is_synchronous(tmp_path, monkeypatch):
                               "--source_model OpenVINO/model", 1))
     assert commands == ["docker run --rm local/ovms:test --pull --source_model OpenVINO/model --target_device CPU"]
     assert not runner.containers
+
+
+def test_docker_proxy_forwarding(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    runner.env.update({"http_proxy": "http://proxy:3128", "https_proxy": "http://proxy:3128",
+                       "no_proxy": "localhost"})
+    runner.env = {key: value for key, value in runner.env.items() if key not in
+                  {"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"}}
+    assert runner._prepare_command("docker build --build-arg http_proxy=custom -t client .") == (
+        "docker build --build-arg https_proxy --build-arg no_proxy --build-arg http_proxy=custom -t client ."
+    )
+    assert runner._prepare_command("docker run --env=no_proxy=custom client") == (
+        "docker run -e http_proxy -e https_proxy --env=no_proxy=custom client"
+    )
+
+
+@pytest.mark.parametrize("command,expected", [
+    ("sudo apt-get install build-essential", "sudo apt-get install -f -y build-essential"),
+    ("apt-get install --yes package", "apt-get install -f --yes package"),
+    ("apt-get install -f -y package", "apt-get install -f -y package"),
+    ("apt-get -yf install package", "apt-get -yf install package"),
+    ("apt-get update && sudo apt-get install package", "apt-get update && sudo apt-get install -f -y package"),
+    ("apt-get update", "apt-get update"),
+])
+def test_apt_get_install_is_noninteractive(tmp_path, command, expected):
+    assert DocumentationRunner(tmp_path)._prepare_command(command) == expected
 
 
 def test_managed_ovms_container_is_retained_for_log_collection(tmp_path, monkeypatch):
@@ -499,6 +622,21 @@ def test_managed_ovms_container_is_retained_for_log_collection(tmp_path, monkeyp
     assert "--rm" not in commands[0]
     assert commands[0].startswith("docker run -d --name ovms-doc-")
     assert runner.containers == [commands[0].split("--name ", 1)[1].split()[0]]
+
+
+def test_untagged_ovms_container_is_managed(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path, image="local/ovms:test")
+    commands = []
+    readiness = []
+    monkeypatch.setattr(runner, "_run", commands.append)
+    monkeypatch.setattr(runner, "_wait_for_server", readiness.append)
+
+    runner.run_block(CodeBlock("bash", "docker run --rm -it openvino/model_server --port 9000", 1))
+
+    assert commands[0].startswith("docker run -d --name ovms-doc-")
+    assert "local/ovms:test --port" in commands[0]
+    assert readiness == commands
+    assert runner.server_containers
 
 
 @pytest.mark.parametrize("image", ["openvino/model_server:weekly", "openvino/model_server:latest-py", "local/ovms:test"])
@@ -747,7 +885,9 @@ def test_synchronous_docker_run_does_not_require_tty(tmp_path, monkeypatch):
     commands = []
     monkeypatch.setattr(runner, "_run", commands.append)
     runner.run_block(CodeBlock("bash", "docker run -it -u 0 image mo --batch 1", 1))
-    assert commands == ["docker run -u 0 image mo --batch 1"]
+    assert len(commands) == 1
+    assert commands[0].endswith(" -u 0 image mo --batch 1")
+    assert " -it " not in commands[0]
 
 
 def test_inline_python_uses_assigned_ports(tmp_path):
@@ -1092,7 +1232,7 @@ def test_docker_generative_cache_uses_shared_mount_and_local_config(tmp_path, mo
 def test_unrelated_docker_model_mount_is_not_rewritten(tmp_path):
     runner = DocumentationRunner(tmp_path)
     command = "docker run -v ${HOME}/models:/models openvino/model_server:latest --model_path /models/model"
-    assert runner._prepare_command(command) == command
+    assert runner._prepare_command(command).endswith(command.removeprefix("docker run"))
 
 
 def test_rest_readiness_requires_models():

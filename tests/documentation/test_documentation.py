@@ -41,4 +41,7 @@ def test_documentation_commands(doc_file, doc_device, request):
         if not any(f" {doc_device}" in block.content for block in blocks):
             pytest.skip(f"Existing command test has no {doc_device} example")
     documentation_runner = request.getfixturevalue("documentation_runner")
-    assert documentation_runner.run_document(doc_file), "No applicable executable commands found"
+    executed = documentation_runner.run_document(doc_file)
+    if not executed and documentation_runner.skipped_device_sections:
+        pytest.skip(documentation_runner.skipped_device_sections[0][1])
+    assert executed, "No applicable executable commands found"
