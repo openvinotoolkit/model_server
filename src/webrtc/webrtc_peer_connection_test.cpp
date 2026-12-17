@@ -33,7 +33,7 @@
 #include <rtc/rtp.hpp>
 #include <rtc/rtppacketizer.hpp>
 
-#include "opus_audio_codec.hpp"
+#include "codecs/opus_audio_codec.hpp"
 #include "rtp_packetization_config_utils.hpp"
 #include "webrtc_peer_connection.hpp"
 

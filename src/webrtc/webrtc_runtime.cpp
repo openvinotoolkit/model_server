@@ -27,7 +27,7 @@
 #include <unordered_map>
 #include <utility>
 
-#include "opus_audio_codec.hpp"
+#include "codecs/opus_audio_codec.hpp"
 #include "src/logging.hpp"
 #include "webrtc_peer_connection.hpp"
 

@@ -49,8 +49,8 @@ ovms_cc_library(
 
 ovms_cc_library(
     name = "opus_audio_codec",
-    srcs = ["opus_audio_codec.cpp"],
-    hdrs = ["opus_audio_codec.hpp"],
+    srcs = ["codecs/opus_audio_codec.cpp"],
+    hdrs = ["codecs/opus_audio_codec.hpp"],
     deps = ["@libopus//:libopus"],
     target_compatible_with = select({
         "//src:webrtc_enabled": [],
@@ -116,7 +116,7 @@ cc_test(
 
 cc_test(
     name = "opus_audio_codec_test",
-    srcs = ["opus_audio_codec_test.cpp"],
+    srcs = ["codecs/opus_audio_codec_test.cpp"],
     linkstatic = 1,
     deps = [
         ":opus_audio_codec",

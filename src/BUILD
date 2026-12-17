@@ -822,7 +822,7 @@ ovms_cc_library(
         hdrs = [
             "ovms_internal.h",
         ],
-        copts = select({
+        additional_copts = select({
             "//src:webrtc_enabled": ["-DOVMS_BUILD_WITH_WEBRTC=1"],
             "//conditions:default": [],
         }),
