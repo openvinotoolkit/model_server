@@ -715,6 +715,11 @@ bool MediapipeGraphDefinition::shouldUnloadDueToIdle() const {
             return Status(StatusCode::MEDIAPIPE_PUT_TO_SLEEP_ACTIVE_INFERENCES,
                 "Cannot put mediapipe graph to sleep: active inferences in progress");
         }
+    } else if (loadFailed && activeInferenceCount && activeInferenceCount->load(std::memory_order_acquire) > 0) {
+        SPDLOG_LOGGER_DEBUG(modelmanager_logger,
+            "Skipping idle-unload of mediapipe graph {}: inferences started before the failed reload are in progress", getName());
+        return Status(StatusCode::MEDIAPIPE_PUT_TO_SLEEP_ACTIVE_INFERENCES,
+            "Cannot put mediapipe graph to sleep: inferences started before the failed reload are in progress");
     } else if (!loadFailed) {
         SPDLOG_LOGGER_DEBUG(modelmanager_logger,
             "Skipping idle-unload of mediapipe graph {}: state is no longer AVAILABLE", getName());

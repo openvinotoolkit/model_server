@@ -477,6 +477,38 @@ TEST_F(ServableGroupSwapTest, GraphFailedOnConfigReloadIsPutToSleepAndRetriedOnW
     EXPECT_TRUE(status.ok()) << "next wake-up must retry loading the failed graph: " << status.string();
     EXPECT_EQ(failed->getStateCode(), PipelineDefinitionStateCode::AVAILABLE);
 }
+
+// Executors created before a failed reload keep the old pipeline alive until they finish.
+TEST_F(ServableGroupSwapTest, GraphFailedOnConfigReloadWithInferenceInFlightBlocksSwap) {
+    auto* failed = mm->getMediapipeFactory().findDefinitionByName("h2");
+    ASSERT_NE(failed, nullptr);
+    ASSERT_TRUE(groupManager->ensureServableLoaded("h1", *mm).ok());
+    ASSERT_EQ(groupManager->getActiveGroupName(), "groupH");
+
+    std::ofstream(reloadedGraphPath()) << "not a valid graph";
+    (void)mm->loadConfig(configFilePath());
+    ASSERT_EQ(failed->getStateCode(), PipelineDefinitionStateCode::LOADING_PRECONDITION_FAILED);
+
+    auto inFlight = std::make_shared<std::optional<ActiveInferenceGuard>>();
+    auto counter = failed->getActiveInferenceCount();
+    mm->getLoadingQueue().setTaskObserver(
+        [inFlight, counter](TaskEvent event, const ServableLoadingTask& task) {
+            if (event == TaskEvent::Executed && task.type == ServableLoadingTaskType::PutToSleepMediapipe &&
+                task.name == "h2" && !inFlight->has_value()) {
+                inFlight->emplace(counter, nullptr);
+            }
+        });
+
+    auto status = groupManager->ensureServableLoaded("b1", *mm);
+
+    ASSERT_TRUE(inFlight->has_value()) << "h2 put-to-sleep task was not executed";
+    EXPECT_EQ(status, StatusCode::MEDIAPIPE_PUT_TO_SLEEP_ACTIVE_INFERENCES);
+    EXPECT_EQ(failed->getStateCode(), PipelineDefinitionStateCode::LOADING_PRECONDITION_FAILED);
+    EXPECT_EQ(groupManager->getActiveGroupName(), "groupH");
+
+    mm->getLoadingQueue().setTaskObserver(nullptr);
+    inFlight->reset();
+}
 #endif
 
 TEST_F(ServableGroupSwapTest, GroupWithFailedModelMemberIsFullyPutToSleep) {
