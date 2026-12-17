@@ -248,31 +248,31 @@ protected:
     std::string swapConfig() const {
         std::string config = R"({"model_config_list": [
             {"config": {"name": "a1", "base_path": ")" +
-               dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupA"}},
+                             dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupA"}},
             {"config": {"name": "a2", "base_path": ")" +
-               dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupA"}},
+                             dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupA"}},
             {"config": {"name": "b1", "base_path": ")" +
-               dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupB"}},
+                             dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupB"}},
             {"config": {"name": "b2", "base_path": ")" +
-               dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupB"}},
+                             dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupB"}},
             {"config": {"name": "c1", "base_path": ")" +
-               dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupC"}},
+                             dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupC"}},
             {"config": {"name": "c2", "base_path": ")" +
-               brokenModelDir() + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupC"}},
+                             brokenModelDir() + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupC"}},
             {"config": {"name": "d1", "base_path": ")" +
-               brokenModelDir() + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupD"}},
+                             brokenModelDir() + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupD"}},
             {"config": {"name": "d2", "base_path": ")" +
-               dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupD"}}
+                             dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupD"}}
             ])";
 #if (MEDIAPIPE_DISABLE == 0)
-            config += R"(,
+        config += R"(,
         "mediapipe_config_list": [
             {"name": "g1", "graph_path": ")" +
-               passthroughGraphPath() + R"(", "group_name": "groupG"},
+                  passthroughGraphPath() + R"(", "group_name": "groupG"},
             {"name": "h1", "graph_path": ")" +
-               passthroughGraphPath() + R"(", "group_name": "groupH"},
+                  passthroughGraphPath() + R"(", "group_name": "groupH"},
             {"name": "h2", "graph_path": ")" +
-               reloadedGraphPath() + R"(", "group_name": "groupH"}
+                  reloadedGraphPath() + R"(", "group_name": "groupH"}
         ])";
 #endif
         config += "}";
@@ -285,7 +285,7 @@ protected:
 #if (MEDIAPIPE_DISABLE == 0)
         writePassthroughGraph(passthroughGraphPath());
         writePassthroughGraph(reloadedGraphPath());
-    #endif
+#endif
         std::ofstream(configFilePath()) << swapConfig();
 
         mm = std::make_unique<ConstructorEnabledModelManager>(uint64_t{30'000'000});
@@ -428,7 +428,7 @@ TEST_F(ServableGroupSwapTest, FailedGraphUnloadDoesNotReportGroupUnloaded) {
 
     auto inFlight = std::make_shared<std::optional<ActiveInferenceGuard>>();
     auto counter = graph->getActiveInferenceCount();
-    
+
     mm->getLoadingQueue().setTaskObserver(
         [inFlight, counter](TaskEvent event, const ServableLoadingTask& task) {
             if (event == TaskEvent::Executed && task.type == ServableLoadingTaskType::PutToSleepMediapipe &&
