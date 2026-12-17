@@ -31,16 +31,31 @@ AudioUtteranceBuffer::AudioUtteranceBuffer(Config config) :
     }
 }
 
-std::optional<AudioChunk> AudioUtteranceBuffer::push(const AudioChunk& frame) {
-    if (frame.samples.empty() || frame.sampleRate == 0 || frame.channels == 0) {
+void AudioUtteranceBuffer::validateFrame(const AudioChunk& frame) const {
+    if (frame.samples.empty() || frame.sampleRate == 0 || frame.channels == 0)
         throw std::invalid_argument("Audio utterance frame is invalid");
-    }
-    if ((frame.samples.size() % frame.channels) != 0) {
+    if ((frame.samples.size() % frame.channels) != 0)
         throw std::invalid_argument("Audio utterance frame has incomplete channels");
-    }
-    if (sampleRate_ != 0 && (sampleRate_ != frame.sampleRate || channels_ != frame.channels)) {
+    if (sampleRate_ != 0 && (sampleRate_ != frame.sampleRate || channels_ != frame.channels))
         throw std::invalid_argument("Audio utterance frame format changed");
+}
+
+AudioChunk AudioUtteranceBuffer::takeUtterance() {
+    AudioChunk utterance{std::move(samples_), sampleRate_, startTimestampUs_, channels_};
+    reset();
+    return utterance;
+}
+
+std::optional<AudioChunk> AudioUtteranceBuffer::emitUtterance() {
+    if (speechFrames_ < config_.minimumSpeechFrames) {
+        reset();
+        return std::nullopt;
     }
+    return takeUtterance();
+}
+
+std::optional<AudioChunk> AudioUtteranceBuffer::push(const AudioChunk& frame) {
+    validateFrame(frame);
 
     const bool speech = isSpeech(frame);
     if (speechFrames_ == 0 && !speech)
@@ -58,25 +73,11 @@ std::optional<AudioChunk> AudioUtteranceBuffer::push(const AudioChunk& frame) {
     }
     samples_.insert(samples_.end(), frame.samples.begin(), frame.samples.end());
 
-    if (samples_.size() >= config_.maxUtteranceSamples) {
-        if (speechFrames_ < config_.minimumSpeechFrames) {
-            reset();
-            return std::nullopt;
-        }
-        AudioChunk utterance{std::move(samples_), sampleRate_, startTimestampUs_, channels_};
-        reset();
-        return utterance;
-    }
+    if (samples_.size() >= config_.maxUtteranceSamples)
+        return emitUtterance();
 
-    if (silentFrames_ >= config_.silenceHangoverFrames) {
-        if (speechFrames_ < config_.minimumSpeechFrames) {
-            reset();
-            return std::nullopt;
-        }
-        AudioChunk utterance{std::move(samples_), sampleRate_, startTimestampUs_, channels_};
-        reset();
-        return utterance;
-    }
+    if (silentFrames_ >= config_.silenceHangoverFrames)
+        return emitUtterance();
     return std::nullopt;
 }
 
@@ -85,9 +86,7 @@ std::optional<AudioChunk> AudioUtteranceBuffer::flush() {
         reset();
         return std::nullopt;
     }
-    AudioChunk utterance{std::move(samples_), sampleRate_, startTimestampUs_, channels_};
-    reset();
-    return utterance;
+    return takeUtterance();
 }
 
 void AudioUtteranceBuffer::reset() {

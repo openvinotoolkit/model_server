@@ -44,6 +44,9 @@ public:
     void reset();
 
 private:
+    void validateFrame(const AudioChunk& frame) const;
+    AudioChunk takeUtterance();
+    std::optional<AudioChunk> emitUtterance();
     bool isSpeech(const AudioChunk& frame) const;
 
     Config config_;

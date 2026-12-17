@@ -20,7 +20,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
-#include <opus/opus.h>
+#include <opus.h>
 
 #include "opus_audio_codec.hpp"
 

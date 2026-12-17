@@ -270,6 +270,20 @@ TEST(WebRtcPeerConnectionTest, DirectLibDataChannelPeersOpenAudioTracks) {
     ASSERT_TRUE(answererRemoteTrack->isOpen());
 }
 
+TEST(WebRtcPeerConnectionTest, RejectsAudioSendBeforeTrackOpenOrOnReceiveOnlyTrack) {
+    WebRtcPeerConnection receiveOnly(rtc::Configuration{});
+    receiveOnly.addAudioTrack(rtc::Description::Direction::RecvOnly);
+    rtc::FrameInfo frameInfo(0);
+    frameInfo.payloadType = 111;
+    EXPECT_FALSE(receiveOnly.sendAudioFrame(
+        rtc::binary{std::byte{0xF8}, std::byte{0xFF}, std::byte{0xFE}}, frameInfo));
+
+    WebRtcPeerConnection closed(rtc::Configuration{});
+    closed.close();
+    EXPECT_FALSE(closed.sendAudioFrame(
+        rtc::binary{std::byte{0xF8}, std::byte{0xFF}, std::byte{0xFE}}, frameInfo));
+}
+
 TEST(WebRtcPeerConnectionTest, OfferContainsAudioSsrc) {
     WebRtcPeerConnection pc(rtc::Configuration{});
     std::mutex mutex;
@@ -563,6 +577,12 @@ TEST(WebRtcPeerConnectionTest, LocalPeersConnectAndExchangeAudioFrame) {
         << offererConnected << ", answererConnected=" << answererConnected << ", answererAudioTrackReceived=" << answererAudioTrackReceived;
     lock.unlock();
 
+    const auto readinessDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!offerer.isLocalAudioTrackOpen() && std::chrono::steady_clock::now() < readinessDeadline) {
+        std::this_thread::yield();
+    }
+    ASSERT_TRUE(offerer.isLocalAudioTrackOpen());
+
     rtc::FrameInfo frameInfo(0);
     frameInfo.payloadType = 111;
     ASSERT_TRUE(offerer.sendAudioFrame(
@@ -687,6 +707,12 @@ TEST(WebRtcPeerConnectionTest, DeliversDecodableOpusFramesWithTimestamp) {
         return offererConnected && answererConnected;
     }));
     lock.unlock();
+
+    const auto readinessDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!offerer.isLocalAudioTrackOpen() && std::chrono::steady_clock::now() < readinessDeadline) {
+        std::this_thread::yield();
+    }
+    ASSERT_TRUE(offerer.isLocalAudioTrackOpen());
 
     std::vector<float> input(OpusAudioCodec::FrameSamples, 0.25f);
     const auto encodedInput = codec.encode(input);
