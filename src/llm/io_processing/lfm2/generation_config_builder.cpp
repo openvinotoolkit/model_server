@@ -23,8 +23,7 @@
 #include <vector>
 
 #include "src/port/rapidjson_document.hpp"
-#include "src/port/rapidjson_stringbuffer.hpp"
-#include "src/port/rapidjson_writer.hpp"
+#include "src/utils/rapidjson_utils.hpp"
 
 namespace ovms {
 
@@ -43,17 +42,8 @@ struct Argument {
 };
 
 // Names are emitted directly, so they cannot contain characters the LFM2 parser splits on.
-void validateName(const std::string& name, const std::string& kind) {
-    if (name.empty() || name.find_first_of("=,()[]{}\"' \t\r\n") != std::string::npos) {
-        throw std::invalid_argument("LFM2 tool guidance cannot encode " + kind + " name: \"" + name + "\"");
-    }
-}
-
-std::string serialize(const rapidjson::Value& value) {
-    rapidjson::StringBuffer buffer;
-    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
-    value.Accept(writer);
-    return buffer.GetString();
+bool isEncodableName(const std::string& name) {
+    return !name.empty() && name.find_first_of("=,()[]{}\"' \t\r\n") == std::string::npos;
 }
 
 std::vector<Argument> getArguments(const std::string& toolName, const std::string& parametersSchema) {
@@ -93,7 +83,9 @@ std::vector<Argument> getArguments(const std::string& toolName, const std::strin
         auto& allocator = schema.GetAllocator();
         for (auto& property : schema["properties"].GetObject()) {
             const std::string name = property.name.GetString();
-            validateName(name, "argument");
+            if (!isEncodableName(name)) {
+                throw std::invalid_argument("LFM2 tool guidance cannot encode argument name \"" + name + "\"" + context);
+            }
             const bool required = requiredNames.erase(name) > 0;
             if (property.value.IsFalse()) {
                 if (required) {
@@ -110,7 +102,7 @@ std::vector<Argument> getArguments(const std::string& toolName, const std::strin
                     property.value.AddMember(rapidjson::Value(definitionsKeyword, allocator), rapidjson::Value(schema[definitionsKeyword], allocator), allocator);
                 }
             }
-            arguments.push_back({name, serialize(property.value), required});
+            arguments.push_back({name, valueToString(property.value), required});
         }
     }
     if (!requiredNames.empty()) {
@@ -119,7 +111,8 @@ std::vector<Argument> getArguments(const std::string& toolName, const std::strin
     return arguments;
 }
 
-SOC::StructuralTag nothing() {
+// XGrammar rejects empty const_string and regex formats, so an empty match needs EBNF.
+SOC::StructuralTag emptyMatch() {
     return SOC::EBNF(R"(root ::= "")");
 }
 
@@ -132,12 +125,12 @@ SOC::StructuralTag argumentEntry(const Argument& argument, bool followsAnotherAr
 // Arguments follow declared order; optional ones before the first emitted argument add alternatives.
 SOC::StructuralTag argumentList(const std::vector<Argument>& arguments, size_t firstEmitted) {
     if (firstEmitted == arguments.size()) {
-        return nothing();
+        return emptyMatch();
     }
     std::vector<SOC::StructuralTag> elements{argumentEntry(arguments[firstEmitted], false)};
     for (size_t index = firstEmitted + 1; index < arguments.size(); ++index) {
         SOC::StructuralTag entry = argumentEntry(arguments[index], true);
-        elements.push_back(arguments[index].required ? entry : SOC::StructuralTag(std::make_shared<SOC::Union>(entry, nothing())));
+        elements.push_back(arguments[index].required ? entry : SOC::StructuralTag(std::make_shared<SOC::Union>(entry, emptyMatch())));
     }
     SOC::StructuralTag list = elements.size() == 1 ? elements.front() : SOC::StructuralTag(std::make_shared<SOC::Concat>(elements));
     if (arguments[firstEmitted].required) {
@@ -154,7 +147,9 @@ void Lfm2GenerationConfigBuilder::applyToolGuidance(const PreparedToolInputs& re
     calls->at_least_one = true;
     calls->stop_after_first = requiresNamedToolCall(requestOptions);
     for (const auto& [name, schema] : requestOptions.schemas) {
-        validateName(name, "tool");
+        if (!isEncodableName(name)) {
+            throw std::invalid_argument("LFM2 tool guidance cannot encode tool name \"" + name + "\"");
+        }
         calls->tags.emplace_back(name + "(", argumentList(getArguments(name, schema), 0), ")");
     }
     auto tags = std::make_shared<SOC::TriggeredTags>();

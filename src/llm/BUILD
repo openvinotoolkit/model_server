@@ -729,6 +729,7 @@ ovms_cc_library(
         "//src/port:rapidjson_document",
         "//src/port:rapidjson_stringbuffer",
         "//src/port:rapidjson_writer",
+        "//src/utils:rapidjson_utils",
         ":openai_request",
         "//src:libovmslogging",
         "//third_party:genai",
