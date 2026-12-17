@@ -647,6 +647,9 @@ Status MediapipeGraphDefinition::doReload(const ServableNameChecker& checker, co
     this->queue.reset();
     this->sidePacketMaps = std::make_shared<GraphSidePackets>();
     Status validationStatus = validate(checker);
+    if (!validationStatus.ok()) {
+        SET_IF_ENABLED(this->reporter->graphLoaded, 0);
+    }
     if (!validationStatus.ok() && clearMetadataOnFailure) {
         clearMetadata();
     }
@@ -729,6 +732,7 @@ bool MediapipeGraphDefinition::shouldUnloadDueToIdle() const {
 
     this->status.handle(SleepEvent());
     unloadComponentsAfterPendingExecutorsAreCreated();
+    SET_IF_ENABLED(this->reporter->graphLoaded, 0);
 
     if (loadFailed) {
         SPDLOG_LOGGER_INFO(modelmanager_logger,
@@ -736,7 +740,6 @@ bool MediapipeGraphDefinition::shouldUnloadDueToIdle() const {
         return StatusCode::OK;
     }
 
-    SET_IF_ENABLED(this->reporter->graphLoaded, 0);
     SPDLOG_LOGGER_INFO(modelmanager_logger,
         "Mediapipe graph {} idle-unloaded (freed GPU/CPU resources after {}s idle timeout)",
         getName(), mgconfig.getIdleUnloadTimeoutSeconds());
