@@ -16,7 +16,7 @@
 
 :: %1 First parameter is the --output_user_root value on c:\ drive - bazel uses this, we want to install dependencies per build there
 :: %2 Second parameter is the --expunge flag - when set to 1 we will force reinstall c:\opt dependencies - default 0
-@echo off
+@echo on
 setlocal EnableExtensions EnableDelayedExpansion
 :: Need to set shorter build paths for bazel cache for too long commands in mediapipe compilation
 :: We expect a first script argument to be "PR-XXXX" number passed here from jenkins so that a tmp directory will be created
@@ -176,8 +176,8 @@ if "!output_user_root!" neq "opt" (
 :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
 :: Load dependency version defaults from shared versions.mk (only sets variables not already in environment).
-:: Each line is "VAR ?= VALUE": token 1 = name, token 2 = ?= (skipped), token 3 = value.
-for /f "usebackq eol=# tokens=1,3" %%A in ("%~dp0versions.mk") do (
+:: Each line is "VAR ?= VALUE" (spaces around ?= optional): token 1 = name, rest after the ?/=/space delimiters = value.
+for /f "usebackq eol=# tokens=1,* delims=?= " %%A in ("%~dp0versions.mk") do (
     call :setifempty "%%A" "%%B"
 )
 echo [INFO]   OV_USE_BINARY=%OV_USE_BINARY%
@@ -200,8 +200,8 @@ IF "%OV_USE_BINARY%"=="0" (
 ::::::::::::::::::::::: GENAI/OPENVINO install from ZIP - reinstalled per build trigger
 :: Set GENAI_PACKAGE_URL from versions.mk value (loaded above) if not already set by the environment
 :: Environment values taken verbatim from versions.mk may carry the "?= " operator prefix; strip it.
-for /f "tokens=1,*" %%A in ("!GENAI_PACKAGE_URL_WINDOWS!") do if "%%A"=="?=" set "GENAI_PACKAGE_URL_WINDOWS=%%B"
-for /f "tokens=1,*" %%A in ("!GENAI_PACKAGE_SHA256_WINDOWS!") do if "%%A"=="?=" set "GENAI_PACKAGE_SHA256_WINDOWS=%%B"
+if "!GENAI_PACKAGE_URL_WINDOWS:~0,1!"=="?" for /f "tokens=* delims=?= " %%A in ("!GENAI_PACKAGE_URL_WINDOWS!") do set "GENAI_PACKAGE_URL_WINDOWS=%%A"
+if "!GENAI_PACKAGE_SHA256_WINDOWS:~0,1!"=="?" for /f "tokens=* delims=?= " %%A in ("!GENAI_PACKAGE_SHA256_WINDOWS!") do set "GENAI_PACKAGE_SHA256_WINDOWS=%%A"
 if "%GENAI_PACKAGE_URL%"=="" (
     set "GENAI_PACKAGE_URL=%GENAI_PACKAGE_URL_WINDOWS%"
 )

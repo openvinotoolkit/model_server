@@ -240,10 +240,14 @@ if !errorlevel! neq 0 exit /b !errorlevel!
 copy C:\opt\opencv_!opencv_version!\etc\licenses\* %license_dest%
 if !errorlevel! neq 0 exit /b !errorlevel!
 IF "%OV_USE_BINARY%"=="1" (
-    copy C:\%output_user_root%\openvino\docs\licensing\LICENSE %license_dest%openvino.LICENSE.txt
-    if !errorlevel! neq 0 exit /b !errorlevel!
-    copy C:\%output_user_root%\openvino\docs\licensing\LICENSE-GENAI %license_dest%LICENSE-GENAI.txt
-    if !errorlevel! neq 0 exit /b !errorlevel!
+    IF EXIST C:\%output_user_root%\openvino\docs\licensing\LICENSE (
+        copy C:\%output_user_root%\openvino\docs\licensing\LICENSE %license_dest%openvino.LICENSE.txt
+        if !errorlevel! neq 0 exit /b !errorlevel!
+    ) ELSE ( echo [WARN] OpenVINO LICENSE not found in the package - skipping )
+    IF EXIST C:\%output_user_root%\openvino\docs\licensing\LICENSE-GENAI (
+        copy C:\%output_user_root%\openvino\docs\licensing\LICENSE-GENAI %license_dest%LICENSE-GENAI.txt
+        if !errorlevel! neq 0 exit /b !errorlevel!
+    ) ELSE ( echo [WARN] LICENSE-GENAI not found in the package - skipping )
 ) ELSE (
     copy C:\%output_user_root%\openvino\licenses %license_dest%
     if !errorlevel! neq 0 exit /b !errorlevel!
