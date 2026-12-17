@@ -822,10 +822,6 @@ ovms_cc_library(
         hdrs = [
             "ovms_internal.h",
         ],
-        additional_copts = select({
-            "//src:webrtc_enabled": ["-DOVMS_BUILD_WITH_WEBRTC=1"],
-            "//conditions:default": [],
-        }),
         deps = [
                 "//src/python:python_runtime_loader",
                 "//src/python:python_calculators_plugin_loader",
@@ -944,6 +940,9 @@ ovms_cc_library(
                 }),
     visibility = ["//visibility:public",],
     additional_copts = COPTS_OV_TRACE + select({
+        "//src:webrtc_enabled": ["-DOVMS_BUILD_WITH_WEBRTC=1"],
+        "//conditions:default": [],
+    }) + select({
         "//conditions:default": [],
         "//src:windows": ["/wd6001"],  # uninitialized memory false positive in absl/strings/str_cat.h
     }),
