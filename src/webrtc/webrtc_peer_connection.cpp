@@ -361,8 +361,8 @@ void WebRtcPeerConnection::TrackState::configureRemoteAudioTrack(
         trackDescription, track->mid(), kOutboundAudioSsrc,
         negotiatedCodec->payloadType, negotiatedCodec->clockRate);
     auto packetizer = packetizationConfig
-        ? createAudioPacketizer(*negotiatedCodec, packetizationConfig)
-        : nullptr;
+                          ? createAudioPacketizer(*negotiatedCodec, packetizationConfig)
+                          : nullptr;
     if (packetizationConfig) {
         std::lock_guard<std::mutex> lock(tracks->mutex);
         tracks->outboundConfig = packetizationConfig;
@@ -461,8 +461,8 @@ std::optional<OutboundFrameState> WebRtcPeerConnection::TrackState::prepareOutbo
     rtc::FrameInfo& info) {
     std::lock_guard<std::mutex> lock(tracks->mutex);
     const auto track = tracks->audioTrack
-        ? tracks->audioTrack
-        : (tracks->remoteAudioTracks.empty() ? nullptr : tracks->remoteAudioTracks.back());
+                           ? tracks->audioTrack
+                           : (tracks->remoteAudioTracks.empty() ? nullptr : tracks->remoteAudioTracks.back());
     if (!track) {
         SPDLOG_LOGGER_WARN(webrtc_logger, "Cannot send audio frame, no local or remote audio track available");
         return std::nullopt;
