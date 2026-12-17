@@ -472,7 +472,7 @@ pipeline {
                           sh "rm -f ovms_release_image.tar.gz"
                           docImage = "openvino/model_server:${shortCommit}"
                       }
-                      def cmd = "tests/.venv/bin/python -m pytest tests/documentation/test_documentation.py ${docFiles} ${docDevices} --ovms-image '${docImage}' --doc-work-dir documentation_tests --capture=tee-sys --junitxml=documentation_tests_linux.xml"
+                      def cmd = "tests/.venv/bin/python -m pytest tests/documentation/test_documentation.py ${docFiles} ${docDevices} --ovms-image '${docImage}' --doc-work-dir documentation_tests --capture=tee-sys --junitxml=documentation_tests_linux.xml --doc-command-timeout 3600"
                       try {
                         sh "#!/bin/bash\nset -o pipefail\n${cmd} 2>&1 | tee documentation_tests_linux.log"
                       } finally {

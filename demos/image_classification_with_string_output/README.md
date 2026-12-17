@@ -20,7 +20,7 @@ rm model/1/fingerprint.pb
 ### Start the OVMS container:
 ```bash
 docker run -d -u $(id -u):$(id -g) -v $(pwd):/workspace -p 8000:8000 openvino/model_server:latest \
---model_path /workspace/model --model_name mobile_net --rest_port 8000
+--model_path /workspace/model --model_name mobile_net --rest_port 8000 --target_device CPU
 ```
 Alternatively see (instructions)[https://github.com/openvinotoolkit/model_server/blob/main/docs/deploying_server_baremetal.md] for deployment on bare metal.
 
