@@ -16,7 +16,11 @@
 
 load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 
-_LIBGIT2_COMMIT = "1f34e2a57a3d03f174771203b64aed2b17e8522c" # Tue Mar 31 20:34:06 2026 main
+# Pinned to the same libgit2 upstream `main` commit used as the base for the
+# in-progress "lfs-upstream" branch where the upstream-submittable Git LFS
+# filter rework is developed/tested, so third_party/libgit2/lfs.patch applies
+# cleanly here and in CI.
+_LIBGIT2_COMMIT = "d2f3d8ff9393aad3548742fa23ac33f6939888e1"  # origin/main, Thu Dec 17 2026
 
 def _is_windows(ctx):
     return ctx.os.name.lower().find("windows") != -1
@@ -26,7 +30,7 @@ def libgit2_engine():
     http_archive(
         name = "libgit2_engine",
         url = "https://github.com/libgit2/libgit2/archive/" + _LIBGIT2_COMMIT + ".tar.gz",
-        sha256 = "3a6ad71d33d8c1dd8af9fc2a79a872cbf590c6a83ce5051c8c60c184d5bcdcc8",
+        sha256 = "6e7ffb2ed00ee56b5d05b2257af2fd8fead5b39651418dc506b55fe3dc4cf425",
         strip_prefix = "libgit2-" + _LIBGIT2_COMMIT,
         build_file = "@_libgit2_engine//:BUILD",
         patch_args = ["-p1"],
@@ -39,6 +43,7 @@ def libgit2_engine():
     #    path = "/libgit2_engine",
     #    build_file = "@_libgit2_engine//:BUILD",
     #)
+
 
 def _impl(repository_ctx):
     http_proxy = repository_ctx.os.environ.get("http_proxy", "")
@@ -54,7 +59,6 @@ def _impl(repository_ctx):
         out_static = "out_interface_libs = [\"{lib_name}.lib\"],".format(lib_name=lib_name)
         out_libs = "out_shared_libs = [\"{lib_name}.dll\"],".format(lib_name=lib_name)
         cache_entries = """
-        "EXPERIMENTAL_SHA256": "ON",
         "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
         "CMAKE_CXX_FLAGS": " /guard:cf /GS -s -D_GLIBCXX_USE_CXX11_ABI=1",
         "CMAKE_LIBRARY_OUTPUT_DIRECTORY": "Debug",
@@ -70,7 +74,6 @@ def _impl(repository_ctx):
         out_static = ""
         out_libs = "out_shared_libs = [\"{lib_name}.so\"],".format(lib_name=lib_name)
         cache_entries = """
-        "EXPERIMENTAL_SHA256": "ON",
         "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
         "CMAKE_CXX_FLAGS": " /guard:cf -s -D_GLIBCXX_USE_CXX11_ABI=1 -Wno-error=deprecated-declarations -Wuninitialized",
         "CMAKE_ARCHIVE_OUTPUT_DIRECTORY": "lib",

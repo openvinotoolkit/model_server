@@ -24,36 +24,6 @@ index 3e9747575..96035cdc6 100644
  if(BUILD_BENCHMARKS)
  	add_subdirectory(benchmarks)
  endif()
-diff --git a/cmake/ExperimentalFeatures.cmake b/cmake/ExperimentalFeatures.cmake
-index 7eff40bdb..5562acc77 100644
---- a/cmake/ExperimentalFeatures.cmake
-+++ b/cmake/ExperimentalFeatures.cmake
-@@ -18,6 +18,3 @@ else()
- 	add_feature_info("SHA256 API" OFF "experimental SHA256 APIs")
- endif()
- 
--if(EXPERIMENTAL)
--	set(LIBGIT2_FILENAME "${LIBGIT2_FILENAME}-experimental")
--endif()
-diff --git a/include/git2/oid.h b/include/git2/oid.h
-index f1920648b..726b46614 100644
---- a/include/git2/oid.h
-+++ b/include/git2/oid.h
-@@ -21,14 +21,8 @@ GIT_BEGIN_DECL
- 
- /** The type of object id. */
- typedef enum {
--
--#ifdef GIT_EXPERIMENTAL_SHA256
- 	GIT_OID_SHA1 = 1,  /**< SHA1 */
- 	GIT_OID_SHA256 = 2 /**< SHA256 */
--#else
--	GIT_OID_SHA1 = 1   /**< SHA1 */
--#endif
--
- } git_oid_t;
- 
- /*
 diff --git a/include/git2/sys/filter.h b/include/git2/sys/filter.h
 index 60466d173..a35ad5f98 100644
 --- a/include/git2/sys/filter.h
@@ -106,14 +76,6 @@ index c18cb28d4..20b83e410 100644
  #include "common.h"
  #include "cmd.h"
  #include "error.h"
-@@ -146,6 +146,7 @@ int cmd_clone(int argc, char **argv)
- 	clone_opts.bare = !!bare;
- 	clone_opts.checkout_branch = branch;
- 	clone_opts.fetch_opts.depth = compute_depth(depth);
-+	clone_opts.fetch_opts.proxy_opts.type = GIT_PROXY_AUTO;
- 
- 	if (!checkout)
- 		clone_opts.checkout_opts.checkout_strategy = GIT_CHECKOUT_NONE;
 @@ -182,6 +183,70 @@ int cmd_clone(int argc, char **argv)
  
  	cli_progress_finish(&progress);
@@ -245,20 +207,18 @@ diff --git a/src/libgit2/CMakeLists.txt b/src/libgit2/CMakeLists.txt
 index 195be8002..d3bfe0377 100644
 --- a/src/libgit2/CMakeLists.txt
 +++ b/src/libgit2/CMakeLists.txt
-@@ -5,25 +5,29 @@ add_library(libgit2 OBJECT)
+@@ -5,24 +5,27 @@ add_library(libgit2 OBJECT)
  
  include(PkgBuildConfig)
  include(CMakePackageConfigHelpers)
 +include(CMakePrintHelpers)
  
  set(LIBGIT2_INCLUDES
- 	"${PROJECT_BINARY_DIR}/src/util"
-+	"${PROJECT_BINARY_DIR}/src/cli"
- 	"${PROJECT_BINARY_DIR}/include"
  	"${PROJECT_SOURCE_DIR}/src/libgit2"
  	"${PROJECT_SOURCE_DIR}/src/util"
 +	"${PROJECT_SOURCE_DIR}/src/cli"
- 	"${PROJECT_SOURCE_DIR}/include")
+ 	"${PROJECT_SOURCE_DIR}/include"
+ 	"${PROJECT_BINARY_DIR}/gen_headers")
  
  # Collect sourcefiles
  file(GLOB SRC_H
@@ -427,7 +387,7 @@ new file mode 100644
 index 000000000..18490e5ad
 --- /dev/null
 +++ b/src/libgit2/lfs_filter.c
-@@ -0,0 +1,2030 @@
+@@ -0,0 +1,2395 @@
 +/*
 +/ Copyright 2025 Intel Corporation
 +/
@@ -503,6 +463,54 @@ index 000000000..18490e5ad
 +GIT_LFS_CANCEL_EXPORT int git_lfs_cancel_get(void)
 +{
 +	return git_atomic32_get(&g_lfs_cancel_requested);
++}
++
++/*
++ * Exported credential accessors.
++ * The LFS batch API and object transfer requests performed by this filter
++ * use a dedicated cURL connection that does not go through libgit2's
++ * transport layer, so they are never reached by a git_remote_callbacks
++ * credentials callback configured on a clone/fetch. The embedding process
++ * may call git_lfs_credentials_set() to supply HTTP Basic auth credentials
++ * (e.g. a bearer token used as both username and password) for these
++ * requests. Call git_lfs_credentials_clear() to remove them.
++ */
++#define LFS_CREDENTIALS_MAX_LEN 4096
++
++GIT_LFS_CANCEL_EXPORT void git_lfs_credentials_set(const char *username, const char *password);
++GIT_LFS_CANCEL_EXPORT void git_lfs_credentials_clear(void);
++
++static git_mutex g_lfs_credentials_lock;
++static char g_lfs_credentials_username[LFS_CREDENTIALS_MAX_LEN];
++static char g_lfs_credentials_password[LFS_CREDENTIALS_MAX_LEN];
++static bool g_lfs_credentials_set;
++
++static void lfs_credentials_copy(char *dst, size_t dst_len, const char *src)
++{
++	if (!src) {
++		dst[0] = '\0';
++		return;
++	}
++	strncpy(dst, src, dst_len - 1);
++	dst[dst_len - 1] = '\0';
++}
++
++GIT_LFS_CANCEL_EXPORT void git_lfs_credentials_set(const char *username, const char *password)
++{
++	git_mutex_lock(&g_lfs_credentials_lock);
++	lfs_credentials_copy(
++	        g_lfs_credentials_username, sizeof(g_lfs_credentials_username),
++	        username);
++	lfs_credentials_copy(
++	        g_lfs_credentials_password, sizeof(g_lfs_credentials_password),
++	        password);
++	g_lfs_credentials_set = (username != NULL);
++	git_mutex_unlock(&g_lfs_credentials_lock);
++}
++
++GIT_LFS_CANCEL_EXPORT void git_lfs_credentials_clear(void)
++{
++	git_lfs_credentials_set(NULL, NULL);
 +}
 +
 +#define LFS_RESUME_ATTEMPTS_DEFAULT 5
@@ -787,6 +795,8 @@ index 000000000..18490e5ad
 +	curl_global_init(CURL_GLOBAL_ALL);
 +	/* register cleanup once */
 +	atexit(curl_global_cleanup);
++
++	git_mutex_init(&g_lfs_credentials_lock);
 +
 +	parse_env_nonneg_int(
 +	        "GIT_LFS_RESUME_ATTEMPTS", LFS_RESUME_ATTEMPTS_DEFAULT, 0,
@@ -1241,11 +1251,21 @@ index 000000000..18490e5ad
 + * Returns:
 + *   0 on success, negative on error.
 + */
-+static int lfs_remove_id(git_str *to, const git_str *from, void **payload)
++static int lfs_remove_id(
++        git_str *to,
++        const git_str *from,
++        const git_filter_source *src,
++        void **payload)
 +{
 +	int error = 0;
 +	char line[80]; /* 75+ is enough */
++	char size_str[32];
 +	git_oid lfs_oid;
++	git_repository *repo = src ? git_filter_source_repo(src) : NULL;
++	const char *path = src ? git_filter_source_path(src) : NULL;
++	const char *workdir = repo ? git_repository_workdir(repo) : NULL;
++	git_remote *remote = NULL;
++	git_str full_path = GIT_STR_INIT;
 +	/* Init the lfs attrs to indicate git lfs clean, currently only diff
 +	 * support no upload of lfs file supported */
 +	lfs_attrs *la = lfs_attrs_new();
@@ -1268,6 +1288,9 @@ index 000000000..18490e5ad
 +	if (git_oid_sha256_from_git_str_blob(
 +	            &lfs_oid, from, line, sizeof(line)) < 0) {
 +		lfs_log_error("\n[ERROR] failure, cannot calculate sha256\n");
++		git_error_set(GIT_ERROR_FILTER,
++		        "lfs: failed to calculate sha256 for '%s'",
++		        path ? path : "(unknown)");
 +		return -1;
 +	}
 +
@@ -1297,6 +1320,30 @@ index 000000000..18490e5ad
 +	if ((error = git_str_printf(to, "size %zu\n", from->size)) < 0) {
 +		lfs_log_error("\n[ERROR] git_str_printf failed\n");
 +		return error;
++	}
++
++	/*
++	 * Best-effort upload context: a missing remote or workdir path is
++	 * expected for local-only repositories and must not fail pointer
++	 * generation, since the clean filter also runs for status/diff.
++	 */
++	if (repo && path && workdir) {
++		lfs_attrs_set_path(la, path);
++		lfs_attrs_set_workdir(la, workdir);
++		lfs_attrs_set_oid(la, line + strlen("oid sha256:"));
++
++		snprintf(size_str, sizeof(size_str), "%zu", from->size);
++		lfs_attrs_set_size(la, size_str);
++
++		if (git_remote_lookup(&remote, repo, "origin") == 0) {
++			lfs_attrs_set_url(la, git_remote_url(remote));
++			git_remote_free(remote);
++		}
++
++		if (git_repository_workdir_path(&full_path, repo, path) == 0)
++			lfs_attrs_set_full_path(la, full_path.ptr);
++
++		git_str_dispose(&full_path);
 +	}
 +
 +	return 0;
@@ -1368,6 +1415,9 @@ index 000000000..18490e5ad
 +		lfs_log_error(
 +		        "\n[ERROR] failure, cannot find lfs oid in: %s\n",
 +		        lfs_oid.ptr);
++		git_error_set(GIT_ERROR_FILTER,
++		        "lfs: invalid pointer file for '%s': missing oid",
++		        path ? path : "(unknown)");
 +		goto on_error;
 +	}
 +
@@ -1377,6 +1427,9 @@ index 000000000..18490e5ad
 +		lfs_log_error(
 +		        "\n[ERROR] failure, cannot find lfs size in: %s\n",
 +		        lfs_size.ptr);
++		git_error_set(GIT_ERROR_FILTER,
++		        "lfs: invalid pointer file for '%s': missing size",
++		        path ? path : "(unknown)");
 +		goto on_error;
 +	}
 +
@@ -1436,7 +1489,7 @@ index 000000000..18490e5ad
 +		return lfs_insert_id(to, from, src, payload);
 +	else
 +		/* for upload or diff of the lfs pointer files */
-+		return lfs_remove_id(to, from, payload);
++		return lfs_remove_id(to, from, src, payload);
 +	return 0;
 +}
 +
@@ -1776,17 +1829,27 @@ index 000000000..18490e5ad
 +		status = setopt;  \
 +	}
 +
-+static CURLcode configure_hf_token_auth(CURL *curl)
++static CURLcode lfs_apply_credentials(CURL *curl)
 +{
-+	const char *hf_token = getenv("HF_TOKEN");
 +	CURLcode status = CURLE_OK;
++	char username[LFS_CREDENTIALS_MAX_LEN];
++	char password[LFS_CREDENTIALS_MAX_LEN];
++	bool have_credentials;
 +
-+	if (!curl || !hf_token || !*hf_token)
++	git_mutex_lock(&g_lfs_credentials_lock);
++	have_credentials = g_lfs_credentials_set;
++	if (have_credentials) {
++		memcpy(username, g_lfs_credentials_username, sizeof(username));
++		memcpy(password, g_lfs_credentials_password, sizeof(password));
++	}
++	git_mutex_unlock(&g_lfs_credentials_lock);
++
++	if (!have_credentials)
 +		return CURLE_OK;
 +
 +	CURL_SETOPT(curl_easy_setopt(curl, CURLOPT_HTTPAUTH, CURLAUTH_BASIC));
-+	CURL_SETOPT(curl_easy_setopt(curl, CURLOPT_USERNAME, hf_token));
-+	CURL_SETOPT(curl_easy_setopt(curl, CURLOPT_PASSWORD, hf_token));
++	CURL_SETOPT(curl_easy_setopt(curl, CURLOPT_USERNAME, username));
++	CURL_SETOPT(curl_easy_setopt(curl, CURLOPT_PASSWORD, password));
 +	return status;
 +}
 +
@@ -2051,20 +2114,281 @@ index 000000000..18490e5ad
 +}
 +
 +/*
-+ * lfs_download
++ * lfs_build_batch_request
++ * -------------------------
++ * Builds the Git LFS batch API request body for a single object:
++ *   {"operation":"<operation>","transfer":["basic"],
++ *    "objects":[{"oid":"<oid>","size":"<size>"}]}
++ *
++ * Shared by the download and upload batch requests.
++ */
++static int lfs_build_batch_request(
++        git_str *out,
++        const char *operation,
++        const char *oid,
++        const char *size)
++{
++	return git_str_join_n(
++	        out, '"', 7,
++	        "{\"operation\":", operation,
++	        ",\"transfer\":[\"basic\"],\"objects\":[{\"oid\":",
++	        oid, ",\"size\":", size, "}]}");
++}
++
++/*
++ * lfs_read_callback
++ * -------------------
++ * cURL read callback used to stream file content from disk for the
++ * "upload" (clean/push) direction.
++ */
++static size_t lfs_read_callback(
++        void *ptr,
++        size_t size,
++        size_t nmemb,
++        void *stream)
++{
++	FILE *f = (FILE *)stream;
++
++	if (!f || lfs_shutdown_requested())
++		return 0;
++
++	return fread(ptr, size, nmemb, f);
++}
++
++/*
++ * lfs_upload_object
++ * -------------------
++ * Uploads a single object to the Git LFS server referenced by la->url,
++ * using the standard batch API "upload" operation followed by a basic
++ * transfer PUT of the object content.
++ *
++ * Note: real Git LFS clients normally upload during a pre-push hook
++ * rather than from the clean filter. This embedded filter has no such
++ * hook, so the upload is attempted here; a missing remote or path is
++ * treated as a no-op rather than an error (see lfs_remove_id).
++ *
++ * Parameters:
++ *   la - Populated lfs_attrs with oid, size, full_path, url, workdir.
++ */
++static void lfs_upload_object(struct lfs_attrs *la)
++{
++	CURL *info_curl = NULL;
++	CURL *up_curl = NULL;
++	CURLcode res = CURLE_OK;
++	CURLcode status = CURLE_OK;
++	git_str lfs_info_url = GIT_STR_INIT;
++	git_str lfs_info_data = GIT_STR_INIT;
++	git_str res_str = GIT_STR_INIT;
++	struct memory response = { 0 };
++	struct curl_slist *json_headers = NULL;
++	struct curl_slist *upload_headers = NULL;
++	FILE *upload_file = NULL;
++	curl_off_t upload_size = 0;
++	long response_code = 0;
++	char info_error_buffer[CURL_ERROR_SIZE] = { 0 };
++	char upload_error_buffer[CURL_ERROR_SIZE] = { 0 };
++	const char *href_regexp =
++	        "\"upload\"\\s*:\\s*\\{\\s*\"href\":\"([^\"]+)\"";
++
++	if (!la->url || !la->full_path || !la->lfs_oid || !la->lfs_size) {
++		/* No configured remote or incomplete context: this is expected
++		 * for local-only repositories and must not fail the clean
++		 * filter itself. */
++		return;
++	}
++
++	lfs_log_set_path(&la->log_state, la->workdir);
++
++	if (lfs_shutdown_requested())
++		return;
++
++	info_curl = curl_easy_init();
++	if (!info_curl) {
++		lfs_log_error("[ERROR] curl_easy_init(info_curl) failed\n");
++		goto cleanup;
++	}
++
++	if (git_str_join(
++	            &lfs_info_url, '.', la->url,
++	            "git/info/lfs/objects/batch") < 0) {
++		lfs_log_error("\n[ERROR] failed to create url '%s'\n",
++		        la->full_path);
++		goto cleanup;
++	}
++
++	if (lfs_build_batch_request(
++	            &lfs_info_data, "upload", la->lfs_oid, la->lfs_size) < 0) {
++		lfs_log_error(
++		        "\n[ERROR] failed to build upload batch request\n");
++		goto cleanup;
++	}
++
++	json_headers = curl_slist_append(
++	        json_headers, "Accept: application/vnd.git-lfs+json");
++	json_headers = curl_slist_append(
++	        json_headers, "Content-Type: application/vnd.git-lfs+json");
++
++	CURL_SETOPT(curl_easy_setopt(info_curl, CURLOPT_HTTPHEADER, json_headers));
++	CURL_SETOPT(curl_easy_setopt(
++	        info_curl, CURLOPT_ERRORBUFFER, info_error_buffer));
++	CURL_SETOPT(curl_easy_setopt(info_curl, CURLOPT_URL, lfs_info_url.ptr));
++	CURL_SETOPT(lfs_apply_credentials(info_curl));
++	CURL_SETOPT(curl_easy_setopt(
++	        info_curl, CURLOPT_POSTFIELDS, lfs_info_data.ptr));
++	CURL_SETOPT(curl_easy_setopt(
++	        info_curl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA));
++	CURL_SETOPT(curl_easy_setopt(info_curl, CURLOPT_FOLLOWLOCATION, 1L));
++	CURL_SETOPT(curl_easy_setopt(
++	        info_curl, CURLOPT_WRITEFUNCTION, write_callback));
++	CURL_SETOPT(curl_easy_setopt(
++	        info_curl, CURLOPT_USERAGENT, "git-lfs/3.5.0"));
++	CURL_SETOPT(curl_easy_setopt(
++	        info_curl, CURLOPT_WRITEDATA, (void *)&response));
++	CURL_SETOPT(curl_easy_setopt(info_curl, CURLOPT_CONNECTTIMEOUT, 30L));
++	CURL_SETOPT(curl_easy_setopt(info_curl, CURLOPT_TIMEOUT, 0L));
++	CURL_SETOPT(
++	        curl_easy_setopt(info_curl, CURLOPT_LOW_SPEED_LIMIT, 1024L));
++	CURL_SETOPT(curl_easy_setopt(info_curl, CURLOPT_LOW_SPEED_TIME, 30L));
++
++	if (status != CURLE_OK) {
++		lfs_log_error("\n[ERROR] curl_easy_setopt() failed: %s\n",
++		        curl_easy_strerror(status));
++		goto cleanup;
++	}
++
++	res = curl_easy_perform(info_curl);
++	if (res != CURLE_OK) {
++		print_curl_error_details(
++		        &la->log_state, info_curl, res, "upload batch request",
++		        info_error_buffer);
++		goto cleanup;
++	}
++
++	if (response.response)
++		git_str_set(&res_str, response.response, response.size);
++
++	/*
++	 * When the object already exists on the server, the batch response
++	 * omits the "upload" action for it. Treat that as a successful,
++	 * no-op upload rather than an error.
++	 */
++	if (get_lfs_info_match(&res_str, href_regexp) < 0)
++		goto done;
++
++	upload_file = fopen(la->full_path, "rb");
++	if (!upload_file) {
++		lfs_log_error_with_state(
++		        &la->log_state,
++		        "\n[ERROR] failed to open '%s' for upload\n",
++		        la->full_path);
++		goto cleanup;
++	}
++
++	upload_size = (curl_off_t)get_digit(la->lfs_size);
++
++	up_curl = curl_easy_init();
++	if (!up_curl) {
++		lfs_log_error("[ERROR] curl_easy_init(up_curl) failed\n");
++		goto cleanup;
++	}
++
++	upload_headers = curl_slist_append(
++	        upload_headers, "Content-Type: application/octet-stream");
++
++	CURL_SETOPT(curl_easy_setopt(
++	        up_curl, CURLOPT_ERRORBUFFER, upload_error_buffer));
++	CURL_SETOPT(curl_easy_setopt(up_curl, CURLOPT_URL, res_str.ptr));
++	CURL_SETOPT(lfs_apply_credentials(up_curl));
++	CURL_SETOPT(curl_easy_setopt(up_curl, CURLOPT_HTTPHEADER, upload_headers));
++	CURL_SETOPT(curl_easy_setopt(up_curl, CURLOPT_UPLOAD, 1L));
++	CURL_SETOPT(curl_easy_setopt(up_curl, CURLOPT_READFUNCTION, lfs_read_callback));
++	CURL_SETOPT(curl_easy_setopt(up_curl, CURLOPT_READDATA, (void *)upload_file));
++	CURL_SETOPT(curl_easy_setopt(up_curl, CURLOPT_INFILESIZE_LARGE, upload_size));
++	CURL_SETOPT(curl_easy_setopt(
++	        up_curl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA));
++	CURL_SETOPT(curl_easy_setopt(up_curl, CURLOPT_FOLLOWLOCATION, 1L));
++	CURL_SETOPT(curl_easy_setopt(up_curl, CURLOPT_USERAGENT, "git-lfs/3.5.0"));
++	CURL_SETOPT(curl_easy_setopt(up_curl, CURLOPT_CONNECTTIMEOUT, 30L));
++	CURL_SETOPT(curl_easy_setopt(up_curl, CURLOPT_TIMEOUT, 0L));
++	CURL_SETOPT(curl_easy_setopt(up_curl, CURLOPT_LOW_SPEED_LIMIT, 1024L));
++	CURL_SETOPT(curl_easy_setopt(up_curl, CURLOPT_LOW_SPEED_TIME, 30L));
++
++	if (status != CURLE_OK) {
++		lfs_log_error("\n[ERROR] curl_easy_setopt() failed: %s\n",
++		        curl_easy_strerror(status));
++		goto cleanup;
++	}
++
++	if (lfs_shutdown_requested()) {
++		res = CURLE_ABORTED_BY_CALLBACK;
++		goto cleanup;
++	}
++
++	res = curl_easy_perform(up_curl);
++	if (res == CURLE_OK && lfs_shutdown_requested()) {
++		res = CURLE_ABORTED_BY_CALLBACK;
++		goto cleanup;
++	}
++
++	if (res != CURLE_OK) {
++		print_curl_error_details(
++		        &la->log_state, up_curl, res, "object upload",
++		        upload_error_buffer);
++		goto cleanup;
++	}
++
++	curl_easy_getinfo(up_curl, CURLINFO_RESPONSE_CODE, &response_code);
++	if (response_code < 200 || response_code >= 300) {
++		lfs_log_error_with_state(
++		        &la->log_state,
++		        "[ERROR] LFS upload failed for %s: HTTP %ld\n",
++		        la->path ? la->path : "(unknown)", response_code);
++		goto cleanup;
++	}
++
++	goto done;
++
++cleanup:
++	lfs_log_error_with_state(
++	        &la->log_state, "[ERROR] LFS upload failed for %s\n",
++	        la->full_path ? la->full_path : "(null)");
++	git_error_set(GIT_ERROR_FILTER,
++	        "lfs: upload failed for '%s' (oid=%s)",
++	        la->path ? la->path : "(unknown)",
++	        la->lfs_oid ? la->lfs_oid : "(unknown)");
++done:
++	if (upload_file)
++		fclose(upload_file);
++	git_str_dispose(&lfs_info_url);
++	git_str_dispose(&lfs_info_data);
++	git_str_dispose(&res_str);
++	free(response.response);
++	if (info_curl)
++		curl_easy_cleanup(info_curl);
++	if (up_curl)
++		curl_easy_cleanup(up_curl);
++	if (json_headers)
++		curl_slist_free_all(json_headers);
++	if (upload_headers)
++		curl_slist_free_all(upload_headers);
++	fflush(stdout);
++	fflush(stderr);
++}
++
++/*
++ * lfs_transfer
 + * -------------
-+ * Full LFS download implementation.
-+ * Performs:
-+ *   - batch API request
-+ *   - parsing download link
-+ *   - actual file download (with resume support)
-+ *   - renaming into place
++ * Full LFS transfer implementation, invoked from the filter's cleanup
++ * callback for both directions:
++ *   - smudge (download): batch request, resumable download, atomic rename.
++ *   - clean (upload): batch request and basic transfer PUT, via
++ *     lfs_upload_object().
 + *
 + * Parameters:
 + *   self    - Filter pointer (unused).
 + *   payload - Populated lfs_attrs struct with OID, size, path, etc.
 + */
-+static void lfs_download(git_filter *self, void *payload)
++static void lfs_transfer(git_filter *self, void *payload)
 +{
 +	struct lfs_attrs *la = (struct lfs_attrs *)payload;
 +	unsigned long long lfs_expected_size = 0;
@@ -2090,8 +2414,8 @@ index 000000000..18490e5ad
 +	}
 +	lfs_log_set_path(&la->log_state, la->workdir);
 +
-+	/* Currently only download is supoprted, no lfs file upload */
 +	if (!la->is_download) {
++		lfs_upload_object(la);
 +		goto done;
 +	}
 +
@@ -2136,7 +2460,7 @@ index 000000000..18490e5ad
 +	CURL_SETOPT(curl_easy_setopt(
 +	        info_curl, CURLOPT_ERRORBUFFER, info_error_buffer));
 +	CURL_SETOPT(curl_easy_setopt(info_curl, CURLOPT_URL, lfs_info_url.ptr));
-+	CURL_SETOPT(configure_hf_token_auth(info_curl));
++	CURL_SETOPT(lfs_apply_credentials(info_curl));
 +	/* Add cURL resiliency */
 +	/* unlimited data */
 +	CURL_SETOPT(curl_easy_setopt(info_curl, CURLOPT_CONNECTTIMEOUT, 30L));
@@ -2154,12 +2478,9 @@ index 000000000..18490e5ad
 +		goto cleanup;
 +	}
 +
-+	/* "{\"operation\":\"download\",\"transfer\":[\"basic\"],\"objects\":[{\"oid\":\"9556d0a12310629e217450ac4198c49f5457f1a69e22ce7c9f8e81fab4d530a7\",\"size\":499723}]}"
-+	 */
-+	if (git_str_join_n(
-+	            &lfs_info_data, '"', 5,
-+	            "{\"operation\":\"download\",\"transfer\":[\"basic\"],\"objects\":[{\"oid\":",
-+	            la->lfs_oid, ",\"size\":", la->lfs_size, "}]}") < 0) {
++	if (lfs_build_batch_request(
++	            &lfs_info_data, "download", la->lfs_oid, la->lfs_size) <
++	    0) {
 +		lfs_log_error("\n[ERROR] failed to create url '%s'\n",
 +		        la->full_path);
 +		goto cleanup;
@@ -2377,6 +2698,10 @@ index 000000000..18490e5ad
 +	        la ? &la->log_state : NULL,
 +	        "[ERROR] LFS download failed for %s\n",
 +	        la ? la->full_path : "(null)");
++	git_error_set(GIT_ERROR_FILTER,
++	        "lfs: download failed for '%s' (oid=%s)",
++	        la && la->path ? la->path : "(unknown)",
++	        la && la->lfs_oid ? la->lfs_oid : "(unknown)");
 +done:
 +	/* Close stream if open */
 +	if (ftpfile.stream) {
@@ -2454,7 +2779,7 @@ index 000000000..18490e5ad
 +	f->shutdown = git_lfs_filter_free;
 +	f->stream = lfs_stream;
 +	f->check = lfs_check;
-+	f->cleanup = lfs_download;
++	f->cleanup = lfs_transfer;
 +
 +	return f;
 +}
