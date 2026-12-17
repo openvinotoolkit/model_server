@@ -27,9 +27,9 @@ Add `execution_priority` to a model entry:
 }
 ```
 
-For MediaPipe/LLM deployments, the entry points to a directory with `graph.pbtxt` (in `model_config_list` or `mediapipe_config_list`), and priority is associated with the graph name. Set `target_device` in `graph.pbtxt` (inside the LLM calculator options). For classic models, set `target_device` in `config.json` as shown in the CLI example below. Do not set `execution_priority` in `graph.pbtxt` or LLM calculator options.
+For MediaPipe and LLM deployments, point the configuration (`model_config_list` or `mediapipe_config_list`) to the directory containing `graph.pbtxt`. Execution priority is tied to the graph name. Specify the device with the `device` field of the LLM calculator options in `graph.pbtxt`, whereas for classic models, set `target_device` in `config.json`. Note that `execution_priority` must not be set inside `graph.pbtxt` or the LLM calculator options.
 
-When `target_device` is omitted or set to `AUTO`, OVMS first resolves the model to the recommended device, with the usual GPU and CPU detection order. The execution registry associates priority with this resolved device, not only with the text from the configuration. As a result, two models that omit the device or select the same resolved accelerator share one priority domain. Use an explicit device such as `GPU.0` when priority must be isolated to a particular GPU.
+When the device is omitted, OVMS resolves the model to the recommended device (using standard GPU/CPU detection order), and the execution registry manages priority per resolved device. Models resolved to the same device share the same execution queue and compete against each other for priority. An explicit `AUTO` is not resolved: all models configured with `AUTO` share a separate queue that does not interact with `GPU.0`/`CPU` queues. To prevent models from interfering with one another's scheduling, assign each model an explicit device identifier (such as `GPU.0` and `GPU.1`).
 
 The default priority is `5`. Larger integers have higher priority. A higher-priority request may enter execution while lower-priority work is already resident or running. New lower-priority requests and execution units wait while a higher-priority request is queued or active.
 
@@ -60,7 +60,7 @@ For MediaPipe/LLM graphs, a priority change in `config.json` is applied live, wi
 
 ## When prioritization is useful
 
-Prioritization is useful when one OVMS process has multiple resident models on the same accelerator and one workload must receive preferential latency:
+Prioritization is useful when one OVMS process has multiple resident models on the same device and one workload must receive preferential latency:
 
 - An interactive chat or agent model shares a GPU with a background summarization model.
 - A high-priority transcription or translation model shares a device with batch processing.

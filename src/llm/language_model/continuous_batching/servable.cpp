@@ -52,6 +52,26 @@ RequestMetricsSnapshot makeRequestMetricsSnapshot(ov::genai::PerfMetrics& perfMe
         perfMetrics.get_tpot().mean};
 }
 
+class ExecutionAdmissionReleaser {
+public:
+    explicit ExecutionAdmissionReleaser(ContinuousBatchingServableExecutionContext& context) :
+        context(context) {}
+    ExecutionAdmissionReleaser(const ExecutionAdmissionReleaser&) = delete;
+    ExecutionAdmissionReleaser& operator=(const ExecutionAdmissionReleaser&) = delete;
+    ~ExecutionAdmissionReleaser() {
+        if (!keepAdmission) {
+            context.releaseExecutionAdmission();
+        }
+    }
+    // Generation continues in the next streaming iteration and still occupies the device.
+    void keep() { keepAdmission = true; }
+    void release() { context.releaseExecutionAdmission(); }
+
+private:
+    ContinuousBatchingServableExecutionContext& context;
+    bool keepAdmission = false;
+};
+
 }  // namespace
 
 bool ContinuousBatchingServable::canRecordCompletedRequestMetrics(const GenAiServableExecutionContext& executionContext) const {
@@ -172,18 +192,18 @@ static ov::genai::GenerationOutput prepareEmptyStopReasonOutput() {
 
 absl::Status ContinuousBatchingServable::readCompleteExecutionResults(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto cbExecutionContext = std::static_pointer_cast<ContinuousBatchingServableExecutionContext>(executionContext);
+    ExecutionAdmissionReleaser admissionReleaser(*cbExecutionContext);
     if (cbExecutionContext->payload.client->isDisconnected()) {
-        cbExecutionContext->releaseExecutionAdmission();
         return absl::CancelledError();
     }
 
     try {
         cbExecutionContext->generationOutputs = cbExecutionContext->generationHandle->read_all();
-    } catch (...) {
-        cbExecutionContext->releaseExecutionAdmission();
+    } catch (const std::exception& e) {
+        SPDLOG_LOGGER_ERROR(llm_calculator_logger, "Reading generation results failed: {}", e.what());
         throw;
     }
-    cbExecutionContext->releaseExecutionAdmission();
+    admissionReleaser.release();
     if (cbExecutionContext->generationHandle->get_status() == ov::genai::GenerationStatus::STOP) {
         return absl::CancelledError();
     }
@@ -196,19 +216,18 @@ absl::Status ContinuousBatchingServable::readCompleteExecutionResults(std::share
 
 absl::Status ContinuousBatchingServable::readPartialExecutionResults(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto cbExecutionContext = std::static_pointer_cast<ContinuousBatchingServableExecutionContext>(executionContext);
+    ExecutionAdmissionReleaser admissionReleaser(*cbExecutionContext);
     if (cbExecutionContext->payload.client->isDisconnected()) {
-        cbExecutionContext->releaseExecutionAdmission();
         return absl::CancelledError();
     }
     // Streaming scenario
     // Each iteration is single execution of Process() method in the calculator
     if (cbExecutionContext->generationHandle->get_status() == ov::genai::GenerationStatus::STOP) {
-        cbExecutionContext->releaseExecutionAdmission();
         return absl::CancelledError();
     }
 
     if (cbExecutionContext->generationHandle->get_status() == ov::genai::GenerationStatus::FINISHED) {
-        cbExecutionContext->releaseExecutionAdmission();
+        admissionReleaser.release();
     }
 
     if (cbExecutionContext->generationHandle->get_status() == ov::genai::GenerationStatus::RUNNING || cbExecutionContext->generationHandle->can_read()) {
@@ -223,7 +242,8 @@ absl::Status ContinuousBatchingServable::readPartialExecutionResults(std::shared
         }
         if (cbExecutionContext->generationOutputs[0].finish_reason != ov::genai::GenerationFinishReason::NONE) {
             executionContext->perfMetrics = std::make_unique<ov::genai::PerfMetrics>(cbExecutionContext->generationHandle->get_perf_metrics());
-            cbExecutionContext->releaseExecutionAdmission();
+        } else if (cbExecutionContext->generationHandle->get_status() == ov::genai::GenerationStatus::RUNNING) {
+            admissionReleaser.keep();
         }
     }
     return absl::OkStatus();

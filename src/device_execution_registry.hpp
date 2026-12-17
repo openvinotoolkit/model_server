@@ -43,13 +43,11 @@ public:
 
     DeviceExecutionRegistry() = default;
     AdmissionGuard acquire(const std::string& device, int32_t priority);
-    // Returns std::nullopt when cancelled before admission; the queued entry is removed.
     std::optional<AdmissionGuard> acquire(const std::string& device, int32_t priority, Cancellation& cancellation);
 
     void setPriority(const std::string& servableName, int32_t priority);
     ExecutionPriorityHandle getPriorityHandle(const std::string& servableName);
     bool shouldPause(const std::string& device, int32_t priority) const;
-    // Returns false when cancelled before higher-priority work drained.
     bool waitUntilAllowed(const std::string& device, int32_t priority, Cancellation& cancellation);
 
     size_t getQueuedCount(const std::string& device, int32_t priority) const;
@@ -80,7 +78,6 @@ public:
     Cancellation(const Cancellation&) = delete;
     Cancellation& operator=(const Cancellation&) = delete;
 
-    // Sticky; wakes any registry wait using this handle.
     void cancel();
     bool isCancelled() const;
 
