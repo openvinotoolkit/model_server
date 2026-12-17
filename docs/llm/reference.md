@@ -330,7 +330,13 @@ guidance is enabled by `enable_tool_guided_generation` (default `false`).
 of that setting.
 
 Tool guidance is available for the `hermes3`, `llama3`, `phi4`, `devstral`,
-`mistral`, `qwen3coder`, and `gptoss` tool parsers.
+`mistral`, `qwen3coder`, `gptoss`, and `lfm2` tool parsers.
+
+> NOTE: With the `lfm2` parser, guided calls pass arguments in the order the
+> function's `properties` are declared, with JSON-formatted values. Parameter
+> schemas that use keywords other than `type`, `properties`, `required`,
+> `additionalProperties` and `$defs`/`definitions` at the top level cannot be
+> enforced.
 
 > NOTE: Enabling tool guided generation with `gptoss` parser has significant impact on performance.
 > Harmony format, native to GPT OSS, is guided by complex grammar which compilation time is longer than others.
