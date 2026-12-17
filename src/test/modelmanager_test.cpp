@@ -1174,6 +1174,32 @@ TEST_F(ModelManager, ModelVersionFailedReloadReportsFailedStatus) {
     ASSERT_EQ(manager.reloadModelWithVersions(config), ovms::StatusCode::CANNOT_COMPILE_MODEL_INTO_TARGET_DEVICE);
 }
 
+TEST_F(ModelManager, FailedAutomaticLoadRefreshesTargetForRetry) {
+    class RetryModelManager : public ConstructorEnabledModelManager {
+    public:
+        using ovms::ModelManager::refreshAutomaticTargetForRetry;
+    };
+    DummyModelDirectoryStructure modelDirectory("FailedAutomaticLoadRefreshesTargetForRetry");
+    modelDirectory.addVersion(1, true);
+    ovms::ModelConfig config;
+    config.setBasePath(getGenericFullPathForTmp("/tmp/" + modelDirectory.name));
+    config.setName(modelDirectory.name);
+    config.setNireq(1);
+    config.setResolvedTargetDevice("invalid-device");
+    RetryModelManager manager;
+    ASSERT_EQ(manager.reloadModelWithVersions(config), ovms::StatusCode::CANNOT_COMPILE_MODEL_INTO_TARGET_DEVICE);
+    ovms::ModelConfig explicitConfig = config;
+    explicitConfig.setTargetDevice("CPU");
+    EXPECT_FALSE(manager.refreshAutomaticTargetForRetry(explicitConfig));
+    EXPECT_EQ(explicitConfig.getResolvedTargetDevice(), "invalid-device");
+    ASSERT_TRUE(manager.refreshAutomaticTargetForRetry(config));
+    EXPECT_NE(config.getResolvedTargetDevice(), "invalid-device");
+    EXPECT_FALSE(config.getResolvedTargetDevice().empty());
+    config.setResolvedTargetDevice("CPU");
+    EXPECT_EQ(manager.reloadModelWithVersions(config), ovms::StatusCode::OK_RELOADED);
+    EXPECT_FALSE(manager.refreshAutomaticTargetForRetry(config));
+}
+
 TEST_F(ModelManager, ConfigReloadingWithTwoModelsWithTheSameName) {
     std::string basePath = getGenericFullPathForTmp("/tmp/");
     std::string configWithTwoSameNames = R"({
