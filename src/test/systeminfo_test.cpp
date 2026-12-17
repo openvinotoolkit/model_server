@@ -58,6 +58,25 @@ using ovms::GpuDeviceType;
 using ovms::GpuMemoryInfo;
 using ovms::GpuMemoryStatus;
 
+bool allGpuMemoryReadingsUnavailable(const std::vector<GpuMemoryInfo>& devices) {
+    return !devices.empty() && std::all_of(devices.begin(), devices.end(), [](const auto& info) {
+        return info.status == GpuMemoryStatus::UNAVAILABLE && !info.availablePhysicalBytes;
+    });
+}
+
+TEST(SystemInfo, GpuMemoryUnavailableRequiresAllDevicesToBeConsistent) {
+    std::vector<GpuMemoryInfo> devices(2);
+    EXPECT_TRUE(allGpuMemoryReadingsUnavailable(devices));
+    devices[0].status = GpuMemoryStatus::ERROR;
+    EXPECT_FALSE(allGpuMemoryReadingsUnavailable(devices));
+    devices[0].status = GpuMemoryStatus::AVAILABLE;
+    EXPECT_FALSE(allGpuMemoryReadingsUnavailable(devices));
+    devices[0].status = GpuMemoryStatus::UNAVAILABLE;
+    devices[0].availablePhysicalBytes = 0;
+    EXPECT_FALSE(allGpuMemoryReadingsUnavailable(devices));
+    EXPECT_FALSE(allGpuMemoryReadingsUnavailable({}));
+}
+
 struct MemoryModule {
     uint64_t size = 1024;
     uint64_t free = 512;
@@ -677,10 +696,15 @@ TEST(SystemInfo, GpuMemoryHardware) {
         if (info.availablePhysicalBytes && info.totalPhysicalBytes) {
             EXPECT_LE(*info.availablePhysicalBytes, *info.totalPhysicalBytes);
         }
-        if (info.status != GpuMemoryStatus::AVAILABLE) {
+        EXPECT_NE(info.status, GpuMemoryStatus::ERROR) << info.reason;
+        if (info.status == GpuMemoryStatus::AVAILABLE) {
+            EXPECT_TRUE(info.availablePhysicalBytes);
+        } else {
             EXPECT_FALSE(info.availablePhysicalBytes);
         }
     }
+    if (allGpuMemoryReadingsUnavailable(result.devices))
+        GTEST_SKIP() << "GPU free-memory telemetry unavailable on all devices";
     EXPECT_TRUE(std::any_of(result.devices.begin(), result.devices.end(), [](const auto& info) {
         return info.availablePhysicalBytes.has_value();
     })) << "No GPU exposes a free-memory reading";

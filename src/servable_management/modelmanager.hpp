@@ -77,6 +77,7 @@ public:
 
 protected:
     void logPluginConfiguration();
+    bool refreshAutomaticTargetForRetry(ModelConfig& config);
 
     std::shared_ptr<ovms::Model> getModelIfExistCreateElse(const std::string& name);
 

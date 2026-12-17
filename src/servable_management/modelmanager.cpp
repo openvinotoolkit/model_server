@@ -842,6 +842,7 @@ Status ModelManager::ConfigLoader::loadModels(ModelManager& modelManager, const 
         const auto previousConfig = modelManager.servedModelConfigs.find(modelConfig.getName());
         if (previousConfig != modelManager.servedModelConfigs.end())
             modelConfig.reuseAutomaticTargetDevice(previousConfig->second);
+        modelManager.refreshAutomaticTargetForRetry(modelConfig);
         if (modelConfig.getResolvedTargetDevice().empty())
             modelConfig.setResolvedTargetDevice(modelConfig.getTargetDevice().empty() ? recommendTargetDevice() : modelConfig.getTargetDevice());
         status = validatePluginConfiguration(modelConfig.getPluginConfig(), modelConfig.getResolvedTargetDevice(), *modelManager.ieCore.get());
@@ -1102,6 +1103,21 @@ void ModelManager::retireModelsRemovedFromConfigFile(const std::set<std::string>
     }
 }
 
+bool ModelManager::refreshAutomaticTargetForRetry(ModelConfig& config) {
+    if (!config.getTargetDevice().empty())
+        return false;
+    const auto model = findModelByName(config.getName());
+    if (!model)
+        return false;
+    const auto versions = model->getModelVersionsMapCopy();
+    if (!std::any_of(versions.begin(), versions.end(), [](const auto& version) {
+            return version.second.getStatus().isFailedLoading();
+        }))
+        return false;
+    config.setResolvedTargetDevice(recommendTargetDevice());
+    return true;
+}
+
 Status ModelManager::updateConfigurationWithoutConfigFile() {
     std::lock_guard<std::recursive_mutex> loadingLock(configMtx);  // TODO(idle-unload): @atobiszei narrow scope to parsing-only after queue refactoring
     SPDLOG_LOGGER_TRACE(modelmanager_logger, "Checking if something changed with model versions");
@@ -1109,6 +1125,13 @@ Status ModelManager::updateConfigurationWithoutConfigFile() {
     Status firstErrorStatus = StatusCode::OK;
     Status status;
     for (auto& [name, config] : servedModelConfigs) {
+        if (refreshAutomaticTargetForRetry(config)) {
+            status = validatePluginConfiguration(config.getPluginConfig(), config.getResolvedTargetDevice(), *ieCore);
+            if (!status.ok()) {
+                IF_ERROR_NOT_OCCURRED_EARLIER_THEN_SET_FIRST_ERROR(status);
+                continue;
+            }
+        }
         ServableLoadingTask task{ServableLoadingTaskType::LoadModel, name, config};
         auto future = loadingQueue->scheduleTask(std::move(task));
         status = future.get();
