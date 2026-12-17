@@ -95,7 +95,7 @@ void addMissingLlmExecutionContextSidePackets(::mediapipe::CalculatorGraphConfig
         const bool hasExecutionContextSidePacket = std::any_of(node.input_side_packet().begin(), node.input_side_packet().end(),
             [](const std::string& sidePacket) { return startsWith(sidePacket, tagPrefix); });
         if (!hasExecutionContextSidePacket) {
-            SPDLOG_DEBUG("Adding missing LLM_NODE_EXECUTION_CONTEXTS side packet to node: {} in mediapipe: {}", node.name(), graphName);
+            SPDLOG_WARN("Adding missing LLM_NODE_EXECUTION_CONTEXTS side packet to node: {} in mediapipe: {}", node.name(), graphName);
             node.add_input_side_packet(tagPrefix + LLM_EXECUTION_CONTEXT_SESSION_SIDE_PACKET_TAG);
         }
     }
@@ -424,7 +424,7 @@ Status MediapipeGraphDefinition::initializeQueueIfRequired() {
         SPDLOG_LOGGER_ERROR(modelmanager_logger, "Failed to create graph queue for mediapipe: {} unknown error", getName());
         return StatusCode::INTERNAL_ERROR;
     }
-    SPDLOG_DEBUG("Created graph queue with size {} for mediapipe: {}", initialQueueSize, getName());
+    SPDLOG_INFO("Created graph queue with size {} for mediapipe: {}", initialQueueSize, getName());
     return StatusCode::OK;
 }
 
