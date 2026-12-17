@@ -364,8 +364,8 @@ absl::Status GenAiServable::prepareInputs(std::shared_ptr<GenAiServableExecution
         }
         const auto requestedMaxTokens = configBuilder.getRequestedMaxTokens();
         if (requestedMaxTokens.has_value() &&
-            executionContext->pipelineInput.inputIds.get_size() + static_cast<size_t>(requestedMaxTokens.value()) >
-                getProperties()->maxModelLength.value()) {
+            static_cast<size_t>(requestedMaxTokens.value()) >
+                getProperties()->maxModelLength.value() - executionContext->pipelineInput.inputIds.get_size()) {
             std::stringstream ss;
             ss << "Number of prompt tokens: " << executionContext->pipelineInput.inputIds.get_size()
                << " + max tokens value: " << requestedMaxTokens.value()
