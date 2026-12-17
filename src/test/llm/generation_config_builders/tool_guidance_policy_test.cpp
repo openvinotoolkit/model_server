@@ -186,6 +186,29 @@ TEST(ToolGuidancePolicyTest, BuilderAcceptsConversationRequest) {
     EXPECT_EQ(builder.getRequestedMaxTokens(), 12);
 }
 
+TEST(ToolGuidancePolicyTest, BuilderPreservesHighUint32MaxTokensWithoutWrapping) {
+    ov::genai::Tokenizer tokenizer;
+    for (const uint32_t expected : {2147483648u, 4294967294u, 4294967295u}) {
+        SCOPED_TRACE(expected);
+        CompletionRequest completion;
+        completion.prompt = "hello";
+        completion.options.generation.stopping.maxTokens = expected;
+        GenerationConfigBuilder completionBuilder{{}, "", false, DecodingMethod::STANDARD};
+        completionBuilder.build(completion, {}, "", tokenizer);
+        ASSERT_TRUE(completionBuilder.getRequestedMaxTokens().has_value());
+        EXPECT_EQ(static_cast<uint64_t>(completionBuilder.getRequestedMaxTokens().value()), static_cast<uint64_t>(expected));
+        EXPECT_EQ(completionBuilder.getConfig().max_new_tokens, static_cast<size_t>(expected));
+
+        ConversationRequest conversation;
+        conversation.options.generation.stopping.maxTokens = expected;
+        GenerationConfigBuilder conversationBuilder{{}, "", false, DecodingMethod::STANDARD};
+        conversationBuilder.build(conversation, {}, "", tokenizer);
+        ASSERT_TRUE(conversationBuilder.getRequestedMaxTokens().has_value());
+        EXPECT_EQ(static_cast<uint64_t>(conversationBuilder.getRequestedMaxTokens().value()), static_cast<uint64_t>(expected));
+        EXPECT_EQ(conversationBuilder.getConfig().max_new_tokens, static_cast<size_t>(expected));
+    }
+}
+
 TEST(ToolGuidancePolicyTest, ConversationBuilderReadsToolCallingPolicy) {
     ConversationRequest request;
     request.chatHistory.set_tools(ov::genai::JsonContainer::from_json_string(

@@ -39,7 +39,7 @@ class GenerationConfigBuilder {
     std::unique_ptr<BaseGenerationConfigBuilder> builder_impl;
     std::optional<uint32_t> maxTokensLimit;
     std::optional<uint32_t> maxModelLength;
-    std::optional<int> requestedMaxTokens;
+    std::optional<uint32_t> requestedMaxTokens;
 
 public:
     GenerationConfigBuilder() = delete;
@@ -77,7 +77,7 @@ public:
         return builder_impl->getConfig();
     }
 
-    std::optional<int> getRequestedMaxTokens() const {
+    std::optional<uint32_t> getRequestedMaxTokens() const {
         return requestedMaxTokens;
     }
 

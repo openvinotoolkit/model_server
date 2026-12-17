@@ -3932,6 +3932,33 @@ TEST_P(LLMHttpParametersValidationTest, maxCompletionsTokensExceedsUint32Size) {
         ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
 }
 
+TEST_P(LLMHttpParametersValidationTest, maxTokensHighUint32RejectedByMaxModelLength) {
+    auto params = GetParam();
+    for (const char* maxTokensValue : {"4294967294", "4294967295"}) {
+        SCOPED_TRACE(maxTokensValue);
+        std::string requestBody = R"(
+            {
+                "model": ")" + params.modelName +
+                                  R"(",
+                "stream": false,
+                "ignore_eos": true,
+                "max_tokens": )" + maxTokensValue +
+                                  R"(,
+                "messages": [
+                {
+                    "role": "user",
+                    "content": "What is the weather like today?"
+                }
+                ]
+            }
+        )";
+
+        ASSERT_EQ(
+            handler->dispatchToProcessor(endpointChatCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
+            ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+    }
+}
+
 TEST_P(LLMHttpParametersValidationTest, streamInvalid) {
     auto params = GetParam();
     std::string requestBody = validRequestBodyWithParameter(params.modelName, "stream", "\"INVALID\"");
@@ -7108,6 +7135,16 @@ TEST(BaseGenerationConfigBuilderTest, DFlashPreservesUnsetTokenLimits) {
     EXPECT_EQ(builder.getConfig().num_beams, 1u);
 }
 
+TEST(BaseGenerationConfigBuilderTest, DFlashPreservesHighUint32MaxTokensWithoutWrappingToSizeMax) {
+    ov::genai::GenerationConfig baseConfig;
+    BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::DFLASH};
+    TokenGenerationOptions request;
+    request.stopping.maxTokens = 4294967295u;
+    builder.applyGenerationOptions(request);
+    builder.adjustConfigForDecodingMethod();
+    EXPECT_EQ(builder.getConfig().max_new_tokens, size_t{4294967295u});
+}
+
 TEST(BaseGenerationConfigBuilderTest, MtpDefaultsNumAssistantTokensTo5) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::MTP};
@@ -7169,6 +7206,16 @@ TEST(BaseGenerationConfigBuilderTest, MtpDefaultsMaxNewTokensWhenUnset) {
     EXPECT_EQ(builder.getConfig().max_new_tokens, 1000000u);
     EXPECT_FALSE(builder.getConfig().do_sample);
     EXPECT_EQ(builder.getConfig().num_beams, 1u);
+}
+
+TEST(BaseGenerationConfigBuilderTest, MtpPreservesHighUint32MaxTokensWithoutWrappingToSizeMax) {
+    ov::genai::GenerationConfig baseConfig;
+    BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::MTP};
+    TokenGenerationOptions request;
+    request.stopping.maxTokens = 4294967295u;
+    builder.applyGenerationOptions(request);
+    builder.adjustConfigForDecodingMethod();
+    EXPECT_EQ(builder.getConfig().max_new_tokens, size_t{4294967295u});
 }
 
 TEST(BaseGenerationConfigBuilderTest, PromptLookupDefaultsApplied) {

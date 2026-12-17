@@ -168,7 +168,7 @@ public:
     StreamOptions getStreamOptions() const;
     // Parsed history is consumed during task extraction; access only beforehand.
     ov::genai::ChatHistory& getChatHistory();
-    std::optional<int> getMaxTokens() const;
+    std::optional<uint32_t> getMaxTokens() const;
     std::optional<std::string> getResponseFormat() const;
     bool isStream() const;
     Endpoint getEndpoint() const;
