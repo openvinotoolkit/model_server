@@ -14,28 +14,21 @@
 # limitations under the License.
 #
 
-load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+load("@bazel_tools//tools/build_defs/repo:git.bzl", "git_repository")
 
-# Pinned to the same libgit2 upstream `main` commit used as the base for the
-# in-progress "lfs-upstream" branch where the upstream-submittable Git LFS
-# filter rework is developed/tested, so third_party/libgit2/lfs.patch applies
-# cleanly here and in CI.
-_LIBGIT2_COMMIT = "d2f3d8ff9393aad3548742fa23ac33f6939888e1"  # origin/main, Thu Dec 17 2026
+_LIBGIT2_FORK_REMOTE = "https://github.com/rasapala/libgit2.git"
+_LIBGIT2_FORK_BRANCH = "lfs_upstream"
 
 def _is_windows(ctx):
     return ctx.os.name.lower().find("windows") != -1
 
 def libgit2_engine():
     libgit2_repository(name="_libgit2_engine")
-    http_archive(
+    git_repository(
         name = "libgit2_engine",
-        url = "https://github.com/libgit2/libgit2/archive/" + _LIBGIT2_COMMIT + ".tar.gz",
-        sha256 = "6e7ffb2ed00ee56b5d05b2257af2fd8fead5b39651418dc506b55fe3dc4cf425",
-        strip_prefix = "libgit2-" + _LIBGIT2_COMMIT,
+        remote = _LIBGIT2_FORK_REMOTE,
+        branch = _LIBGIT2_FORK_BRANCH,
         build_file = "@_libgit2_engine//:BUILD",
-        patch_args = ["-p1"],
-        # Patch implements git-lfs filter, required for HF models download
-        patches = ["@ovms//third_party/libgit2:lfs.patch"],
     )
 
     #native.new_local_repository(
@@ -67,7 +60,13 @@ def _impl(repository_ctx):
         "BUILD_EXAMPLES": "OFF",
         "BUILD_TESTS": "OFF",
         "BUILD_CLI": "OFF",
-        "CURL_DEPENDENCIES_DIR": "C:/opt/curl-8.22.0_2-win64-mingw",
+        # Enables the "lfs" filter (gated by cmake/SelectLFS.cmake on this
+        # fork's branch); CURL_INCLUDE_DIR/CURL_LIBRARY are hints consumed by
+        # CMake's standard FindCURL module so it can locate the prebuilt
+        # mingw cURL distribution without a CURL-provided CMake package.
+        "USE_LFS": "ON",
+        "CURL_INCLUDE_DIR": "C:/opt/curl-8.22.0_2-win64-mingw/include",
+        "CURL_LIBRARY": "C:/opt/curl-8.22.0_2-win64-mingw/lib/libcurl.dll.a",
         """
     else:
         lib_name = "libgit2"
@@ -81,6 +80,7 @@ def _impl(repository_ctx):
         "BUILD_EXAMPLES": "OFF",
         "BUILD_TESTS": "OFF",
         "BUILD_CLI": "OFF",
+        "USE_LFS": "ON",
         """
 
     # Note that we need to escape '{/}' by doubling them due to call to format
