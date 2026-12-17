@@ -570,6 +570,69 @@ def test_local_source_resolution():
     assert source == REPO_ROOT / "demos/common/export_models/export_model.py"
 
 
+def test_staged_repository_does_not_reuse_stale_local_changes(tmp_path, monkeypatch):
+    source = tmp_path / "source"
+    source.mkdir()
+    subprocess.run(["git", "init", "-q", str(source)], check=True)
+    demo = source / "demo.py"
+    demo.write_text("original\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(source), "add", "demo.py"], check=True)
+    subprocess.run(["git", "-C", str(source), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                    "-c", "commit.gpgsign=false", "commit", "-qm", "initial"], check=True)
+    monkeypatch.setattr("tests.documentation.runner.REPO_ROOT", source)
+    runner = DocumentationRunner(tmp_path / "work")
+    command = "git clone https://github.com/openvinotoolkit/model_server.git"
+    runner._stage_repository(command)
+    assert (runner.work_dir / "model_server/demo.py").read_text(encoding="utf-8") == "original\n"
+    runner._stage_repository(command)
+    demo.write_text("updated\n", encoding="utf-8")
+
+    with pytest.raises(AssertionError, match="stale"):
+        runner._stage_repository(command)
+
+
+def test_staged_repository_uses_detached_checkout_and_local_changes(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "source"
+    source.mkdir()
+    git = ["git", "-C", str(source)]
+    subprocess.run(["git", "init", "-q", str(source)], check=True)
+    (source / "demo.py").write_text("committed\n", encoding="utf-8")
+    (source / "removed.py").write_text("removed\n", encoding="utf-8")
+    subprocess.run(git + ["add", "."], check=True)
+    commit = git + ["-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                    "-c", "commit.gpgsign=false", "commit", "-qm"]
+    subprocess.run(commit + ["initial"], check=True)
+    (source / "future.py").write_text("newer branch commit\n", encoding="utf-8")
+    subprocess.run(git + ["add", "future.py"], check=True)
+    subprocess.run(commit + ["newer commit"], check=True)
+    subprocess.run(git + ["checkout", "-q", "--detach", "HEAD^"], check=True)
+    (source / "demo.py").write_text("local changes\n", encoding="utf-8")
+    (source / "added.py").write_text("new demo\n", encoding="utf-8")
+    subprocess.run(git + ["add", "added.py"], check=True)
+    subprocess.run(git + ["rm", "-q", "removed.py"], check=True)
+    revision = subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    monkeypatch.setattr("tests.documentation.runner.REPO_ROOT", source)
+    runner = DocumentationRunner(tmp_path / "work")
+    block = CodeBlock("bash", "git clone https://github.com/openvinotoolkit/model_server.git", 1)
+
+    runner.run_block(block)
+    staged = runner.work_dir / "model_server"
+    assert (staged / "demo.py").read_text(encoding="utf-8") == "local changes\n"
+    assert (staged / "added.py").read_text(encoding="utf-8") == "new demo\n"
+    assert not (staged / "removed.py").exists()
+    assert not (staged / "future.py").exists()
+    assert subprocess.run(["git", "-C", str(staged), "rev-parse", "HEAD"], capture_output=True,
+                          text=True, check=True).stdout.strip() == revision
+    assert revision in capsys.readouterr().out
+    assert revision in runner.execution_log.read_text(encoding="utf-8")
+    runner.run_block(block)
+
+    subprocess.run(git + ["add", "-A"], check=True)
+    subprocess.run(commit + ["updated"], check=True)
+    with pytest.raises(AssertionError, match="stale"):
+        runner.run_block(block)
+
+
 def test_docker_pull_is_synchronous(tmp_path, monkeypatch):
     runner = DocumentationRunner(tmp_path, image="local/ovms:test")
     runner.env = {key: value for key, value in runner.env.items() if not key.lower().endswith("_proxy")}
@@ -666,6 +729,31 @@ def test_composed_image_is_managed_without_overriding_tag(tmp_path, monkeypatch)
     assert "openvino/model_server:weekly" not in commands[1]
     assert readiness == [commands[1]]
     assert runner.server_containers
+
+
+def test_optimum_pull_document_enables_conversion_diagnostics(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path)
+    runner.source_path = REPO_ROOT / "docs/pull_optimum_cli.md"
+    runner.composed_images.add("ovms-python:custom")
+    commands = []
+    monkeypatch.setattr(runner, "_run", commands.append)
+
+    runner.run_block(CodeBlock(
+        "bash", "docker run --rm ovms-python:custom --pull --source_model Qwen/Qwen3-4B "
+        "--task text_generation --weight-format int8", 1))
+
+    assert len(commands) == 1
+    assert "--log_level DEBUG" in commands[0]
+
+
+def test_optimum_pull_diagnostics_preserve_explicit_log_level(tmp_path):
+    runner = DocumentationRunner(tmp_path)
+    runner.source_path = REPO_ROOT / "docs/pull_optimum_cli.md"
+    command = "ovms --pull --source_model Qwen/Qwen3-4B --log_level=INFO"
+    assert runner._prepare_command(command) == command
+    runner.source_path = REPO_ROOT / "README.md"
+    command = "ovms --pull --source_model Qwen/Qwen3-4B"
+    assert runner._prepare_command(command) == command
 
 
 def test_shell_state_survives_commands(tmp_path):

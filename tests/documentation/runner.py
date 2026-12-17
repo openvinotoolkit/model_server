@@ -18,6 +18,7 @@
 
 import json
 import csv
+import filecmp
 import os
 import re
 import shlex
@@ -572,22 +573,50 @@ class DocumentationRunner:
         url_index = next(index for index, token in enumerate(tokens) if "github.com/" in token)
         destination = tokens[url_index + 1].strip('"') if len(tokens) > url_index + 1 else "model_server"
         target = (self.cwd / destination).resolve()
+        def git_output(directory, *args):
+            return subprocess.run(["git", "-C", str(directory), *args], capture_output=True,
+                                  text=True, check=True, timeout=self.timeout).stdout
+        source_revision = git_output(REPO_ROOT, "rev-parse", "HEAD").strip()
+        source_files = set(git_output(REPO_ROOT, "ls-files", "-z").split("\0")) - {""}
         if target.exists():
             origin = subprocess.run(["git", "-C", str(target), "remote", "get-url", "origin"],
                                     capture_output=True, text=True, check=False).stdout.strip()
             if not origin or Path(origin).resolve() != REPO_ROOT:
                 raise AssertionError(f"Clone destination is not a staged local checkout: {target}")
-            return
+            target_revision = git_output(target, "rev-parse", "HEAD").strip()
+            target_files = set(git_output(target, "ls-files", "-z").split("\0")) - {""}
+            stale = source_revision != target_revision
+            for filename in source_files | target_files:
+                source_file = REPO_ROOT / filename
+                target_file = target / filename
+                if source_file.is_symlink() or target_file.is_symlink():
+                    same = (source_file.is_symlink() and target_file.is_symlink() and
+                            os.readlink(source_file) == os.readlink(target_file))
+                elif not source_file.is_file() and not target_file.is_file():
+                    same = True
+                else:
+                    same = (source_file.is_file() and target_file.is_file() and
+                            filecmp.cmp(source_file, target_file, shallow=False))
+                if not same:
+                    stale = True
+                    break
+            if stale:
+                raise AssertionError(f"Staged local checkout is stale: {target}; use a fresh --doc-work-dir")
+            return source_revision
         subprocess.run(["git", "clone", "--shared", "--no-hardlinks", str(REPO_ROOT), str(target)],
                        capture_output=True, text=True, check=True, timeout=self.timeout)
-        files = subprocess.run(["git", "ls-files", "-z"], cwd=REPO_ROOT, capture_output=True,
-                               text=True, check=True).stdout.split("\0")
-        for filename in files:
+        deleted = set(git_output(REPO_ROOT, "diff", "HEAD", "--diff-filter=D", "--name-only", "-z").split("\0")) - {""}
+        for filename in deleted:
+            target_file = target / filename
+            if target_file.is_file() or target_file.is_symlink():
+                target_file.unlink()
+        for filename in source_files:
             source = REPO_ROOT / filename
             if filename and source.is_file() and not source.is_symlink():
                 destination_file = target / filename
                 destination_file.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, destination_file)
+        return source_revision
 
     @staticmethod
     def _local_source(url):
@@ -817,6 +846,11 @@ class DocumentationRunner:
         if (re.search(r"\bdownload_ir_with_tokenizer\.py\b", command)
             and not re.search(r"(?:^|\s)--output_dir(?:\s|=)", command)):
             command += f' --output_dir "{self.work_dir / "models"}"'
+        if (self.source_path == REPO_ROOT / "docs/pull_optimum_cli.md" and
+                command.startswith(("ovms ", "ovms.exe ", "docker run ")) and
+                re.search(r"(?:^|\s)--pull(?:\s|$)", command) and
+                not re.search(r"(?:^|\s)--log_level(?:\s|=)", command)):
+            command += " --log_level DEBUG"
         if (command.startswith(("ovms ", "ovms.exe ", "docker run "))
             and re.search(r"--source_model(?:\s|=)", command)
             and "--target_device" not in command and "--config_path" not in command
@@ -993,8 +1027,10 @@ class DocumentationRunner:
                     raise ValueError("System installation commands require an isolated privileged host")
             if command.startswith("git clone ") and "github.com/openvinotoolkit/model_server" in command:
                 self.container_shell = None
-                self._stage_repository(command)
-                self._record_execution("COMMAND", command, "staged local repository", stdout=str(self.cwd))
+                revision = self._stage_repository(command)
+                print(f"Staged local repository from {REPO_ROOT} at {revision}")
+                self._record_execution("COMMAND", command, "staged local repository",
+                                       stdout=f"{REPO_ROOT} at {revision}")
                 continue
             if command.startswith("git clone ") and "intel-iot-devkit/sample-videos" in command and self.sample_video:
                 directory = self.cwd / "sample-videos"

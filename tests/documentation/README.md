@@ -96,6 +96,9 @@ configuration. Compiled OpenVINO caches are not shared. `--doc-work-dir` control
 logs and scratch space separately.
 
 Model-server clones and raw source downloads use this checkout, not GitHub main.
+Staged clones include tracked working-tree changes; add new files to Git before
+testing them. The runner reports the checkout revision and refuses to reuse a
+staged clone when the checkout has changed; use a fresh `--doc-work-dir` then.
 Demo Python installs are isolated under `tests/.venv/documentation-clients`.
 Use `--doc-client-python PATH` to select a different Python for a demo whose
 dependencies require it. The string-output demo selects Python 3.10 by default
