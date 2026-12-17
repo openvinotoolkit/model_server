@@ -23,9 +23,9 @@ namespace ovms {
 // Runs for all chat paths (LM and VLM) and must execute before ImageDecodingProcessor
 // and TextContentNormalizationProcessor so downstream processors and chat templates
 // see a null content instead of an empty array.
-class EmptyContentArrayNormalizationProcessor : public BaseInputProcessor {
+class EmptyContentArrayNormalizationProcessor : public BaseConversationInputProcessor {
 public:
-    absl::Status process(TextGenerationRequest& request, PipelineInput& pipelineInput) override;
+    absl::Status process(ConversationRequest& request, PipelineInput& pipelineInput) override;
 };
 
 }  // namespace ovms
