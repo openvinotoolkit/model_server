@@ -36,7 +36,7 @@ void LegacyExecutor::processRequest() {
     } else {
         SPDLOG_LOGGER_TRACE(llm_executor_logger, "Generation started");
         try {
-            requestExecutionContext->results = pipe->generate(requestExecutionContext->inputRequest.inputIds, requestExecutionContext->inputRequest.generationConfig, requestExecutionContext->textStreamer);
+            requestExecutionContext->results = pipe->generate(requestExecutionContext->pipelineInput.inputIds, requestExecutionContext->pipelineInput.generationConfig, requestExecutionContext->textStreamer);
             if (requestExecutionContext->textStreamer && requestExecutionContext->textStreamer->hadParserError()) {
                 requestExecutionContext->success = false;
             }

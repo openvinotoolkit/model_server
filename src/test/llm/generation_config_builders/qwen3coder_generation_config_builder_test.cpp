@@ -160,7 +160,7 @@ class Qwen3CoderToolGuidanceConfigTest : public ::testing::TestWithParam<Seriali
 TEST_P(Qwen3CoderToolGuidanceConfigTest, BuildsExpectedGrammarForInput) {
     const auto& testCase = GetParam();
     SCOPED_TRACE(testCase.name);
-    const OpenAIRequest request = makeToolGuidanceRequest(testCase.input);
+    const ConversationRequest request = makeToolGuidanceConversation(testCase.input);
 
     const std::string prompt = testCase.input.promptState == PromptState::OpenReasoning ? "<think>\n" : "";
     const auto context = testCase.input.promptState == PromptState::OpenReasoning
@@ -168,7 +168,7 @@ TEST_P(Qwen3CoderToolGuidanceConfigTest, BuildsExpectedGrammarForInput) {
                              : ModelGenerationContext{};
     const bool guidanceEnabled = testCase.input.serverGuidance == ServerGuidance::Enabled;
     GenerationConfigBuilder builder{{}, "qwen3coder", guidanceEnabled, DecodingMethod::STANDARD};
-    builder.configureStructuredGeneration(request, context, "qwen3");
+    builder.configureStructuredGeneration(request.options.guidance, getChatTemplateEnableThinking(request.chatHistory), PreparedToolInputs::fromChatHistory(request.chatHistory, request.options.toolCalling), context, "qwen3");
     expectGrammarJson(builder.getConfig(), testCase.expectedGrammarJson);
 }
 
@@ -176,30 +176,11 @@ INSTANTIATE_TEST_SUITE_P(ExplicitScenarios, Qwen3CoderToolGuidanceConfigTest,
     ::testing::ValuesIn(qwen3CoderGrammarCases),
     [](const ::testing::TestParamInfo<SerializedToolGrammarCase>& info) { return info.param.name; });
 
-struct ParameterlessSchemaCase {
-    const char* name;
-    ParsedSchemaPointer parsedSchemaPointer;
-};
-
-const std::vector<ParameterlessSchemaCase> parameterlessSchemaCases{
-    {"ParsedDocumentPointerPresent", ParsedSchemaPointer::Present},
-    {"ParsedDocumentPointerAbsent", ParsedSchemaPointer::Absent},
-};
-
-class Qwen3CoderParameterlessSchemaConfigTest : public ::testing::TestWithParam<ParameterlessSchemaCase> {};
-
-TEST_P(Qwen3CoderParameterlessSchemaConfigTest, UsesEmptyParameterBlock) {
-    const auto& testCase = GetParam();
-    SCOPED_TRACE(testCase.name);
-    rapidjson::Document schemaDoc;
-    schemaDoc.Parse(parameterlessFunctionSchema.c_str());
-    ASSERT_FALSE(schemaDoc.HasParseError());
-    OpenAIRequest request;
-    request.toolChoice = ToolChoiceMode::Required;
-    auto* parsedSchema = testCase.parsedSchemaPointer == ParsedSchemaPointer::Present ? &schemaDoc : nullptr;
-    request.toolNameSchemaMap.emplace("clock", ToolSchemaWrapper{parsedSchema, parameterlessFunctionSchema});
+TEST(Qwen3CoderParameterlessSchemaConfigTest, UsesEmptyParameterBlock) {
+    const ConversationRequest request = makeToolGuidanceConversation({ToolChoiceMode::Required, ServerGuidance::Disabled, PromptState::NotApplicable,
+        {{"clock", parameterlessFunctionSchema}}, {}});
     GenerationConfigBuilder builder{{}, "qwen3coder", false, DecodingMethod::STANDARD};
-    builder.configureStructuredGeneration(request, {}, "");
+    builder.configureStructuredGeneration(request.options.guidance, getChatTemplateEnableThinking(request.chatHistory), PreparedToolInputs::fromChatHistory(request.chatHistory, request.options.toolCalling), {}, "");
     expectGrammarJson(builder.getConfig(), R"json({
   "type": "triggered_tags",
   "triggers": ["<tool_call>"],
@@ -211,20 +192,14 @@ TEST_P(Qwen3CoderParameterlessSchemaConfigTest, UsesEmptyParameterBlock) {
   "at_least_one": true,
   "stop_after_first": false
 })json");
-    EXPECT_EQ(request.toolNameSchemaMap.at("clock").stringRepr, parameterlessFunctionSchema);
 }
-
-INSTANTIATE_TEST_SUITE_P(ParsedSchemaPointer, Qwen3CoderParameterlessSchemaConfigTest,
-    ::testing::ValuesIn(parameterlessSchemaCases),
-    [](const ::testing::TestParamInfo<ParameterlessSchemaCase>& info) { return info.param.name; });
 
 TEST(Qwen3CoderToolGuidanceConfigTest, EmptyPropertiesWithExtraConstraintsKeepSchemaConversion) {
     const std::string schema = R"({"type":"object","properties":{},"additionalProperties":false,"minProperties":1})";
-    OpenAIRequest request;
-    request.toolChoice = ToolChoiceMode::Required;
-    request.toolNameSchemaMap.emplace("clock", ToolSchemaWrapper{nullptr, schema});
+    const ConversationRequest request = makeToolGuidanceConversation({ToolChoiceMode::Required, ServerGuidance::Disabled, PromptState::NotApplicable,
+        {{"clock", schema}}, {}});
     GenerationConfigBuilder builder{{}, "qwen3coder", false, DecodingMethod::STANDARD};
-    builder.configureStructuredGeneration(request, {}, "");
+    builder.configureStructuredGeneration(request.options.guidance, getChatTemplateEnableThinking(request.chatHistory), PreparedToolInputs::fromChatHistory(request.chatHistory, request.options.toolCalling), {}, "");
     expectGrammarJson(builder.getConfig(), R"json({
   "type": "triggered_tags",
   "triggers": ["<tool_call>"],

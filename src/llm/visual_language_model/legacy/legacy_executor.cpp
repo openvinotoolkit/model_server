@@ -42,12 +42,12 @@ void VisualLanguageModelLegacyExecutor::processRequest() {
         SPDLOG_LOGGER_TRACE(llm_executor_logger, "Generation started");
         try {
             requestExecutionContext->results = pipe->generate(
-                requestExecutionContext->inputRequest.promptText,
-                requestExecutionContext->inputRequest.inputImages,
-                requestExecutionContext->inputRequest.inputVideos,
-                requestExecutionContext->inputRequest.inputAudios,
+                requestExecutionContext->pipelineInput.promptText,
+                requestExecutionContext->pipelineInput.inputImages,
+                requestExecutionContext->pipelineInput.inputVideos,
+                requestExecutionContext->pipelineInput.inputAudios,
                 {},
-                requestExecutionContext->inputRequest.generationConfig,
+                requestExecutionContext->pipelineInput.generationConfig,
                 requestExecutionContext->textStreamer);
             if (requestExecutionContext->textStreamer && requestExecutionContext->textStreamer->hadParserError()) {
                 requestExecutionContext->success = false;

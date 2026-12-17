@@ -21,7 +21,7 @@ Optional features copy the relevant artifacts from the full image and install
 the required system dependencies.
 
 Example:
-    python3 tools/docker_image_composer/compose.py --onnx --opencv -o ovms-custom:onnx
+    python3 compose.py --onnx --opencv -o ovms-custom:onnx
 """
 
 import argparse
@@ -32,7 +32,7 @@ import shlex
 import subprocess
 import sys
 
-REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+REPO_ROOT = os.path.abspath(os.path.dirname(__file__))
 DOCKERFILE_NAME = "Dockerfile.compose"
 GPU_DRIVERS_SCRIPT = "install_ubuntu_gpu_drivers.sh"
 LEVEL_ZERO_LOADER_SCRIPT = "install_ubuntu_level_zero_loader.sh"

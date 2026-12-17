@@ -58,11 +58,11 @@ absl::Status VisualLanguageModelServable::addRequestToPipeline(std::shared_ptr<C
     auto vlmExecutionContext = std::static_pointer_cast<VisualLanguageModelServableExecutionContext>(executionContext);
     vlmExecutionContext->generationHandle = properties->pipeline->add_request(
         currentRequestId++,  // to be removed from API?
-        vlmExecutionContext->inputRequest.promptText,
-        vlmExecutionContext->inputRequest.inputImages,
-        vlmExecutionContext->inputRequest.inputVideos,
-        vlmExecutionContext->inputRequest.inputAudios,
-        vlmExecutionContext->inputRequest.generationConfig);
+        vlmExecutionContext->pipelineInput.promptText,
+        vlmExecutionContext->pipelineInput.inputImages,
+        vlmExecutionContext->pipelineInput.inputVideos,
+        vlmExecutionContext->pipelineInput.inputAudios,
+        vlmExecutionContext->pipelineInput.generationConfig);
     return absl::OkStatus();
 }
 

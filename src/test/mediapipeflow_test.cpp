@@ -46,6 +46,7 @@
 
 #include "../config.hpp"
 #include "../grpcservermodule.hpp"
+#include "../http_frontend/http_graph_executor_impl.hpp"
 #include "../http_rest_api_handler.hpp"
 #include "../kfs_frontend/kfs_graph_executor_impl.hpp"
 #include "../kfs_frontend/kfs_grpc_inference_service.hpp"
@@ -4239,11 +4240,8 @@ TEST(MediapipeGraphQueueSizeDirective, EnvVarOVMS_GRAPH_QUEUE_OFF_NotSetDoesNotD
     EXPECT_GT(def.getMediapipeGraphConfig().getInitialQueueSize(), 0);
 }
 
-TEST(MediapipeGraphQueueSizeDirective, HttpLLMCalculatorWithoutExecutionContextDisablesQueue) {
-    // Old pbtxt files may have HttpLLMCalculator with queue enabled but missing
-    // LLM_NODE_EXECUTION_CONTEXTS side packet. This causes a crash when the queue
-    // reuses graph instances (Promise already satisfied). The fix should detect
-    // this and disable the queue with a warning instead of crashing at runtime.
+TEST(MediapipeGraphQueueSizeDirective, HttpLLMCalculatorWithoutExecutionContextKeepsQueue) {
+    // Old pbtxt files may miss LLM_NODE_EXECUTION_CONTEXTS; it is added on load so pooling stays enabled.
     EnvGuard guard;
     guard.unset("OVMS_GRAPH_QUEUE_OFF");
     static const char* LLM_WITHOUT_EXEC_CTX_PBTXT = R"(
@@ -4278,8 +4276,7 @@ node: {
     DummyMediapipeGraphDefinition def("test", mgc, LLM_WITHOUT_EXEC_CTX_PBTXT);
     ovms::ModelManager manager;
     def.validate(manager);
-    // Queue should be disabled regardless of later validation stages
-    EXPECT_EQ(def.getMediapipeGraphConfig().getInitialQueueSize(), 0);
+    EXPECT_EQ(def.getMediapipeGraphConfig().getInitialQueueSize(), 4);
 }
 
 TEST(MediapipeGraphQueueSizeDirective, HttpLLMCalculatorWithExecutionContextKeepsQueue) {
@@ -4321,6 +4318,37 @@ node: {
     def.validate(manager);
     // Queue should remain enabled when execution context side packet is present
     EXPECT_EQ(def.getMediapipeGraphConfig().getInitialQueueSize(), 4);
+}
+
+TEST(MediapipeGraphQueueSizeDirective, HttpLLMCalculatorExecutionContextSidePacketAddedOnce) {
+    static const char* PBTXT = R"(
+input_stream: "HTTP_REQUEST_PAYLOAD:input"
+output_stream: "HTTP_RESPONSE_PAYLOAD:output"
+node: {
+  name: "withoutContext"
+  calculator: "HttpLLMCalculator"
+  input_stream: "HTTP_REQUEST_PAYLOAD:input"
+  input_side_packet: "LLM_NODE_RESOURCES:llm"
+  output_stream: "HTTP_RESPONSE_PAYLOAD:output"
+}
+node: {
+  name: "withContext"
+  calculator: "HttpLLMCalculator"
+  input_stream: "HTTP_REQUEST_PAYLOAD:input"
+  input_side_packet: "LLM_NODE_RESOURCES:llm"
+  input_side_packet: "LLM_NODE_EXECUTION_CONTEXTS:llm_ctx"
+  output_stream: "HTTP_RESPONSE_PAYLOAD:output2"
+}
+)";
+    ovms::MediapipeGraphConfig mgc;
+    DummyMediapipeGraphDefinition def("test", mgc, PBTXT);
+    ASSERT_EQ(def.validateForConfigFileExistence(), ovms::StatusCode::OK);
+    ASSERT_EQ(def.validateForConfigLoadablenessPublic(), ovms::StatusCode::OK);
+    const auto& config = def.getConfigForTest();
+    ASSERT_EQ(config.node_size(), 2);
+    for (const auto& node : config.node()) {
+        EXPECT_EQ(std::count(node.input_side_packet().begin(), node.input_side_packet().end(), "LLM_NODE_EXECUTION_CONTEXTS:llm_ctx"), 1) << node.name();
+    }
 }
 
 // --- Graph queue reinit guard tests ---
@@ -4543,6 +4571,42 @@ TEST(MediapipeIdleUnloadGuard, CreateDefinitionLazyLoadRejectsDuplicate) {
 
     auto status2 = factory.createDefinition("dupGraph", mgc, metrics, manager, true);
     ASSERT_EQ(status2, ovms::StatusCode::PIPELINE_DEFINITION_ALREADY_EXIST);
+}
+
+TEST(HttpMediapipeSerialization, ValidStringPacket) {
+    std::string expected = "sample_response_data";
+    ::mediapipe::Packet packet = ::mediapipe::MakePacket<std::string>(expected);
+    std::string response;
+    auto status = ovms::onPacketReadySerializeImpl(
+        "1", "test_graph", "1", "out",
+        ovms::mediapipe_packet_type_enum::UNKNOWN,
+        packet,
+        response);
+    ASSERT_EQ(status, ovms::StatusCode::OK);
+    EXPECT_EQ(response, expected);
+}
+
+TEST(HttpMediapipeSerialization, EmptyPacketReturnsError) {
+    ::mediapipe::Packet emptyPacket;
+    std::string response = "previous_value";
+    auto status = ovms::onPacketReadySerializeImpl(
+        "1", "test_graph", "1", "out",
+        ovms::mediapipe_packet_type_enum::UNKNOWN,
+        emptyPacket,
+        response);
+    ASSERT_EQ(status, ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+    EXPECT_EQ(response, "previous_value");
+}
+
+TEST(HttpMediapipeSerialization, NonStringPacketReturnsErrorWithoutCrash) {
+    ::mediapipe::Packet intPacket = ::mediapipe::MakePacket<int>(42);
+    std::string response;
+    auto status = ovms::onPacketReadySerializeImpl(
+        "1", "test_graph", "1", "out",
+        ovms::mediapipe_packet_type_enum::UNKNOWN,
+        intPacket,
+        response);
+    ASSERT_EQ(status, ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
 }
 
 namespace mediapipe {

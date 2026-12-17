@@ -75,6 +75,7 @@ ovms_cc_test_library(
     srcs = ["//src:test/image_decoder_test.cpp"],
     deps = [
         ":image_decoder",
+        ":image_conversion",
         "//src:libovmsstatus",
         "//third_party:openvino",
         "@stb//:image",

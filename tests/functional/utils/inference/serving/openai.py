@@ -50,6 +50,7 @@ class OpenAIWrapper(LLMCommonWrapper):
     AVAILABLE_AUDIO_ENDPOINTS = [AUDIO_SPEECH, AUDIO_TRANSCRIPTIONS, AUDIO_TRANSLATIONS]
     AVAILABLE_AUDIO_TTS_ENDPOINTS = [AUDIO_SPEECH]
     AVAILABLE_AUDIO_ASR_ENDPOINTS = [AUDIO_TRANSCRIPTIONS, AUDIO_TRANSLATIONS]
+    AVAILABLE_AUDIO_STREAMING_ENDPOINTS = [AUDIO_TRANSCRIPTIONS]
 
     @staticmethod
     def prepare_body_dict(input_objects: dict, request_format=None, **kwargs):
@@ -154,6 +155,7 @@ class ChatCompletionsApi:
     CONTENT_TYPE = "type"
     CONTENT_TYPE_TEXT = "text"
     CONTENT_TYPE_IMAGE_URL = "image_url"
+    CONTENT_TYPE_VIDEO_URL = "video_url"
     TOOL_CALLS = "tool_calls"
     TOOL_CALL_ID = "tool_call_id"
     REASONING_CONTENT = "reasoning_content"
