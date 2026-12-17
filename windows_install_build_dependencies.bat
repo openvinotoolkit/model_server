@@ -199,6 +199,9 @@ IF "%OV_USE_BINARY%"=="0" (
 ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 ::::::::::::::::::::::: GENAI/OPENVINO install from ZIP - reinstalled per build trigger
 :: Set GENAI_PACKAGE_URL from versions.mk value (loaded above) if not already set by the environment
+:: Environment values taken verbatim from versions.mk may carry the "?= " operator prefix; strip it.
+if defined GENAI_PACKAGE_URL_WINDOWS set "GENAI_PACKAGE_URL_WINDOWS=!GENAI_PACKAGE_URL_WINDOWS:?= =!"
+if defined GENAI_PACKAGE_SHA256_WINDOWS set "GENAI_PACKAGE_SHA256_WINDOWS=!GENAI_PACKAGE_SHA256_WINDOWS:?= =!"
 if "%GENAI_PACKAGE_URL%"=="" (
     set "GENAI_PACKAGE_URL=%GENAI_PACKAGE_URL_WINDOWS%"
 )
