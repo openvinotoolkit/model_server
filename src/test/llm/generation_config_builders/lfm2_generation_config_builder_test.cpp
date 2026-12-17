@@ -238,6 +238,11 @@ constexpr std::string_view alternativeArgumentsSchema =
     R"({"type":"object","anyOf":[{"properties":{"city":{"type":"string"}}},{"properties":{"zip":{"type":"string"}}}]})";
 constexpr std::string_view unencodableArgumentNameSchema =
     R"({"type":"object","properties":{"a=b":{"type":"string"}},"required":["a=b"]})";
+// Inside the parameters schema the reference means the root string definition, not the property's own integer one.
+constexpr std::string_view shadowedDefinitionsSchema =
+    R"({"type":"object","properties":{"place":{"$ref":"#/$defs/T","$defs":{"T":{"type":"integer"}}}},"required":["place"],"$defs":{"T":{"type":"string"}}})";
+constexpr std::string_view wholeSchemaReferenceSchema =
+    R"({"type":"object","properties":{"child":{"$ref":"#"}},"required":["child"]})";
 
 ov::genai::GenerationConfig buildRequiredChoiceGrammar(std::string_view toolName, std::string_view schema) {
     const ConversationRequest request = makeToolGuidanceConversation({ToolChoiceMode::Required, ServerGuidance::Disabled, PromptState::NotApplicable,
@@ -368,7 +373,7 @@ TEST(Lfm2ArgumentGrammarTest, SchemaDefinitionsTravelWithEachArgument) {
 }
 
 TEST(Lfm2GrammarFailureTest, ExplicitChoicesRejectSchemasThatCannotBeEncoded) {
-    for (const std::string_view schema : {alternativeArgumentsSchema, unencodableArgumentNameSchema}) {
+    for (const std::string_view schema : {alternativeArgumentsSchema, unencodableArgumentNameSchema, shadowedDefinitionsSchema, wholeSchemaReferenceSchema}) {
         for (const auto choice : {ToolChoiceMode::Required, ToolChoiceMode::NamedFunction}) {
             const std::string_view selectedFunction = choice == ToolChoiceMode::NamedFunction ? "weather" : "";
             const ConversationRequest request = makeToolGuidanceConversation({choice, ServerGuidance::Disabled, PromptState::NotApplicable,

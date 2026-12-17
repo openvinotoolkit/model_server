@@ -46,6 +46,37 @@ bool isEncodableName(const std::string& name) {
     return !name.empty() && name.find_first_of("=,()[]{}\"' \t\r\n") == std::string::npos;
 }
 
+bool startsWith(const std::string& text, const std::string& prefix) {
+    return text.compare(0, prefix.size(), prefix) == 0;
+}
+
+// Local references resolve against the whole parameters schema; only those into root definitions survive extraction.
+bool hasLocalReferenceOutsideDefinitions(const rapidjson::Value& value) {
+    if (value.IsArray()) {
+        for (const auto& element : value.GetArray()) {
+            if (hasLocalReferenceOutsideDefinitions(element)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (!value.IsObject()) {
+        return false;
+    }
+    for (const auto& member : value.GetObject()) {
+        if (std::string(member.name.GetString()) == "$ref" && member.value.IsString()) {
+            const std::string reference = member.value.GetString();
+            if (startsWith(reference, "#") && !startsWith(reference, "#/$defs/") && !startsWith(reference, "#/definitions/")) {
+                return true;
+            }
+        }
+        if (hasLocalReferenceOutsideDefinitions(member.value)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::vector<Argument> getArguments(const std::string& toolName, const std::string& parametersSchema) {
     static const std::unordered_set<std::string> supportedKeywords{
         "type", "properties", "required", "additionalProperties", "title", "description", "$schema", "$id", "$defs", "definitions"};
@@ -62,6 +93,11 @@ std::vector<Argument> getArguments(const std::string& toolName, const std::strin
     }
     if (schema.HasMember("type") && !(schema["type"].IsString() && std::string(schema["type"].GetString()) == "object")) {
         throw std::invalid_argument("LFM2 tool guidance requires type \"object\"" + context);
+    }
+    for (const char* definitionsKeyword : {"$defs", "definitions"}) {
+        if (schema.HasMember(definitionsKeyword) && hasLocalReferenceOutsideDefinitions(schema[definitionsKeyword])) {
+            throw std::invalid_argument("LFM2 tool guidance cannot preserve local references in \"" + std::string(definitionsKeyword) + "\"" + context);
+        }
     }
     std::unordered_set<std::string> requiredNames;
     if (schema.HasMember("required")) {
@@ -96,10 +132,15 @@ std::vector<Argument> getArguments(const std::string& toolName, const std::strin
             if (!property.value.IsObject() && !property.value.IsTrue()) {
                 throw std::invalid_argument("LFM2 tool guidance requires a schema for argument \"" + name + "\"" + context);
             }
-            // Each value is constrained separately, so local $ref targets must travel with it.
-            for (const char* definitionsKeyword : {"$defs", "definitions"}) {
-                if (property.value.IsObject() && schema.HasMember(definitionsKeyword) && !property.value.HasMember(definitionsKeyword)) {
-                    property.value.AddMember(rapidjson::Value(definitionsKeyword, allocator), rapidjson::Value(schema[definitionsKeyword], allocator), allocator);
+            if (property.value.IsObject()) {
+                const bool redefinesReferenceRoot = property.value.HasMember("$defs") || property.value.HasMember("definitions") || property.value.HasMember("$id");
+                if (redefinesReferenceRoot || hasLocalReferenceOutsideDefinitions(property.value)) {
+                    throw std::invalid_argument("LFM2 tool guidance cannot preserve local references of argument \"" + name + "\"" + context);
+                }
+                for (const char* definitionsKeyword : {"$defs", "definitions"}) {
+                    if (schema.HasMember(definitionsKeyword)) {
+                        property.value.AddMember(rapidjson::Value(definitionsKeyword, allocator), rapidjson::Value(schema[definitionsKeyword], allocator), allocator);
+                    }
                 }
             }
             arguments.push_back({name, valueToString(property.value), required});
@@ -122,21 +163,29 @@ SOC::StructuralTag argumentEntry(const Argument& argument, bool followsAnotherAr
         SOC::JSONSchema(argument.valueSchema));
 }
 
-// Arguments follow declared order; optional ones before the first emitted argument add alternatives.
-SOC::StructuralTag argumentList(const std::vector<Argument>& arguments, size_t firstEmitted) {
-    if (firstEmitted == arguments.size()) {
-        return emptyMatch();
+// Arguments follow declared order; each optional argument before the first required one may start the call.
+SOC::StructuralTag argumentList(const std::vector<Argument>& arguments) {
+    const SOC::StructuralTag empty = emptyMatch();
+    std::vector<SOC::StructuralTag> followingEntries;
+    followingEntries.reserve(arguments.size());
+    for (const auto& argument : arguments) {
+        SOC::StructuralTag entry = argumentEntry(argument, true);
+        followingEntries.push_back(argument.required ? entry : SOC::StructuralTag(std::make_shared<SOC::Union>(entry, empty)));
     }
-    std::vector<SOC::StructuralTag> elements{argumentEntry(arguments[firstEmitted], false)};
-    for (size_t index = firstEmitted + 1; index < arguments.size(); ++index) {
-        SOC::StructuralTag entry = argumentEntry(arguments[index], true);
-        elements.push_back(arguments[index].required ? entry : SOC::StructuralTag(std::make_shared<SOC::Union>(entry, emptyMatch())));
+    const auto listStartingAt = [&](size_t first) {
+        std::vector<SOC::StructuralTag> elements{argumentEntry(arguments[first], false)};
+        elements.insert(elements.end(), followingEntries.begin() + first + 1, followingEntries.end());
+        return elements.size() == 1 ? elements.front() : SOC::StructuralTag(std::make_shared<SOC::Concat>(elements));
+    };
+    size_t firstRequired = 0;
+    while (firstRequired < arguments.size() && !arguments[firstRequired].required) {
+        ++firstRequired;
     }
-    SOC::StructuralTag list = elements.size() == 1 ? elements.front() : SOC::StructuralTag(std::make_shared<SOC::Concat>(elements));
-    if (arguments[firstEmitted].required) {
-        return list;
+    SOC::StructuralTag list = firstRequired == arguments.size() ? empty : listStartingAt(firstRequired);
+    for (size_t first = firstRequired; first-- > 0;) {
+        list = std::make_shared<SOC::Union>(listStartingAt(first), list);
     }
-    return std::make_shared<SOC::Union>(list, argumentList(arguments, firstEmitted + 1));
+    return list;
 }
 
 }  // namespace
@@ -150,7 +199,7 @@ void Lfm2GenerationConfigBuilder::applyToolGuidance(const PreparedToolInputs& re
         if (!isEncodableName(name)) {
             throw std::invalid_argument("LFM2 tool guidance cannot encode tool name \"" + name + "\"");
         }
-        calls->tags.emplace_back(name + "(", argumentList(getArguments(name, schema), 0), ")");
+        calls->tags.emplace_back(name + "(", argumentList(getArguments(name, schema)), ")");
     }
     auto tags = std::make_shared<SOC::TriggeredTags>();
     tags->triggers.push_back(TOOL_CALL_START_TAG);
