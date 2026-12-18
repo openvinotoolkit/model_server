@@ -212,8 +212,14 @@ RUN if [ "$ov_use_binary" != "1" ] || [ -z "$DLDT_PACKAGE_URL" ]; then exit 0; f
     echo "$DLDT_PACKAGE_SHA256  openvino_genai.tar.gz" | sha256sum -c - && \
     mkdir /opt/intel && \
     tar -zxf openvino_genai.tar.gz -C /opt/intel && \
-    ln -s /opt/intel/*openvino_genai* /opt/intel/openvino && \
-    ln -s /opt/intel/*openvino_genai* /opt/intel/openvino_2026
+    genai_dir=$(find /opt/intel -mindepth 1 -maxdepth 1 -type d -name '*openvino_genai*' -print -quit) && \
+    if [ -n "$genai_dir" ]; then \
+        ln -s "$genai_dir" /opt/intel/openvino; \
+    else \
+        mkdir -p /opt/intel/openvino && \
+        find /opt/intel -mindepth 1 -maxdepth 1 ! -path /opt/intel/openvino -exec mv -t /opt/intel/openvino -- {} +; \
+    fi && \
+    ln -s /opt/intel/openvino /opt/intel/openvino_2026
 
 WORKDIR /
 # install sample apps including benchmark_app
