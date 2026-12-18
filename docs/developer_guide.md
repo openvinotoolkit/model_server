@@ -464,6 +464,8 @@ make run_unit_tests RUN_GPU_TESTS=1
 
 For a focused GPU test, add `--test_env RUN_GPU_TESTS=1` to the Bazel test command inside the GPU-enabled build container. Tests requiring an Intel Data Center GPU need suitable hardware. VA API unit tests are skipped for Red Hat builds.
 
+For `SystemInfo.GpuMemoryHardware` on hardware with known working memory telemetry, also pass `--test_env REQUIRE_GPU_MEMORY_TELEMETRY=1` to require usable and stable readings.
+
 ### Full Release Builds
 
 Build packaged artifacts and release images only when needed for deployment or container-based tests. Run on the Linux host:
