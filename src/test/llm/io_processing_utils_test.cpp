@@ -49,6 +49,11 @@ TEST(FindInStringTest, EscapedDoubleQuoteDoesNotCloseQuoting) {
     EXPECT_EQ(findInStringRespectingSpecialChars(R"("a\"b", c)", ",", 0), 6u);
 }
 
+TEST(FindInStringTest, EscapedBackslashBeforeQuoteClosesQuoting) {
+    EXPECT_EQ(findInStringRespectingSpecialChars(R"("a\\", c)", ",", 0), 5u);
+    EXPECT_EQ(findInStringRespectingSpecialChars(R"("a\\\"", c)", ",", 0), 7u);
+}
+
 TEST(FindInStringTest, SingleQuoteInsideDoubleQuoteIsIgnored) {
     // Single quotes inside "..." must not affect singleQuoteDepth; comma at 6.
     EXPECT_EQ(findInStringRespectingSpecialChars(R"("it's", b)", ",", 0), 6u);
