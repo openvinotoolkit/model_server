@@ -222,15 +222,15 @@ void queryMemory(GpuMemoryInfo& info, zes_device_handle_t device, const detail::
         zes_mem_state_t state{};
         state.stype = ZES_STRUCTURE_TYPE_MEM_STATE;
         state.free = std::numeric_limits<uint64_t>::max();
-    #ifdef _WIN32
+#ifdef _WIN32
         static std::mutex memoryStateMutex;
         {
             std::lock_guard<std::mutex> lock(memoryStateMutex);
             result = api.memoryState(module, &state);
         }
-    #else
+#else
         result = api.memoryState(module, &state);
-    #endif
+#endif
         if (result != ZE_RESULT_SUCCESS) {
             freeKnown = false;
             recordFailure(result, "zesMemoryGetState");
