@@ -390,6 +390,16 @@ Status MediapipeGraphDefinition::validate(const ServableNameChecker& checker) {
         return status;
     }
 
+    struct InitializedResourcesGuard {
+        MediapipeGraphDefinition& definition;
+        const bool& passed;
+        ~InitializedResourcesGuard() {
+            if (!passed) {
+                definition.queue.reset();
+                definition.sidePacketMaps->clear();
+            }
+        }
+    } resourcesGuard{*this, notifier.passed};
     status = this->initializeNodes();
     if (!status.ok()) {
         SPDLOG_LOGGER_ERROR(modelmanager_logger, "Mediapipe validation failed at stage initializeNodes for graph: {} status: {}", getName(), status.string());
