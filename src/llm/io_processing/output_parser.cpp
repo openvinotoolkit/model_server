@@ -27,6 +27,8 @@
 #include "gptoss/content_parser.hpp"
 #include "qwen3/reasoning_parser.hpp"
 #include "qwen3coder/qwen3coder_tool_parser.hpp"
+#include "qwen4/qwen4_tool_parser.hpp"
+#include "qwen4/qwen4_reasoning_parser.hpp"
 #include "devstral/tool_parser.hpp"
 #include "devstral/devstral_reasoning_parser.hpp"
 #include "gemma4/gemma4_reasoning_parser.hpp"
@@ -219,6 +221,8 @@ OutputParser::OutputParser(ov::genai::Tokenizer& tokenizer, const std::string& t
         toolParser = std::make_unique<GptOssToolParser>(tokenizer, std::nullopt, generationContext);
     } else if (toolParserName == "qwen3coder") {
         toolParser = std::make_unique<Qwen3CoderToolParser>(tokenizer, toolNameSchemaMap, std::nullopt, generationContext);
+    } else if (toolParserName == "qwen4") {
+        toolParser = std::make_unique<Qwen4ToolParser>(tokenizer, toolNameSchemaMap, std::nullopt, generationContext);
     } else if (toolParserName == "devstral") {
         toolParser = std::make_unique<DevstralToolParser>(tokenizer, toolNameSchemaMap, std::nullopt, generationContext);
     } else if (toolParserName == "lfm2") {
@@ -236,6 +240,8 @@ OutputParser::OutputParser(ov::genai::Tokenizer& tokenizer, const std::string& t
 
     if (reasoningParserName == "qwen3") {
         reasoningParser = std::make_unique<Qwen3ReasoningParser>(tokenizer, std::nullopt, generationContext);
+    } else if (reasoningParserName == "qwen4") {
+        reasoningParser = std::make_unique<Qwen4ReasoningParser>(tokenizer, std::nullopt, generationContext);
     } else if (reasoningParserName == "gemma4") {
         reasoningParser = std::make_unique<Gemma4ReasoningParser>(tokenizer, std::nullopt, generationContext);
     } else if (reasoningParserName == "gptoss") {
