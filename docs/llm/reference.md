@@ -336,7 +336,9 @@ Tool guidance is available for the `hermes3`, `llama3`, `phi4`, `devstral`,
 > function's `properties` are declared, with JSON-formatted values. Parameter
 > schemas that use keywords other than `type`, `properties`, `required`,
 > `additionalProperties` and `$defs`/`definitions` at the top level cannot be
-> enforced.
+> enforced. Each optional argument declared before the first required one adds
+> a grammar alternative, so tools with many such arguments (more than 44 when
+> none is required) cannot be enforced either.
 
 > NOTE: Enabling tool guided generation with `gptoss` parser has significant impact on performance.
 > Harmony format, native to GPT OSS, is guided by complex grammar which compilation time is longer than others.

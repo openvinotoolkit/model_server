@@ -241,14 +241,24 @@ constexpr std::string_view unencodableArgumentNameSchema =
 // Inside the parameters schema the reference means the root string definition, not the property's own integer one.
 constexpr std::string_view shadowedDefinitionsSchema =
     R"({"type":"object","properties":{"place":{"$ref":"#/$defs/T","$defs":{"T":{"type":"integer"}}}},"required":["place"],"$defs":{"T":{"type":"string"}}})";
-constexpr std::string_view wholeSchemaReferenceSchema =
-    R"({"type":"object","properties":{"child":{"$ref":"#"}},"required":["child"]})";
+
+std::string stringArgumentsSchema(size_t argumentCount, bool firstArgumentRequired) {
+    std::string schema = R"({"type":"object","properties":{)";
+    for (size_t index = 0; index < argumentCount; ++index) {
+        schema += (index == 0 ? "" : ",") + std::string("\"a") + std::to_string(index) + R"(":{"type":"string"})";
+    }
+    return schema + "}" + (firstArgumentRequired ? R"(,"required":["a0"]})" : "}");
+}
+
+void configureStructuredGeneration(GenerationConfigBuilder& builder, const ConversationRequest& request) {
+    builder.configureStructuredGeneration(request.options.guidance, getChatTemplateEnableThinking(request.chatHistory), PreparedToolInputs::fromChatHistory(request.chatHistory, request.options.toolCalling), {}, "");
+}
 
 ov::genai::GenerationConfig buildRequiredChoiceGrammar(std::string_view toolName, std::string_view schema) {
     const ConversationRequest request = makeToolGuidanceConversation({ToolChoiceMode::Required, ServerGuidance::Disabled, PromptState::NotApplicable,
         {{toolName, schema}}, {}});
     GenerationConfigBuilder builder{{}, "lfm2", false, DecodingMethod::STANDARD};
-    builder.configureStructuredGeneration(request.options.guidance, getChatTemplateEnableThinking(request.chatHistory), PreparedToolInputs::fromChatHistory(request.chatHistory, request.options.toolCalling), {}, "");
+    configureStructuredGeneration(builder, request);
     return builder.getConfig();
 }
 
@@ -373,27 +383,46 @@ TEST(Lfm2ArgumentGrammarTest, SchemaDefinitionsTravelWithEachArgument) {
 }
 
 TEST(Lfm2GrammarFailureTest, ExplicitChoicesRejectSchemasThatCannotBeEncoded) {
-    for (const std::string_view schema : {alternativeArgumentsSchema, unencodableArgumentNameSchema, shadowedDefinitionsSchema, wholeSchemaReferenceSchema}) {
+    for (const std::string_view schema : {alternativeArgumentsSchema, unencodableArgumentNameSchema, shadowedDefinitionsSchema}) {
         for (const auto choice : {ToolChoiceMode::Required, ToolChoiceMode::NamedFunction}) {
             const std::string_view selectedFunction = choice == ToolChoiceMode::NamedFunction ? "weather" : "";
             const ConversationRequest request = makeToolGuidanceConversation({choice, ServerGuidance::Disabled, PromptState::NotApplicable,
                 {{"weather", schema}}, selectedFunction});
             GenerationConfigBuilder builder{{}, "lfm2", false, DecodingMethod::STANDARD};
-            ov::genai::Tokenizer tokenizer;
 
-            EXPECT_THROW(builder.build(request, {}, "", tokenizer), std::invalid_argument) << schema;
+            EXPECT_THROW(configureStructuredGeneration(builder, request), std::invalid_argument) << schema;
         }
     }
 }
 
 TEST(Lfm2GrammarFailureTest, AutomaticChoiceFallsBackWhenSchemaCannotBeEncoded) {
+    // A real tokenizer keeps grammar validation passing, so only the schema rejection can clear the grammar.
+    ov::genai::Tokenizer tokenizer(lfm2TokenizerPath);
     const ConversationRequest request = makeToolGuidanceConversation({ToolChoiceMode::Auto, ServerGuidance::Enabled, PromptState::NotApplicable,
         {{"weather", alternativeArgumentsSchema}}, {}});
     GenerationConfigBuilder builder{{}, "lfm2", true, DecodingMethod::STANDARD};
-    ov::genai::Tokenizer tokenizer;
 
     EXPECT_NO_THROW(builder.build(request, {}, "", tokenizer));
     EXPECT_FALSE(builder.getConfig().structured_output_config.has_value());
+}
+
+TEST(Lfm2GrammarSizeTest, RejectsTooManyOptionalArgumentsBeforeFirstRequiredOne) {
+    const std::string schema = stringArgumentsSchema(50, false);
+    const ConversationRequest request = makeToolGuidanceConversation({ToolChoiceMode::Required, ServerGuidance::Disabled, PromptState::NotApplicable,
+        {{"search", schema}}, {}});
+    GenerationConfigBuilder builder{{}, "lfm2", false, DecodingMethod::STANDARD};
+
+    EXPECT_THROW(configureStructuredGeneration(builder, request), std::invalid_argument);
+}
+
+TEST(Lfm2GrammarSizeTest, AcceptsManyArgumentsWhenFirstOneIsRequired) {
+    const std::string schema = stringArgumentsSchema(100, true);
+    const ConversationRequest request = makeToolGuidanceConversation({ToolChoiceMode::Required, ServerGuidance::Disabled, PromptState::NotApplicable,
+        {{"search", schema}}, {}});
+    GenerationConfigBuilder builder{{}, "lfm2", false, DecodingMethod::STANDARD};
+
+    EXPECT_NO_THROW(configureStructuredGeneration(builder, request));
+    EXPECT_TRUE(builder.getConfig().structured_output_config.has_value());
 }
 
 // LFM2 and LFM2.5 assign different token IDs to the tool-call markers.

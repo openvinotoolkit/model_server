@@ -320,6 +320,18 @@ TEST_F(LFM2OutputParserTest, ParseToolCallWithStringWithSingleQuotesArguments) {
     }
 }
 
+// Tool-guided generation writes argument values as JSON; apostrophes inside containers must survive.
+TEST_F(LFM2OutputParserTest, ParseToolCallWithApostrophesInsideJsonArrayAndObject) {
+    std::string input = R"(<|tool_call_start|>[note(tags=["it's", "ok"], meta={"text": "it's"})]<|tool_call_end|>)";
+    auto generatedTensor = lfm2Tokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
+    std::vector<int64_t> generatedTokens(generatedTensor.data<int64_t>(), generatedTensor.data<int64_t>() + generatedTensor.get_size());
+    ParsedOutput parsedOutput = ovms::test::parseWithStreamer(*lfm2Tokenizer, *outputParserWithRegularToolParsing, generatedTokens, true, true);
+
+    ASSERT_EQ(parsedOutput.toolCalls.size(), 1);
+    EXPECT_EQ(parsedOutput.toolCalls[0].name, "note");
+    EXPECT_EQ(parsedOutput.toolCalls[0].arguments, R"({"tags":["it's","ok"],"meta":{"text":"it's"}})");
+}
+
 TEST_F(LFM2OutputParserTest, ParseToolCallOutputWithThreeToolCalls) {
     std::string inputWithProperClosure = "<|tool_call_start|>[example_tool(arg1=\"value1\", arg2=42)]<|tool_call_end|>"
                                          "<|tool_call_start|>[another_tool(param1=\"data\", param2=true)]<|tool_call_end|>"
