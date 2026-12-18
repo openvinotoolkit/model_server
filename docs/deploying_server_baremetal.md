@@ -114,20 +114,22 @@ when using either Python feature; delete it only if neither feature is needed.
 :::{tab-item} Ubuntu 24.04
 :sync: ubuntu-24-04
 
-Install Python 3.12, its shared library, and Jinja2 from the system packages:
+Install the Python 3.12 runtime and Jinja2 from the system packages:
 
 ```bash
-sudo apt install -y python3 libpython3.12 python3-jinja2
+sudo apt update
+sudo apt install -y python3 python3-jinja2
 ```
 
 :::
 :::{tab-item} Ubuntu 26.04
 :sync: ubuntu-26-04
 
-Install Python 3.14, its shared library, and Jinja2 from the system packages:
+Install the Python 3.14 runtime and Jinja2 from the system packages:
 
 ```bash
-sudo apt install -y python3 libpython3.14 python3-jinja2
+sudo apt update
+sudo apt install -y python3 python3-jinja2
 ```
 
 :::

@@ -16,14 +16,32 @@
 
 cmake_minimum_required(VERSION 3.17)
 
+project(kserve-client-samples LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+list(APPEND CMAKE_PREFIX_PATH
+    "${TRITON_CLIENT_INSTALL_PREFIX}"
+    "${TRITON_THIRD_PARTY_INSTALL_PREFIX}/protobuf"
+    "${TRITON_THIRD_PARTY_INSTALL_PREFIX}/absl"
+    "${TRITON_THIRD_PARTY_INSTALL_PREFIX}/grpc"
+    "${TRITON_THIRD_PARTY_INSTALL_PREFIX}/re2"
+    "${TRITON_THIRD_PARTY_INSTALL_PREFIX}/c-ares"
+    "${TRITON_THIRD_PARTY_INSTALL_PREFIX}/curl")
+find_package(Threads REQUIRED)
+find_package(Protobuf CONFIG REQUIRED)
+find_package(gRPC CONFIG REQUIRED)
+find_package(CURL REQUIRED)
+find_package(TritonCommon CONFIG REQUIRED)
+find_package(TritonClient CONFIG REQUIRED)
+include_directories("${CXXOPTS_INCLUDE_DIR}")
+
 function(sample sample_name)
     add_executable(grpc_${sample_name} grpc_${sample_name}.cpp)
-    add_dependencies(grpc_${sample_name} cc-clients)
-    target_link_libraries(grpc_${sample_name} grpcclient libprotobuf.a)
+    target_link_libraries(grpc_${sample_name} TritonClient::grpcclient_static)
 
     add_executable(http_${sample_name} http_${sample_name}.cpp)
-    add_dependencies(http_${sample_name} cc-clients)
-    target_link_libraries(http_${sample_name} httpclient)
+    target_link_libraries(http_${sample_name} TritonClient::httpclient)
 endfunction()
 
 sample(infer_dummy)

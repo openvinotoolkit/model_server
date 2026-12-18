@@ -43,7 +43,25 @@ Combine flags as needed. If the source executable depends on Python or OpenCV, t
 - `--output-name` or `-o` sets the resulting image name; the default is `ovms-custom`.
 - `--base-image` overrides the base image selected from the source image.
 - `--gpu-driver-version` selects the version passed to the GPU driver installer.
+- `--python_requrements` accepts a local requirements file or an HTTP(S) URL and adds a Python dependency layer. It implies `--python`; `--python_requirements` is also accepted.
 - `--work-dir` selects the generated Dockerfile and build context directory; the default is the current directory.
 - `--dry-run` inspects the source image and generates `Dockerfile.compose` without building the image.
 
 Run `python3 compose.py --help` for the full option list.
+
+## Extra Python Dependencies
+
+Build an image for Python custom nodes or runtime model conversion with
+`optimum-cli`:
+
+```bash
+python3 compose.py --full-image openvino/model_server:weekly --onnx \
+    --python_requrements https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/python_demos/requirements.txt \
+    --output-name ovms-python:custom --work-dir .compose-python
+```
+
+The layer installs the interpreter matching OVMS's Python runtime and places
+packages in `/ovms/python_deps`. Installed commands such as `optimum-cli` are
+available on `PATH`. Requirements must support that Python version. For a local
+file, pass its path instead of the URL; the composer copies it into the build
+context. Add `--gpu` or other feature flags when the deployment needs them.

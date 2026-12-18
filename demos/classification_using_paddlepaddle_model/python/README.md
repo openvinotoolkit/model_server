@@ -31,7 +31,7 @@ python download_model.py
 Deploy OVMS with vehicles analysis pipeline using the following command:
 
 ```bash
-docker run -p 9000:9000 -d -v ${PWD}/model:/models openvino/model_server --port 9000 --model_path /models --model_name mobilenet --shape "(1,3,-1,-1)"
+docker run -p 9000:9000 -d -v ${PWD}/model:/models openvino/model_server:latest --port 9000 --model_path /models --model_name mobilenet --shape "(1,3,-1,-1)"
 ```
 :::
 :::{dropdown} **Deploying on Bare Metal**
@@ -59,11 +59,11 @@ python classification_using_paddlepaddle_model.py --grpc_port 9000 --image_input
 Exemplary result of running the demo:
 
 ```console
-probability: 0.74 => Labrador_retriever
+probability: 0.76 => Labrador_retriever
 probability: 0.05 => Staffordshire_bullterrier
 probability: 0.05 => flat-coated_retriever
 probability: 0.03 => kelpie
-probability: 0.01 => schipperke
+probability: 0.01 => pug
 ```
 
 ![Coco](../../common/static/images/coco.jpg)

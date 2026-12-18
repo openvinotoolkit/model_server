@@ -25,8 +25,39 @@ This guide shows how to interact with KServe API endpoints on both gRPC and HTTP
 ## Before you run the samples
 
 ## Install necessary packages
+
+The current Triton client requires CMake 3.31.8 or newer. Install it in a Python
+virtual environment so an older system CMake does not take precedence.
+
+```bash
+sudo apt-get update
+sudo apt-get install build-essential libssl-dev zlib1g-dev git python3 python3-pip python3-venv
 ```
-apt-get update && apt-get install cmake build-essential libssl-dev zlib1g-dev git rapidjson-dev python3
+
+Omit `sudo` when running as root.
+
+Install the required CMake version in an isolated environment:
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+pip install "cmake>=3.31.8"
+```
+
+Install a fixed RapidJSON revision into a local prefix. The RapidJSON 1.1.0
+headers provided by some distributions fail to compile with current compilers.
+`RapidJSON_ROOT` makes Triton's nested CMake build use these headers and their
+`RapidJSONConfig.cmake` instead of the system package. `CPLUS_INCLUDE_PATH`
+also supplies the headers because Triton expects a different include-variable
+name than upstream RapidJSON exports:
+
+```bash
+git clone https://github.com/Tencent/rapidjson.git
+git -C rapidjson checkout 297637bc0a0f00dc504dbc1a47ebdaa577f8ae19
+cmake -S rapidjson -B rapidjson/build -DRAPIDJSON_BUILD_DOC=OFF -DRAPIDJSON_BUILD_EXAMPLES=OFF -DRAPIDJSON_BUILD_TESTS=OFF -DCMAKE_INSTALL_PREFIX="${PWD}/rapidjson/install"
+cmake --install rapidjson/build
+export RapidJSON_ROOT="${PWD}/rapidjson/install"
+export CPLUS_INCLUDE_PATH="${RapidJSON_ROOT}/include${CPLUS_INCLUDE_PATH:+:${CPLUS_INCLUDE_PATH}}"
 ```
 
 ### Clone OpenVINO&trade; Model Server GitHub repository and go to the top directory.
@@ -43,7 +74,7 @@ docker run --rm -d -v $(pwd)/src/test/dummy:/models -p 9000:9000 -p 8000:8000 op
 ### Build client library and samples
 ```Bash
 cd client/cpp/kserve-api
-cmake . && make
+cmake . && cmake --build . --parallel "$(nproc)"
 cd samples
 ```
 
@@ -449,11 +480,11 @@ curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.x
 
 ### Start the Model Server Container with Resnet Model
 ```Bash
-docker run --rm -d -u $(id -u) -v ${HOME}/models:/models -p 9000:9000 \
+docker run --rm -d -u $(id -u) -v ${HOME}/models:/models -p 9000:9000 -p 8000:8000 \
   openvino/model_server:latest \
   --model_name resnet --model_path /models/resnet50.xml --batch_size 1 \
   --mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" \
-  --port 9000
+  --port 9000 --rest_port 8000
 ```
 
 Once you finish above steps, you are ready to run the samples.

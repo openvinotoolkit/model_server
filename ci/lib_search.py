@@ -213,6 +213,7 @@ def check_dir(start_dir):
         'ovms_strip.diff',
         "demos/integration_with_OpenHands/docker-compose.template.yml",
         "demos/integration_with_OpenHands/scripts/deploy_model_ovms.sh",
+        "pytest.ini",
         ]
 
     for (d_path, dir_names, file_set) in os.walk(start_dir):

@@ -34,6 +34,7 @@ docker run --rm -p 8000:8000 \
   --user $(id -u):$(id -g) -v ${HOME}/models:/models:rw \
   openvino/model_server:latest \
   --source_model OpenVINO/Qwen3-4B-int4-ov \
+  --task text_generation \
   --model_repository_path /models \
   --rest_port 8000
 ```
@@ -42,7 +43,7 @@ docker run --rm -p 8000:8000 \
 **On Windows (binary package):**
 ```bat
 mkdir c:\models
-ovms.exe --source_model OpenVINO/Qwen3-4B-int4-ov --model_repository_path c:\models --rest_port 8000
+ovms.exe --source_model OpenVINO/Qwen3-4B-int4-ov --task text_generation --model_repository_path c:\models --rest_port 8000
 ```
 
 **Query the model:**

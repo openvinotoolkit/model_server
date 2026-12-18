@@ -28,13 +28,29 @@ curl -L https://storage.openvinotoolkit.org/repositories/open_model_zoo/2022.1/m
 curl -L https://storage.openvinotoolkit.org/repositories/open_model_zoo/2022.1/models_bin/3/face-detection-retail-0004/FP32/face-detection-retail-0004.xml -o models/face_detection/1/face-detection-retail-0004.xml
 ```
 
+On Windows:
+
+```bat
+git clone https://github.com/openvinotoolkit/model_server.git
+cd model_server
+mkdir models\face_detection\1
+curl -L https://storage.openvinotoolkit.org/repositories/open_model_zoo/2022.1/models_bin/3/face-detection-retail-0004/FP32/face-detection-retail-0004.bin -o models/face_detection/1/face-detection-retail-0004.bin
+curl -L https://storage.openvinotoolkit.org/repositories/open_model_zoo/2022.1/models_bin/3/face-detection-retail-0004/FP32/face-detection-retail-0004.xml -o models/face_detection/1/face-detection-retail-0004.xml
+```
+
 Start the server with dynamic height and width:
 
 ```bash
 docker pull openvino/model_server:latest
 docker run --rm -d -v "$(pwd)/models:/models" -p 9000:9000 \
 	openvino/model_server:latest --model_name face-detection \
-	--model_path /models/face_detection --shape "(1,3,-1,-1)" --port 9000
+	--model_path /models/face_detection --shape "(1,3,-1,-1)" --port 9000 --target_device CPU
+```
+
+On Windows:
+
+```bat
+ovms --model_name face-detection --model_path models/face_detection --shape "(1,3,-1,-1)" --port 9000 --target_device CPU
 ```
 
 Run the [face detection client](../demos/face_detection/python/face_detection.py) with two different input sizes:
@@ -43,6 +59,17 @@ Run the [face detection client](../demos/face_detection/python/face_detection.py
 cd demos/face_detection/python
 pip install -r ../../common/python/requirements.txt
 mkdir results_500x500 results_600x400
+python face_detection.py --grpc_port 9000 --width 500 --height 500 --input_images_dir ../../common/static/images/people --output_dir results_500x500
+python face_detection.py --grpc_port 9000 --width 600 --height 400 --input_images_dir ../../common/static/images/people --output_dir results_600x400
+```
+
+On Windows, open a separate command prompt in the `model_server` directory:
+
+```bat
+cd demos\face_detection\python
+pip install -r ../../common/python/requirements.txt
+mkdir results_500x500
+mkdir results_600x400
 python face_detection.py --grpc_port 9000 --width 500 --height 500 --input_images_dir ../../common/static/images/people --output_dir results_500x500
 python face_detection.py --grpc_port 9000 --width 600 --height 400 --input_images_dir ../../common/static/images/people --output_dir results_600x400
 ```

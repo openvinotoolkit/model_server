@@ -31,6 +31,7 @@ import shutil
 import shlex
 import subprocess
 import sys
+from urllib.parse import urlsplit
 
 REPO_ROOT = os.path.abspath(os.path.dirname(__file__))
 DOCKERFILE_NAME = "Dockerfile.compose"
@@ -196,6 +197,21 @@ ENV PATH="$PATH:/ovms/bin"
     if flags.python:
         df += "ENV PYTHONPATH=/ovms/lib/python:/ovms/python_deps\n"
 
+    if flags.python_requirements:
+        requirements = flags.python_requirements
+        if urlsplit(requirements).scheme not in {"http", "https"}:
+            df += "COPY python-requirements.txt /tmp/ovms-python-requirements.txt\n"
+            requirements = "/tmp/ovms-python-requirements.txt"
+        df += """
+RUN apt-get update && apt-get install -y --no-install-recommends python{version} python{version}-venv git && \\
+    apt-get clean && rm -rf /var/lib/apt/lists/*
+RUN python{version} -m venv /opt/ovms-python && \\
+    BUILD_CUDA_EXT=0 /opt/ovms-python/bin/python -m pip install --no-cache-dir --upgrade --target /ovms/python_deps --requirement {requirements} && \\
+    rm -f /tmp/ovms-python-requirements.txt
+ENV PATH="/opt/ovms-python/bin:/ovms/python_deps/bin:$PATH"
+ENV PYTHONPATH=/ovms/lib/python:/ovms/python_deps:/usr/lib/python{version}/lib-dynload
+""".format(version=info["python_version"], requirements=shlex.quote(requirements))
+
     df += """LABEL supported-devices="CPU=1 GPU={gpu} NPU={npu}"
 LABEL base-image={base}
 LABEL full-image={full}
@@ -219,6 +235,8 @@ def main():
     parser.add_argument("--npu", action="store_true", help="Adds Intel NPU support, compiler, and drivers (about +300 MB).")
     parser.add_argument("--opencv", action="store_true", help="Keeps upstream OpenCV shared libraries (about +50 MB).")
     parser.add_argument("--python", action="store_true", help="Adds Python runtime and custom-node support (about +95 MB).")
+    parser.add_argument("--python_requrements", "--python_requirements", dest="python_requirements",
+                        help="Local requirements file or HTTP(S) URL to install in an extra image layer; implies --python.")
     parser.add_argument("--tensorflow", action="store_true", help="Enables TensorFlow and TensorFlow Lite model loading (about +5 MB).")
     parser.add_argument("--paddle", action="store_true", help="Enables PaddlePaddle model loading (about +2 MB).")
     parser.add_argument("--onnx", action="store_true", help="Enables ONNX model loading (about +5 MB).")
@@ -227,6 +245,12 @@ def main():
     parser.add_argument("--skip-pull", action="store_true", help="Do not pull the full image.")
     parser.add_argument("--dry-run", action="store_true", help="Only generate {}, do not build the image.".format(DOCKERFILE_NAME))
     flags = parser.parse_args()
+
+    if flags.python_requirements:
+        flags.python = True
+        if (urlsplit(flags.python_requirements).scheme not in {"http", "https"}
+                and not os.path.isfile(flags.python_requirements)):
+            parser.error("Python requirements must be an existing file or an HTTP(S) URL")
 
     info = inspect_full_image(flags.full_image, flags.skip_pull)
     log("full image OS: {} {}, python: {}".format(info["os_id"], info["os_version"], info["python_version"]))
@@ -254,6 +278,11 @@ def main():
         dst = os.path.join(flags.work_dir, script)
         if not (os.path.exists(dst) and os.path.samefile(src, dst)):
             shutil.copy(src, dst)
+
+    if flags.python_requirements and urlsplit(flags.python_requirements).scheme not in {"http", "https"}:
+        destination = os.path.join(flags.work_dir, "python-requirements.txt")
+        if not (os.path.exists(destination) and os.path.samefile(flags.python_requirements, destination)):
+            shutil.copy(flags.python_requirements, destination)
 
     dockerfile_path = os.path.join(flags.work_dir, DOCKERFILE_NAME)
     with open(dockerfile_path, "w") as dockerfile:

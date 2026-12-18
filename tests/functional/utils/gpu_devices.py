@@ -44,7 +44,7 @@ class GpuDevice:
 def get_gpu_devices():
     """ Return GPUs in OpenVINO order, where an integrated GPU is always the first one. """
     import openvino as ov  # pylint: disable=import-outside-toplevel, import-error
-    from openvino.properties.device import Type  # pylint: disable=import-outside-toplevel, import-error
+    from openvino.properties.device import Type  # pylint: disable=import-outside-toplevel, import-error, no-name-in-module
 
     core = ov.Core()
     gpu_devices = []

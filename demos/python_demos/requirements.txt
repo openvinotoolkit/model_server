@@ -1,10 +1,11 @@
 --extra-index-url "https://download.pytorch.org/whl/cpu"
-optimum-intel
+optimum-intel>=2.4.0
 pillow==13.0.0
 tritonclient[grpc]  # Required to use batch string serialization/deserialization (4byte length prepend)
 nncf>=2.11.0
 sentence_transformers==5.6.0
 sentencepiece==0.2.1
-torchvision
+torchvision==0.29.2
 auto_gptq==0.7.1 # for GPTQ models
-diffusers  # for image generation
+diffusers==0.43.0
+torch==2.15.0
