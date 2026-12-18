@@ -792,6 +792,78 @@ def test_managed_ovms_container_is_retained_for_log_collection(tmp_path, monkeyp
     assert runner.containers == [commands[0].split("--name ", 1)[1].split()[0]]
 
 
+@pytest.mark.parametrize("image", ["openvino/model_server:latest", "example/service:latest"])
+def test_container_name_conflict_removes_and_retries(tmp_path, monkeypatch, image):
+    runner = DocumentationRunner(tmp_path, image="local/ovms:test")
+    commands = []
+
+    def run(command):
+        commands.append(command)
+        if len(commands) == 1:
+            name = command.split("--name ", 1)[1].split()[0]
+            runner.last_output = (f'docker: Error response from daemon: Conflict. The container name "'
+                                  f'/{name}" is already in use by container "old-id".')
+            raise AssertionError(f"Command failed (125): {command}\n{runner.last_output}")
+
+    monkeypatch.setattr(runner, "_run", run)
+    monkeypatch.setattr(runner, "_wait_for_server", lambda command: None)
+    runner.run_block(CodeBlock("bash", f"docker run -d {image}", 1))
+
+    assert commands == [commands[0], f"docker rm -f {runner.containers[0]}", commands[0]]
+
+
+def test_container_other_docker_failure_is_not_retried(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path, image="local/ovms:test")
+    commands = []
+
+    def run(command):
+        commands.append(command)
+        runner.last_output = "docker: invalid reference format"
+        raise AssertionError(f"Command failed (125): {command}\n{runner.last_output}")
+
+    monkeypatch.setattr(runner, "_run", run)
+    with pytest.raises(AssertionError, match="invalid reference format"):
+        runner.run_block(CodeBlock("bash", "docker run -d openvino/model_server:latest", 1))
+    assert len(commands) == 1
+
+
+@pytest.mark.parametrize("remove_fails", [True, False])
+def test_container_name_conflict_recovery_stops_on_failure(tmp_path, monkeypatch, remove_fails):
+    runner = DocumentationRunner(tmp_path, image="local/ovms:test")
+    commands = []
+
+    def run(command):
+        commands.append(command)
+        if command.startswith("docker rm "):
+            if remove_fails:
+                raise AssertionError("container removal failed")
+            return
+        name = command.split("--name ", 1)[1].split()[0]
+        runner.last_output = f'Conflict. The container name "/{name}" is already in use by container "old-id".'
+        raise AssertionError(f"Command failed (125): {command}\n{runner.last_output}")
+
+    monkeypatch.setattr(runner, "_run", run)
+    with pytest.raises(AssertionError):
+        runner.run_block(CodeBlock("bash", "docker run -d openvino/model_server:latest", 1))
+    assert len(commands) == (2 if remove_fails else 3)
+    assert commands[1] == f"docker rm -f {runner.containers[0]}"
+
+
+def test_container_name_conflict_for_another_name_is_not_removed(tmp_path, monkeypatch):
+    runner = DocumentationRunner(tmp_path, image="local/ovms:test")
+    commands = []
+
+    def run(command):
+        commands.append(command)
+        runner.last_output = 'Conflict. The container name "/another-name" is already in use by container "old-id".'
+        raise AssertionError(f"Command failed (125): {command}\n{runner.last_output}")
+
+    monkeypatch.setattr(runner, "_run", run)
+    with pytest.raises(AssertionError, match="another-name"):
+        runner.run_block(CodeBlock("bash", "docker run -d openvino/model_server:latest", 1))
+    assert len(commands) == 1
+
+
 def test_untagged_ovms_container_is_managed(tmp_path, monkeypatch):
     runner = DocumentationRunner(tmp_path, image="local/ovms:test")
     commands = []

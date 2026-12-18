@@ -423,6 +423,16 @@ class DocumentationRunner:
             self.processes = processes
             self.background_commands = background_commands
 
+    def _run_container(self, command, name):
+        try:
+            return self._run(command)
+        except AssertionError as error:
+            conflict = f'Conflict. The container name "/{name}" is already in use by container '
+            if not str(error).startswith("Command failed (125):") or conflict not in self.last_output:
+                raise
+            self._run(f"docker rm -f {name}")
+            return self._run(command)
+
     def _run(self, command):
         if self.container_shell and not command.startswith("docker "):
             return self._run_in_container(command)
@@ -1093,7 +1103,7 @@ class DocumentationRunner:
                 self.containers.append(name)
                 self.server_containers.add(name)
                 def start_container(container_command):
-                    self._run(container_command)
+                    self._run_container(container_command, name)
                     self._wait_for_server(container_command)
                 model_root = self._docker_model_root(command)
                 if model_root:
@@ -1110,12 +1120,12 @@ class DocumentationRunner:
                 if self.mode == "capi" and re.search(r"\s-it\s", command):
                     command = re.sub(r"\s-it\s", " -d -t ", command)
                     command = command.replace("docker run ", f"docker run --name {name} ", 1)
-                    self._run(command)
+                    self._run_container(command, name)
                     self.container_cwd = self._run(f"docker exec {name} pwd").strip()
                     self.container_shell = name
                 elif re.search(r"\s-d\b", command):
                     command = command.replace("docker run ", f"docker run --name {name} ", 1)
-                    self._run(command)
+                    self._run_container(command, name)
                 else:
                     self.containers.remove(name)
                     command = re.sub(r"\s(?:-it|-i|-t)(?=\s|$)", "", command)
