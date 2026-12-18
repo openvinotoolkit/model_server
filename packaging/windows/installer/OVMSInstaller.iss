@@ -166,6 +166,8 @@ var
   StopOvmsServiceButton: TNewButton;
   OvmsProcessStatusLabel: TNewStaticText;
   StopOvmsProcessButton: TNewButton;
+  RuntimeServiceRunning: Boolean;
+  RuntimeProcessRunning: Boolean;
   // When True, the "Exit Setup?" confirmation is suppressed so Setup can
   // close cleanly after handing off to the existing uninstaller.
   SuppressCancelConfirm: Boolean;
@@ -508,7 +510,8 @@ begin
     Exit;
 
   ServiceState := GetOvmsServiceState;
-  if ServiceState = 'running' then
+  RuntimeServiceRunning := ServiceState = 'running';
+  if RuntimeServiceRunning then
   begin
     OvmsServiceStatusLabel.Caption := 'OVMS Windows service: running';
     if Assigned(StopOvmsServiceButton) then
@@ -619,16 +622,24 @@ begin
   ExistingDir := '';
   UninstallString := '';
 
+  if not RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{9F35B167-C72A-4E1D-93E9-448CE4AE5270}_is1', 'UninstallString', UninstallString) or
+     (UninstallString = '') then
+    RegQueryStringValue(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{9F35B167-C72A-4E1D-93E9-448CE4AE5270}_is1', 'UninstallString', UninstallString);
+
   if RegQueryStringValue(HKCU, 'Software\OpenVINO\OVMS', 'InstallDir', ExistingDir) then
   begin
-    RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{9F35B167-C72A-4E1D-93E9-448CE4AE5270}_is1', 'UninstallString', UninstallString);
     Result := True;
     exit;
   end;
 
   if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{9F35B167-C72A-4E1D-93E9-448CE4AE5270}_is1', 'InstallLocation', ExistingDir) then
   begin
-    RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{9F35B167-C72A-4E1D-93E9-448CE4AE5270}_is1', 'UninstallString', UninstallString);
+    Result := True;
+    exit;
+  end;
+
+  if RegQueryStringValue(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{9F35B167-C72A-4E1D-93E9-448CE4AE5270}_is1', 'InstallLocation', ExistingDir) then
+  begin
     Result := True;
     exit;
   end;
@@ -636,34 +647,8 @@ begin
   if DirExists(ExpandConstant('{localappdata}\Programs\OVMS')) then
   begin
     ExistingDir := ExpandConstant('{localappdata}\Programs\OVMS');
-    RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{9F35B167-C72A-4E1D-93E9-448CE4AE5270}_is1', 'UninstallString', UninstallString);
     Result := True;
   end;
-end;
-
-function GetExternalRunningOvmsProcesses: String;
-var
-  MarkerPath: String;
-  ResultCode: Integer;
-begin
-  Result := '';
-  MarkerPath := ExpandConstant('{tmp}\ovms-external-processes.txt');
-  DeleteFile(MarkerPath);
-
-  Exec('powershell.exe',
-    '-NoProfile -ExecutionPolicy Bypass -Command "if (Get-Process ovms -ErrorAction SilentlyContinue) { ''running'' | Set-Content -LiteralPath ''' + MarkerPath + ''' -Encoding ASCII }"',
-    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-
-  if FileExists(MarkerPath) then
-  begin
-    Result := MarkerPath;
-  end;
-  DeleteFile(MarkerPath);
-end;
-
-function HasRunningOvmsProcess: Boolean;
-begin
-  Result := GetExternalRunningOvmsProcesses <> '';
 end;
 
 function IsOvmsProcessAtDestinationRunning: Boolean;
@@ -742,24 +727,6 @@ begin
   // default behavior (proceed) is effectively what happens.
   ExistingInstallDetected := QueryExistingManagedInstall(ExistingInstallDir, ExistingUninstallString);
   ExistingInstallVersion := GetInstalledOvmsVersion;
-
-  if HasRunningOvmsProcess then
-  begin
-    if WizardSilent() then
-    begin
-      Result := True;
-      exit;
-    end;
-
-    if OvmsMsgBox(
-      'Other running ovms.exe processes were detected outside this installer destination.' + #13#10#13#10 +
-      'This setup does not stop them. Stop external servers manually if they use conflicting ports.' + #13#10#13#10 +
-      'Continue setup?',
-      mbConfirmation, MB_YESNO) = IDNO then
-    begin
-      Result := False;
-    end;
-  end;
 end;
 
 function GetCommandLineDirValue: String;
@@ -1105,7 +1072,14 @@ begin
   begin
     if RbUninstall.Checked then
     begin
-      RunExistingUninstaller(ExistingUninstallString);
+      if not RunExistingUninstaller(ExistingUninstallString) then
+      begin
+        OvmsMsgBox('The existing installation could not be uninstalled, or uninstallation was canceled.' + #13#10 +
+          'Setup will remain open. See the setup log for details:' + #13#10 + GetSetupLogPath,
+          mbError, MB_OK);
+        Result := False;
+        exit;
+      end;
       // Hand-off to the existing uninstaller is done; close Setup cleanly.
       // SuppressCancelConfirm tells CancelButtonClick to skip the normal
       // "Setup is not complete. Exit Setup?" confirmation, so the user is
@@ -1122,17 +1096,7 @@ begin
 
   if (CurPageID = RuntimeSummaryPage.ID) then
   begin
-    if IsOvmsServiceRunning then
-    begin
-      Result := False;
-      Exit;
-    end;
-
-    if IsOvmsProcessAtDestinationRunning then
-    begin
-      Result := False;
-      Exit;
-    end;
+    Result := (not RuntimeServiceRunning) and (not RuntimeProcessRunning);
   end;
 
 end;
@@ -1341,7 +1305,16 @@ begin
     exit;
   end;
 
-  Exec('cmd.exe', '/C ' + UninstallString, '', SW_SHOWNORMAL, ewWaitUntilTerminated, ResultCode);
+  if not Exec('>', UninstallString, '', SW_SHOWNORMAL, ewWaitUntilTerminated, ResultCode) then
+  begin
+    SaveStringToFile(GetSetupLogPath,
+      '[SETUP] Failed to launch the existing uninstaller. Windows error: ' + IntToStr(ResultCode) + #13#10,
+      True);
+    exit;
+  end;
+  SaveStringToFile(GetSetupLogPath,
+    '[SETUP] Existing uninstaller exited with code ' + IntToStr(ResultCode) + '.' + #13#10,
+    True);
   Result := ResultCode = 0;
 end;
 
@@ -1363,7 +1336,8 @@ begin
   if not Assigned(OvmsProcessStatusLabel) then
     Exit;
 
-  if IsOvmsProcessAtDestinationRunning then
+  RuntimeProcessRunning := IsOvmsProcessAtDestinationRunning;
+  if RuntimeProcessRunning then
   begin
     OvmsProcessStatusLabel.Caption := 'OVMS process from this installation: running';
     if Assigned(StopOvmsProcessButton) then
@@ -1410,8 +1384,8 @@ begin
   if Assigned(WizardForm) then
   begin
     WizardForm.NextButton.Enabled :=
-      (not IsOvmsServiceRunning) and
-      (not IsOvmsProcessAtDestinationRunning);
+      (not RuntimeServiceRunning) and
+      (not RuntimeProcessRunning);
   end;
 end;
 
