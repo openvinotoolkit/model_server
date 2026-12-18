@@ -78,6 +78,8 @@ Prioritization can improve TTFT and request latency for important workloads duri
 
 Waiting for admission is not time-bounded. Under sustained higher-priority load, lower-priority requests may wait indefinitely. Unary classic-model requests (REST, gRPC, and C API, including `OVMS_InferenceAsync`) wait on the calling thread, so many queued lower-priority requests can occupy all REST or gRPC worker threads and delay unrelated requests. Size `--rest_workers` and `--grpc_workers` accordingly, or keep low-priority traffic bounded on the client side.
 
+Model and graph reloads (including a change of `execution_priority`) and unloads wait for requests that are already queued for admission. Under sustained higher-priority load, a reload of a lower-priority model or graph may therefore be delayed until that load subsides. For MediaPipe graphs with a graph pool, this also applies to requests waiting for a free graph while all pooled graphs are occupied by queued lower-priority requests.
+
 It does not:
 
 - Increase the available accelerator memory.
