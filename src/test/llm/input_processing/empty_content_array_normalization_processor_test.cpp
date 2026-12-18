@@ -27,10 +27,9 @@ using namespace ovms;
 
 static InputProcessorTestState makeChatRequest(ov::genai::ChatHistory chatHistory) {
     InputProcessorTestState req;
-    req.request.input = std::move(chatHistory);
+    req.request.chatHistory = std::move(chatHistory);
     return req;
 }
-
 // Tests ------------------------------------------------------------------
 
 TEST(EmptyContentArrayNormalizationProcessorTest, EmptyArrayConvertedToNull) {
@@ -44,7 +43,7 @@ TEST(EmptyContentArrayNormalizationProcessorTest, EmptyArrayConvertedToNull) {
     const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& result = req.request.chatHistory;
     EXPECT_FALSE(result[0]["content"].is_array());
     EXPECT_TRUE(result[0]["content"].is_null());
 }
@@ -61,7 +60,7 @@ TEST(EmptyContentArrayNormalizationProcessorTest, NonEmptyArrayPreserved) {
     const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& result = req.request.chatHistory;
     ASSERT_TRUE(result[0]["content"].is_array());
     EXPECT_EQ(result[0]["content"].size(), 1u);
 }
@@ -75,15 +74,6 @@ TEST(EmptyContentArrayNormalizationProcessorTest, StringContentPassedThrough) {
     const auto status = processor.process(req.request, req.pipelineInput);
 
     EXPECT_TRUE(status.ok());
-    const auto& result = std::get<ov::genai::ChatHistory>(req.request.input);
+    const auto& result = req.request.chatHistory;
     EXPECT_EQ(result[0]["content"].as_string().value_or(""), "Hello, world!");
-}
-
-TEST(EmptyContentArrayNormalizationProcessorTest, RawPromptInputRejected) {
-    InputProcessorTestState req;
-    req.request.input = std::string("raw prompt");
-    EmptyContentArrayNormalizationProcessor processor;
-    const auto status = processor.process(req.request, req.pipelineInput);
-
-    EXPECT_EQ(status.code(), absl::StatusCode::kInternal);
 }
