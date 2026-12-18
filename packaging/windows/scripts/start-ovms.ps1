@@ -16,8 +16,8 @@
 
 # Target of the "Start OVMS Server" Start Menu shortcut. Reads DataDir\settings.json and, in
 # service run mode, simply starts/confirms the Windows service; otherwise it checks that the
-# configured ports and any previously tracked runtime.json pid are free, then opens a new
-# PowerShell terminal (sourcing setupvars.ps1) with the exact ovms.exe start command printed for
+# configured ports and any previously tracked runtime.json pid are free, then prepares the
+# current PowerShell terminal (sourcing setupvars.ps1) with the exact ovms.exe start command printed for
 # the user to run manually. It does not itself launch ovms.exe in non-service mode -- it only
 # prepares the terminal and shows the command (see run-ovms.ps1 for an unattended launcher).
 
@@ -100,33 +100,9 @@ $commandText = "ovms " + (($args | ForEach-Object {
     }
 }) -join ' ')
 
-$escapedInstallDir = $settings.installDir.Replace("'", "''").TrimEnd('\')
-$escapedCommandText = $commandText.Replace("'", "''")
-
 $setupVarsPath = Join-Path $settings.installDir "setupvars.ps1"
-$escapedSetupVarsPath = $setupVarsPath.Replace("'", "''")
-
-$terminalCommand = @(
-    "Set-Location -LiteralPath '$escapedInstallDir'",
-    "try {",
-    "  . '$escapedSetupVarsPath'",
-    "  Write-Host 'OVMS environment configured.'",
-    "  Write-Host 'You can start ovms with:'",
-    "  Write-Host '  $escapedCommandText'",
-    "} catch {",
-    "  Write-Error $_",
-    "  Write-Host 'Failed to initialize OVMS environment.'",
-    "}"
-) -join '; '
-
-Start-Process -FilePath "powershell.exe" -ArgumentList @(
-    '-NoExit',
-    '-NoLogo',
-    '-NoProfile',
-    '-ExecutionPolicy', 'Bypass',
-    '-Command',
-    $terminalCommand
-) -WindowStyle Normal
-
-Write-Host "[INFO] Displayed OVMS startup command in a new terminal."
-exit 0
+Set-Location -LiteralPath $settings.installDir
+. $setupVarsPath
+Write-Host 'OVMS environment configured.'
+Write-Host 'You can start ovms with:'
+Write-Host "  $commandText"

@@ -77,8 +77,8 @@ WelcomeLabel2=
 Name: "core"; Description: "Core OVMS installation"; Types: full compact custom; Flags: fixed
 Name: "python_embedded"; Description: "Bundle embedded Python runtime"; Types: full custom
 Name: "espeak"; Description: "eSpeak / Kokoro support"; Types: full custom
-Name: "npu"; Description: "NPU OpenVINO backend"; Types: full custom
-Name: "gpu"; Description: "OpenCV GPU plugin"; Types: full custom
+Name: "npu"; Description: "NPU plugin"; Types: full custom
+Name: "gpu"; Description: "GPU plugin"; Types: full custom
 Name: "opencv_mp"; Description: "OpenCV for MediaPipe calculators and improved image decoding"; Types: full custom
 Name: "onnx_frontend"; Description: "OpenVINO ONNX frontend"; Types: full custom
 Name: "paddle_frontend"; Description: "OpenVINO PaddlePaddle frontend"; Types: full custom
@@ -133,7 +133,7 @@ Source: "{#SourceRoot}\packaging\windows\scripts\uninstall-service.ps1"; DestDir
 Source: "{#SourceRoot}\packaging\windows\scripts\run-ovms.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Start OVMS Server"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\start-ovms.ps1"" -DataDir ""{localappdata}\OVMS"""
+Name: "{group}\Start OVMS Server"; Filename: "powershell.exe"; Parameters: "-NoExit -NoLogo -NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\start-ovms.ps1"" -DataDir ""{localappdata}\OVMS"""
 Name: "{group}\Uninstall OpenVINO Model Server"; Filename: "{uninstallexe}"
 
 [Registry]
@@ -157,7 +157,6 @@ var
   RbRepair: TNewRadioButton;
   RbUninstall: TNewRadioButton;
   RuntimeSummaryPage: TWizardPage;
-  SettingsSummaryEdit: TNewMemo;
   AdditionalTasksPage: TWizardPage;
   AddOvmsToPathCheck: TNewCheckBox;
   ModelRepositoryPathEdit: TNewEdit;
@@ -467,19 +466,6 @@ begin
     exit;
 
   Result := CompareVersionStrings(ExistingInstallVersion, '{#OvmsVersion}') < 0;
-end;
-
-function GetPythonStatusLine: String;
-begin
-  if GetSelectedPythonVariant = 'embedded' then
-    Result := 'Python: bundled runtime'
-  else
-    Result := 'Python: Not installing';
-end;
-
-function GetOvmsSettingsSummary: String;
-begin
-  Result := GetPythonStatusLine;
 end;
 
 function IsOvmsServiceRunning: Boolean;
@@ -858,28 +844,15 @@ begin
     RbUninstall.Caption := 'Uninstall the existing installation, then exit';
   end;
 
-  // The runtime-configuration summary page is always shown: Python mode is now a simple
-  // embedded-Python checkbox (embedded or none), so there is no longer a component selection
-  // state where this page would be inapplicable.
   begin
     RuntimeSummaryPage := CreateCustomPage(wpSelectComponents,
       'Ovms runtime configuration',
       '');
 
-    SettingsSummaryEdit := TNewMemo.Create(RuntimeSummaryPage);
-    SettingsSummaryEdit.Parent := RuntimeSummaryPage.Surface;
-    SettingsSummaryEdit.Left := 0;
-    SettingsSummaryEdit.Top := 0;
-    SettingsSummaryEdit.Width := RuntimeSummaryPage.SurfaceWidth;
-    SettingsSummaryEdit.Height := ScaleY(110);
-    SettingsSummaryEdit.ReadOnly := True;
-    SettingsSummaryEdit.WordWrap := True;
-    SettingsSummaryEdit.Text := GetOvmsSettingsSummary;
-
     OvmsServiceStatusLabel := TNewStaticText.Create(RuntimeSummaryPage);
     OvmsServiceStatusLabel.Parent := RuntimeSummaryPage.Surface;
     OvmsServiceStatusLabel.Left := 0;
-    OvmsServiceStatusLabel.Top := SettingsSummaryEdit.Top + SettingsSummaryEdit.Height + ScaleY(12);
+    OvmsServiceStatusLabel.Top := 0;
     OvmsServiceStatusLabel.Width := RuntimeSummaryPage.SurfaceWidth;
     OvmsServiceStatusLabel.AutoSize := False;
     OvmsServiceStatusLabel.WordWrap := True;
@@ -1119,8 +1092,6 @@ procedure CurPageChanged(CurPageID: Integer);
 begin
   if Assigned(RuntimeSummaryPage) and (CurPageID = RuntimeSummaryPage.ID) then
   begin
-    if Assigned(SettingsSummaryEdit) then
-      SettingsSummaryEdit.Text := GetOvmsSettingsSummary;
     UpdateRuntimePageControls;
   end;
   UpdateUserWritableServiceLocationControl;
