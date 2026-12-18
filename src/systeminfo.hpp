@@ -98,9 +98,7 @@ struct GpuMemoryInfoResult {
  * Physical capacity and free bytes can be absent independently; an absent
  * value is different from zero. Ambiguous overlapping pools are not summed.
  * Sysman's deprecated allocatable-size field is not used as physical capacity.
- * Free bytes are withheld on Linux xe discrete GPUs when the process cannot read device-wide usage.
- * On Linux i915 discrete GPUs, free bytes are withheld when any region's reading
- * cannot be distinguished from the driver's total-memory fallback.
+ * Discrete GPU free bytes reflect Sysman readings, which may omit device-wide usage.
  * On Linux, shared memory is capped at the memory-cgroup allowance when the full hierarchy is visible.
  * An unreadable limit or usage, or a potentially hidden ancestor, makes shared free memory unavailable.
  * If visible cgroup counters are readable, sharedMemoryUpperBoundBytes is a bound rather than an allowance.
