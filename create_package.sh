@@ -280,8 +280,10 @@ cd /ovms
 cp -v /ovms/release_files/LICENSE /ovms_release/
 cp -v /ovms/release_files/metadata.json /ovms_release/
 cp -rv /ovms/release_files/thirdparty-licenses /ovms_release/
-if [ "$ov_use_binary" == "1" ] ; then cp -rf /opt/intel/openvino/docs/licensing/EULA.txt /ovms/release_files/thirdparty-licenses/openvino.LICENSE.txt; fi
-if [ "$ov_use_binary" == "0" ] ; then cp -rf /openvino/LICENSE /ovms/release_files/thirdparty-licenses/openvino.LICENSE.txt; fi
+if [ "$ov_use_binary" == "1" ] && [ -f /opt/intel/openvino/docs/licensing/EULA.txt ] ; then
+	cp -f /opt/intel/openvino/docs/licensing/EULA.txt /ovms_release/thirdparty-licenses/openvino.LICENSE.txt
+fi
+if [ "$ov_use_binary" == "0" ] ; then cp -f /openvino/LICENSE /ovms_release/thirdparty-licenses/openvino.LICENSE.txt; fi
 mkdir -vp /ovms_release/include && cp /ovms/src/ovms.h /ovms_release/include
 # -A not -a: uutils ls (Ubuntu 26.04) fails recursing into ".."
 ls -lAhR /ovms_release/
