@@ -78,6 +78,9 @@ Status OmniModelLegacyServableInitializer::initialize(std::shared_ptr<GenAiServa
         SPDLOG_ERROR("Failed to determine chat template engine: {}", e.what());
         return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
     }
+    if (nodeOptions.has_cache_offload_config()) {
+        SPDLOG_WARN("cache_offload_config is ignored for OMNI pipeline type; it is supported only by LM_CB and VLM_CB");
+    }
 
     properties->device = nodeOptions.device();
     if (properties->device.empty()) {

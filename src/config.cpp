@@ -462,5 +462,6 @@ const std::string& Config::allowedMethods() const { return this->serverSettings.
 const std::string& Config::allowedHeaders() const { return this->serverSettings.allowedHeaders; }
 const std::string Config::cacheDir() const { return this->serverSettings.cacheDir; }
 const std::string& Config::apiKey() const { return this->serverSettings.apiKey; }
+const std::string& Config::priorityApiKey() const { return this->serverSettings.priorityApiKey; }
 
 }  // namespace ovms

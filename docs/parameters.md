@@ -56,7 +56,8 @@ Configuration options for the server are defined only via command-line options a
 | `allowed_headers` | `string` (default: *) | Comma-separated list of allowed headers in CORS requests. |
 | `allowed_methods` | `string` (default: *) | Comma-separated list of allowed methods in CORS requests. |
 | `allowed_origins` | `string` (default: *) | Comma-separated list of allowed origins in CORS requests. |
-| `api_key_file` | `string` | Path to the text file with the API key for generative endpoints `/v3/`. The value of first line is used. If not specified, server is using environment variable API_KEY. If not set, requests will not require authorization.| 
+| `api_key_file` | `string` | Path to a text file containing the normal API key for generative endpoints. The first line is used. If not specified, the server uses the `API_KEY` environment variable. A normal key authorizes normal-priority requests. |
+| `priority_api_key_file` | `string` | Path to a text file containing the priority API key. The first line is used. If not specified, the server uses the `PRIORITY_API_KEY` environment variable. A priority key authorizes normal and fast-priority requests. If neither API key is configured, requests do not require authorization. |
 | `allowed_local_media_path` | `string` | Path to the directory containing image and encoded-video files to include in requests. If unset, local filesystem media in requests is not supported.|
 | `allowed_media_domains` | `string` | Comma separated list of media domains from which URLs can be used as input for LLMs. Set to \"all\" to disable this restriction. If unset, remote media URLs in requests are not supported.|
 | `verbose_response` | `NA` | When enabled, responses include an extra `__verbose` object with additional debug information. Applies for text generation models |
@@ -173,8 +174,23 @@ Task specific parameters for different tasks (text generation/image generation/e
 | `--chat_template_engine` | `string` | Chat template renderer: `jinja` or `minja`. Defaults to Jinja when Python is available, otherwise Minja. An explicitly selected engine requires a compatible chat template; Jinja also requires Python. |
 | `--enable_tool_guided_generation`     | `bool`       | Enables enforcing tool schema during generation. Requires setting response parser. Default: false.                         |
 | `--cache_interval_multiplier`         | `integer`    | Multiplier for the KV cache block interval. Controls the granularity of cache allocation. Default: adaptive for the model.                  |
+| `--priority_scheduling_preemption_mode` | `string` | Priority scheduling preemption mode. Choices: `KEEP`, `KEEP_IF_POSSIBLE`. Default: `KEEP`. |
+| `--priority_scheduling_preemption_threshold` | `integer` | Minimum priority difference that permits KV cache preemption. Must be at least 1. Default: 1. |
+| `--priority_scheduling_max_lower_priority_tokens_per_step` | `integer` | Maximum lower-priority tokens that may be scheduled together with the highest active priority. Default: unlimited. |
+| `--share_in_flight_prefix` | `bool` | Shares a prompt prefix computed concurrently by multiple requests. Requires `--enable_prefix_caching=true`. Default: false. |
+| `--linear_attention_checkpoint_mode` | `string` | Where hybrid models save linear-attention state for prefix-cache restores. Choices: `INTERVAL` (default) or `MESSAGE_BOUNDARY`. `MESSAGE_BOUNDARY` stores state at message boundaries and requires `--enable_prefix_caching=true`. |
 | `--input_video_fps`                   | `float`      | Sampling rate for encoded video inputs. Must be greater than zero. Default: unset (frames are retained up to `--input_video_max_frames`). Encoded-video output is also subject to the request-wide [`--max_video_decode_pixels`](#input-media-decode-protection) budget. |
 | `--input_video_max_frames`            | `integer`    | Maximum number of frames retained from one encoded video or supplied in a frame array. Must be greater than zero. Default: 32. Encoded-video output is also subject to the request-wide [`--max_video_decode_pixels`](#input-media-decode-protection) budget. |
+| `--kv_cache_offload_ssd_capacity_gb`  | `float`      | Capacity of the SSD tier of [KV cache offload](./llm/reference.md#kv-cache-offload) in GB. Setting any `--kv_cache_offload_` option enables KV cache offload, which requires prefix caching and the `LM_CB` or `VLM_CB` pipeline type. Requires `--kv_cache_offload_dir`. |
+| `--kv_cache_offload_dir`              | `string`     | Directory of the SSD tier of KV cache offload. Relative paths are resolved against the graph directory. Created if it does not exist. |
+| `--kv_cache_offload_dram_capacity_gb` | `float`      | Capacity of the DRAM tier of KV cache offload in GB. Used only by a cache store plugin that provides a DRAM tier; otherwise not supported on its own and ignored when the SSD tier is set. |
+| `--kv_cache_offload_reuse_ssd_cache`  | `bool`       | Reuse KV cache blocks stored in `--kv_cache_offload_dir` by a previous run. Default: true. |
+| `--kv_cache_offload_write_policy`     | `string`     | When KV cache blocks are stored: `on_evict` or `write_through`. Default: `on_evict`. |
+| `--kv_cache_offload_plugin_config`    | `json/string` | **Experimental**, may move to a server-wide setting. [KV cache store plugin](./llm/reference.md#kv-cache-store-plugin) settings as a JSON object. Keys must not repeat the options below. |
+| `--kv_cache_offload_plugin_path`      | `string`     | **Experimental**. Path to the KV cache store plugin library. Relative paths are resolved against the graph directory. |
+| `--kv_cache_offload_plugin_provider`  | `string`     | **Experimental**. Provider to select from the plugin. Default: the first provider of the plugin. |
+| `--kv_cache_offload_plugin_timeout_ms` | `integer`   | **Experimental**. Longest wait for one batch of the plugin in milliseconds. Default: 10000. |
+| `--kv_cache_offload_plugin_debug_log_path` | `string` | **Experimental**. Directory for the debug logs of the plugin. Relative paths are resolved against the graph directory. |
 
 ### Image generation
 | option                            | Value format | Description                                                                                                         |

@@ -2489,6 +2489,34 @@ TEST(OvmsAPIKeyConfig, positiveAPIKeyFile) {
     std::remove("api_key.txt");
 }
 
+TEST(OvmsAPIKeyConfig, positivePriorityAPIKeyFile) {
+    std::ofstream priorityApiKeyFileTmp("priority_api_key.txt");
+    priorityApiKeyFileTmp << "5678";
+    priorityApiKeyFileTmp.close();
+    std::string modelName = "test_name";
+    std::string modelPath = "model_path";
+    std::string priorityApiKeyFile = "priority_api_key.txt";
+    std::string rest_port = "8080";
+    const char* n_argv[] = {
+        (char*)"ovms",
+        (char*)"--model_path",
+        (char*)modelPath.c_str(),
+        (char*)"--model_name",
+        (char*)modelName.c_str(),
+        (char*)"--priority_api_key_file",
+        (char*)priorityApiKeyFile.c_str(),
+        (char*)"--rest_port",
+        (char*)rest_port.c_str(),
+    };
+
+    int arg_count = 9;
+    ConstructorEnabledConfig config;
+    config.parse(arg_count, n_argv);
+
+    ASSERT_EQ(config.getServerSettings().priorityApiKey, "5678");
+    std::remove("priority_api_key.txt");
+}
+
 TEST(OvmsAPIKeyConfig, positiveAPIKeyEnv) {
     EnvGuard envGuard;
     envGuard.set("API_KEY", "ABCD");
@@ -2511,6 +2539,29 @@ TEST(OvmsAPIKeyConfig, positiveAPIKeyEnv) {
     config.parse(arg_count, n_argv);
 
     ASSERT_EQ(config.getServerSettings().apiKey, "ABCD");
+}
+
+TEST(OvmsAPIKeyConfig, positivePriorityAPIKeyEnv) {
+    EnvGuard envGuard;
+    envGuard.set("PRIORITY_API_KEY", "EFGH");
+    std::string modelName = "test_name";
+    std::string modelPath = "model_path";
+    std::string rest_port = "8080";
+    const char* n_argv[] = {
+        (char*)"ovms",
+        (char*)"--model_path",
+        (char*)modelPath.c_str(),
+        (char*)"--model_name",
+        (char*)modelName.c_str(),
+        (char*)"--rest_port",
+        (char*)rest_port.c_str(),
+    };
+
+    int arg_count = 7;
+    ConstructorEnabledConfig config;
+    config.parse(arg_count, n_argv);
+
+    ASSERT_EQ(config.getServerSettings().priorityApiKey, "EFGH");
 }
 
 class OvmsParamsTest : public ::testing::Test {
@@ -3321,6 +3372,67 @@ TEST(OvmsGraphCliParserTest, invalidInputVideoOptionsAreRejected) {
     }
 }
 
+TEST(OvmsGraphCliParserTest, kvCacheOffloadOptions) {
+    ovms::HFSettingsImpl hfSettings;
+    ovms::GraphCLIParser parser;
+    parser.parse({"--kv_cache_offload_dir", "/tmp/kv",
+        "--kv_cache_offload_ssd_capacity_gb", "1.5",
+        "--kv_cache_offload_dram_capacity_gb", "0.5",
+        "--kv_cache_offload_reuse_ssd_cache", "false",
+        "--kv_cache_offload_write_policy", "write_through",
+        "--kv_cache_offload_plugin_config", R"({"properties": {"key": "value"}})",
+        "--kv_cache_offload_plugin_path", "C:\\plugins\\store.dll",
+        "--kv_cache_offload_plugin_provider", "provider",
+        "--kv_cache_offload_plugin_timeout_ms", "500",
+        "--kv_cache_offload_plugin_debug_log_path", "plugin_logs"});
+    parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model");
+    const auto& graphSettings = std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings);
+    EXPECT_TRUE(graphSettings.hasKvCacheOffload());
+    EXPECT_TRUE(graphSettings.hasKvCacheOffloadPlugin());
+    EXPECT_EQ(graphSettings.kvCacheOffloadDir, "/tmp/kv");
+    ASSERT_TRUE(graphSettings.kvCacheOffloadSsdCapacityGb.has_value());
+    EXPECT_DOUBLE_EQ(graphSettings.kvCacheOffloadSsdCapacityGb.value(), 1.5);
+    ASSERT_TRUE(graphSettings.kvCacheOffloadDramCapacityGb.has_value());
+    EXPECT_DOUBLE_EQ(graphSettings.kvCacheOffloadDramCapacityGb.value(), 0.5);
+    EXPECT_EQ(graphSettings.kvCacheOffloadReuseSsdCache, "false");
+    EXPECT_EQ(graphSettings.kvCacheOffloadWritePolicy, "WRITE_THROUGH");
+    EXPECT_EQ(graphSettings.kvCacheOffloadPluginConfig, R"({"properties": {"key": "value"}})");
+    EXPECT_EQ(graphSettings.kvCacheOffloadPluginPath, "C:\\plugins\\store.dll");
+    EXPECT_EQ(graphSettings.kvCacheOffloadPluginProvider, "provider");
+    EXPECT_EQ(graphSettings.kvCacheOffloadPluginTimeoutMs, 500u);
+    EXPECT_EQ(graphSettings.kvCacheOffloadPluginDebugLogPath, "plugin_logs");
+}
+
+TEST(OvmsGraphCliParserTest, kvCacheOffloadPluginOptionAloneEnablesOffload) {
+    ovms::HFSettingsImpl hfSettings;
+    ovms::GraphCLIParser parser;
+    parser.parse({"--kv_cache_offload_plugin_path", "libstore.so"});
+    parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model");
+    EXPECT_TRUE(std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings).hasKvCacheOffload());
+}
+
+TEST(OvmsGraphCliParserTest, zeroKvCacheOffloadPluginTimeoutIsRejected) {
+    ovms::HFSettingsImpl hfSettings;
+    ovms::GraphCLIParser parser;
+    parser.parse({"--kv_cache_offload_plugin_timeout_ms", "0"});
+    EXPECT_THROW(parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model"), std::invalid_argument);
+}
+
+TEST(OvmsGraphCliParserTest, kvCacheOffloadUnsetByDefault) {
+    ovms::HFSettingsImpl hfSettings;
+    ovms::GraphCLIParser parser;
+    parser.parse({});
+    parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model");
+    EXPECT_FALSE(std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings).hasKvCacheOffload());
+}
+
+TEST(OvmsGraphCliParserTest, invalidKvCacheOffloadWritePolicyIsRejected) {
+    ovms::HFSettingsImpl hfSettings;
+    ovms::GraphCLIParser parser;
+    parser.parse({"--kv_cache_offload_write_policy", "always"});
+    EXPECT_THROW(parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model"), std::invalid_argument);
+}
+
 TEST(OvmsGraphCliParserTest, embeddingsMaxLengthZeroThrowsInvalidArgument) {
     ovms::HFSettingsImpl hfSettings;
     ovms::EmbeddingsGraphCLIParser parser;
@@ -3399,6 +3511,63 @@ TEST(OvmsGraphCliParserTest, noneParserNamesAreAccepted) {
     EXPECT_EQ(graphSettings.toolParser.value(), "none");
     ASSERT_TRUE(graphSettings.reasoningParser.has_value());
     EXPECT_EQ(graphSettings.reasoningParser.value(), "none");
+}
+
+TEST(OvmsGraphCliParserTest, PrioritySchedulingOptionsAreParsed) {
+    ovms::HFSettingsImpl hfSettings;
+    ovms::GraphCLIParser parser;
+    std::vector<std::string> args = {
+        "--priority_scheduling_preemption_mode", "keep_if_possible",
+        "--priority_scheduling_preemption_threshold", "3",
+        "--priority_scheduling_max_lower_priority_tokens_per_step", "64",
+        "--share_in_flight_prefix", "true"};
+    parser.parse(args);
+    EXPECT_NO_THROW(parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model"));
+    auto& graphSettings = std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings);
+    ASSERT_TRUE(graphSettings.prioritySchedulingPreemptionMode.has_value());
+    EXPECT_EQ(graphSettings.prioritySchedulingPreemptionMode.value(), "KEEP_IF_POSSIBLE");
+    ASSERT_TRUE(graphSettings.prioritySchedulingPreemptionThreshold.has_value());
+    EXPECT_EQ(graphSettings.prioritySchedulingPreemptionThreshold.value(), 3);
+    ASSERT_TRUE(graphSettings.prioritySchedulingMaxLowerPriorityTokensPerStep.has_value());
+    EXPECT_EQ(graphSettings.prioritySchedulingMaxLowerPriorityTokensPerStep.value(), 64u);
+    EXPECT_EQ(graphSettings.shareInFlightPrefix, "true");
+}
+
+TEST(OvmsGraphCliParserTest, PrioritySchedulingOptionsAreValidated) {
+    ovms::HFSettingsImpl hfSettings;
+    ovms::GraphCLIParser parser;
+    parser.parse({"--priority_scheduling_preemption_mode", "invalid"});
+    EXPECT_THROW(parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model"), std::invalid_argument);
+
+    ovms::HFSettingsImpl thresholdSettings;
+    ovms::GraphCLIParser thresholdParser;
+    thresholdParser.parse({"--priority_scheduling_preemption_threshold", "0"});
+    EXPECT_THROW(thresholdParser.prepare(ovms::HF_PULL_MODE, thresholdSettings, "test_model"), std::invalid_argument);
+
+    ovms::HFSettingsImpl sharingSettings;
+    ovms::GraphCLIParser sharingParser;
+    sharingParser.parse({"--enable_prefix_caching", "false", "--share_in_flight_prefix", "true"});
+    EXPECT_THROW(sharingParser.prepare(ovms::HF_PULL_MODE, sharingSettings, "test_model"), std::invalid_argument);
+}
+
+TEST(OvmsGraphCliParserTest, LinearAttentionCheckpointModeIsParsedAndValidated) {
+    ovms::HFSettingsImpl hfSettings;
+    ovms::GraphCLIParser parser;
+    parser.parse({"--linear_attention_checkpoint_mode", "message_boundary"});
+    EXPECT_NO_THROW(parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model"));
+    const auto& graphSettings = std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings);
+    ASSERT_TRUE(graphSettings.linearAttentionCheckpointMode.has_value());
+    EXPECT_EQ(graphSettings.linearAttentionCheckpointMode.value(), "MESSAGE_BOUNDARY");
+
+    ovms::HFSettingsImpl invalidModeSettings;
+    ovms::GraphCLIParser invalidModeParser;
+    invalidModeParser.parse({"--linear_attention_checkpoint_mode", "invalid"});
+    EXPECT_THROW(invalidModeParser.prepare(ovms::HF_PULL_MODE, invalidModeSettings, "test_model"), std::invalid_argument);
+
+    ovms::HFSettingsImpl noPrefixCachingSettings;
+    ovms::GraphCLIParser noPrefixCachingParser;
+    noPrefixCachingParser.parse({"--enable_prefix_caching", "false", "--linear_attention_checkpoint_mode", "MESSAGE_BOUNDARY"});
+    EXPECT_THROW(noPrefixCachingParser.prepare(ovms::HF_PULL_MODE, noPrefixCachingSettings, "test_model"), std::invalid_argument);
 }
 
 TEST(OvmsGraphCliParserTest, draftSourceModelIsParsed) {

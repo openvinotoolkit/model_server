@@ -104,6 +104,26 @@ void GraphCLIParser::createOptions() {
             "Multiplier for the KV cache block interval. Controls the granularity of cache allocation. Default: unset.",
             cxxopts::value<uint64_t>(),
             "CACHE_INTERVAL_MULTIPLIER")
+        ("priority_scheduling_preemption_mode",
+            "Priority scheduling preemption mode: KEEP or KEEP_IF_POSSIBLE.",
+            cxxopts::value<std::string>(),
+            "PRIORITY_SCHEDULING_PREEMPTION_MODE")
+        ("priority_scheduling_preemption_threshold",
+            "Minimum priority difference that permits KV cache preemption. Must be at least 1.",
+            cxxopts::value<int64_t>(),
+            "PRIORITY_SCHEDULING_PREEMPTION_THRESHOLD")
+        ("priority_scheduling_max_lower_priority_tokens_per_step",
+            "Maximum lower-priority tokens scheduled together with the highest active priority.",
+            cxxopts::value<uint64_t>(),
+            "PRIORITY_SCHEDULING_MAX_LOWER_PRIORITY_TOKENS_PER_STEP")
+        ("share_in_flight_prefix",
+            "Share a prompt prefix computed concurrently by multiple requests. Default false.",
+            cxxopts::value<std::string>()->default_value("false"),
+            "SHARE_IN_FLIGHT_PREFIX")
+        ("linear_attention_checkpoint_mode",
+            "Linear-attention checkpoint placement: INTERVAL or MESSAGE_BOUNDARY. MESSAGE_BOUNDARY requires prefix caching.",
+            cxxopts::value<std::string>(),
+            "LINEAR_ATTENTION_CHECKPOINT_MODE")
         ("input_video_fps",
             "Sampling rate for encoded video inputs. Must be greater than zero. Default: unset (frames are retained up to input_video_max_frames).",
             cxxopts::value<float>(),
@@ -111,7 +131,47 @@ void GraphCLIParser::createOptions() {
         ("input_video_max_frames",
             "Maximum number of frames retained from one encoded video or supplied in a frame array. Must be greater than zero. Default: 32.",
             cxxopts::value<uint32_t>(),
-            "INPUT_VIDEO_MAX_FRAMES");
+            "INPUT_VIDEO_MAX_FRAMES")
+        ("kv_cache_offload_dir",
+            "Directory for the SSD tier of KV cache offload; created if missing. Relative paths are resolved against the graph directory. Required when kv_cache_offload_ssd_capacity_gb is greater than 0.",
+            cxxopts::value<std::string>(),
+            "KV_CACHE_OFFLOAD_DIR")
+        ("kv_cache_offload_ssd_capacity_gb",
+            "Capacity of the SSD tier of KV cache offload in GB; fractions are allowed. Setting any kv_cache_offload_ option enables KV cache offload, which requires prefix caching.",
+            cxxopts::value<double>(),
+            "KV_CACHE_OFFLOAD_SSD_CAPACITY_GB")
+        ("kv_cache_offload_dram_capacity_gb",
+            "Capacity of the DRAM tier of KV cache offload in GB; fractions are allowed.",
+            cxxopts::value<double>(),
+            "KV_CACHE_OFFLOAD_DRAM_CAPACITY_GB")
+        ("kv_cache_offload_reuse_ssd_cache",
+            "Reuse KV cache blocks stored in kv_cache_offload_dir by a previous run. Default: true.",
+            cxxopts::value<std::string>(),
+            "KV_CACHE_OFFLOAD_REUSE_SSD_CACHE")
+        ("kv_cache_offload_write_policy",
+            "When KV cache blocks are offloaded: on_evict or write_through. Default: on_evict.",
+            cxxopts::value<std::string>(),
+            "KV_CACHE_OFFLOAD_WRITE_POLICY")
+        ("kv_cache_offload_plugin_config",
+            "EXPERIMENTAL, may move to a server-wide setting. JSON object with KV cache store plugin settings: library_path, provider_name, debug_log_path, timeout_ms, properties. Keys must not repeat the kv_cache_offload_plugin_ options.",
+            cxxopts::value<std::string>(),
+            "KV_CACHE_OFFLOAD_PLUGIN_CONFIG")
+        ("kv_cache_offload_plugin_path",
+            "EXPERIMENTAL. Path to the KV cache store plugin library; loading it runs its native code in the server. Relative paths are resolved against the graph directory.",
+            cxxopts::value<std::string>(),
+            "KV_CACHE_OFFLOAD_PLUGIN_PATH")
+        ("kv_cache_offload_plugin_provider",
+            "EXPERIMENTAL. Provider to select from the KV cache store plugin. Default: the first provider of the plugin.",
+            cxxopts::value<std::string>(),
+            "KV_CACHE_OFFLOAD_PLUGIN_PROVIDER")
+        ("kv_cache_offload_plugin_timeout_ms",
+            "EXPERIMENTAL. Longest wait for one batch of the KV cache store plugin in milliseconds. Default: 10000.",
+            cxxopts::value<uint32_t>(),
+            "KV_CACHE_OFFLOAD_PLUGIN_TIMEOUT_MS")
+        ("kv_cache_offload_plugin_debug_log_path",
+            "EXPERIMENTAL. Directory for the debug logs of the KV cache store plugin. Relative paths are resolved against the graph directory.",
+            cxxopts::value<std::string>(),
+            "KV_CACHE_OFFLOAD_PLUGIN_DEBUG_LOG_PATH");
 
     options->add_options("plugin config")
         ("offload_moe_ratio",
@@ -223,6 +283,42 @@ void GraphCLIParser::prepare(OvmsServerMode serverMode, HFSettingsImpl& hfSettin
         if (result->count("cache_interval_multiplier")) {
             graphSettings.cacheIntervalMultiplier = result->operator[]("cache_interval_multiplier").as<uint64_t>();
         }
+        if (result->count("priority_scheduling_preemption_mode")) {
+            std::string mode = result->operator[]("priority_scheduling_preemption_mode").as<std::string>();
+            std::transform(mode.begin(), mode.end(), mode.begin(), [](unsigned char ch) { return std::toupper(ch); });
+            if (mode != "KEEP" && mode != "KEEP_IF_POSSIBLE") {
+                throw std::invalid_argument("Unsupported priority scheduling preemption mode: \"" + mode + "\". Supported modes are KEEP, KEEP_IF_POSSIBLE");
+            }
+            graphSettings.prioritySchedulingPreemptionMode = std::move(mode);
+        }
+        if (result->count("priority_scheduling_preemption_threshold")) {
+            const int64_t threshold = result->operator[]("priority_scheduling_preemption_threshold").as<int64_t>();
+            if (threshold < 1) {
+                throw std::invalid_argument("priority_scheduling_preemption_threshold must be at least 1");
+            }
+            graphSettings.prioritySchedulingPreemptionThreshold = threshold;
+        }
+        if (result->count("priority_scheduling_max_lower_priority_tokens_per_step")) {
+            graphSettings.prioritySchedulingMaxLowerPriorityTokensPerStep = result->operator[]("priority_scheduling_max_lower_priority_tokens_per_step").as<uint64_t>();
+        }
+        graphSettings.shareInFlightPrefix = result->operator[]("share_in_flight_prefix").as<std::string>();
+        if (graphSettings.shareInFlightPrefix != "true" && graphSettings.shareInFlightPrefix != "false") {
+            throw std::invalid_argument("share_in_flight_prefix must be true or false");
+        }
+        if (graphSettings.shareInFlightPrefix == "true" && graphSettings.enablePrefixCaching != "true") {
+            throw std::invalid_argument("share_in_flight_prefix requires enable_prefix_caching=true");
+        }
+        if (result->count("linear_attention_checkpoint_mode")) {
+            std::string mode = result->operator[]("linear_attention_checkpoint_mode").as<std::string>();
+            std::transform(mode.begin(), mode.end(), mode.begin(), [](unsigned char ch) { return std::toupper(ch); });
+            if (mode != "INTERVAL" && mode != "MESSAGE_BOUNDARY") {
+                throw std::invalid_argument("Unsupported linear attention checkpoint mode: \"" + mode + "\". Supported modes are INTERVAL, MESSAGE_BOUNDARY");
+            }
+            if (mode == "MESSAGE_BOUNDARY" && graphSettings.enablePrefixCaching != "true") {
+                throw std::invalid_argument("MESSAGE_BOUNDARY linear attention checkpoints require enable_prefix_caching=true");
+            }
+            graphSettings.linearAttentionCheckpointMode = std::move(mode);
+        }
         if (result->count("input_video_fps")) {
             const float fps = result->operator[]("input_video_fps").as<float>();
             if (!std::isfinite(fps) || fps <= 0.0F) {
@@ -236,6 +332,45 @@ void GraphCLIParser::prepare(OvmsServerMode serverMode, HFSettingsImpl& hfSettin
                 throw std::invalid_argument("input_video_max_frames must be greater than zero");
             }
             graphSettings.inputVideoMaxFrames = maxFrames;
+        }
+        if (result->count("kv_cache_offload_dir")) {
+            graphSettings.kvCacheOffloadDir = result->operator[]("kv_cache_offload_dir").as<std::string>();
+        }
+        if (result->count("kv_cache_offload_ssd_capacity_gb")) {
+            graphSettings.kvCacheOffloadSsdCapacityGb = result->operator[]("kv_cache_offload_ssd_capacity_gb").as<double>();
+        }
+        if (result->count("kv_cache_offload_dram_capacity_gb")) {
+            graphSettings.kvCacheOffloadDramCapacityGb = result->operator[]("kv_cache_offload_dram_capacity_gb").as<double>();
+        }
+        if (result->count("kv_cache_offload_reuse_ssd_cache")) {
+            graphSettings.kvCacheOffloadReuseSsdCache = result->operator[]("kv_cache_offload_reuse_ssd_cache").as<std::string>();
+        }
+        if (result->count("kv_cache_offload_write_policy")) {
+            std::string policy = result->operator[]("kv_cache_offload_write_policy").as<std::string>();
+            std::transform(policy.begin(), policy.end(), policy.begin(), [](unsigned char ch) { return std::toupper(ch); });
+            if (policy != "ON_EVICT" && policy != "WRITE_THROUGH") {
+                throw std::invalid_argument("Unsupported kv_cache_offload_write_policy: \"" + policy + "\". Supported policies are: on_evict, write_through");
+            }
+            graphSettings.kvCacheOffloadWritePolicy = std::move(policy);
+        }
+        if (result->count("kv_cache_offload_plugin_config")) {
+            graphSettings.kvCacheOffloadPluginConfig = result->operator[]("kv_cache_offload_plugin_config").as<std::string>();
+        }
+        if (result->count("kv_cache_offload_plugin_path")) {
+            graphSettings.kvCacheOffloadPluginPath = result->operator[]("kv_cache_offload_plugin_path").as<std::string>();
+        }
+        if (result->count("kv_cache_offload_plugin_provider")) {
+            graphSettings.kvCacheOffloadPluginProvider = result->operator[]("kv_cache_offload_plugin_provider").as<std::string>();
+        }
+        if (result->count("kv_cache_offload_plugin_timeout_ms")) {
+            const uint32_t timeoutMs = result->operator[]("kv_cache_offload_plugin_timeout_ms").as<uint32_t>();
+            if (timeoutMs == 0) {
+                throw std::invalid_argument("kv_cache_offload_plugin_timeout_ms must be greater than zero");
+            }
+            graphSettings.kvCacheOffloadPluginTimeoutMs = timeoutMs;
+        }
+        if (result->count("kv_cache_offload_plugin_debug_log_path")) {
+            graphSettings.kvCacheOffloadPluginDebugLogPath = result->operator[]("kv_cache_offload_plugin_debug_log_path").as<std::string>();
         }
 
         // Plugin configuration
