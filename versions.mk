@@ -19,9 +19,9 @@
 # Any variable can be overridden by the environment or command-line.
 
 # Source repository git commits / branches (used for source builds)
-OV_BRANCH ?= d2f7798fef84e1edaecde78bebdc39aa405a3103
-OV_TOKENIZERS_BRANCH ?= f7999c4078db739a920eba72c6049892e7aabfbd
-OV_GENAI_BRANCH ?= aafefecd70602644b04861a421885fba4232951f
+OV_BRANCH ?= cff7a63ade9298e22945708cc400a7f461a64570
+OV_TOKENIZERS_BRANCH ?= 2d84b4541a2f991a56d10935f6499cbe5a17bb3a
+OV_GENAI_BRANCH ?= 3e795d9cc1bdbfa96924cd1d67b54948fe3b7ea6
 
 # Source repositories (GitHub owner/repository)
 OV_REPO ?= openvinotoolkit/openvino

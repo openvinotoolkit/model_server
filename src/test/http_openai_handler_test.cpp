@@ -934,6 +934,17 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, PromptCacheOptionsIgnoresMo
     EXPECT_EQ(apiHandler->getRequest().promptCacheOptions->ttl.value(), std::chrono::minutes(30));
 }
 
+TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, PromptCacheOptionsAcceptsZeroTtl) {
+    for (const char* ttlJson : {R"("0")", R"("0ms")", R"(0)"}) {
+        std::string promptCacheOptions = std::string(R"(,"prompt_cache_options":{"ttl":)" ) + ttlJson + "}";
+        auto apiHandler = parseCurrentRequest(createTextRequest("hello", promptCacheOptions));
+        ASSERT_NE(apiHandler, nullptr);
+        ASSERT_TRUE(apiHandler->getRequest().promptCacheOptions.has_value());
+        ASSERT_TRUE(apiHandler->getRequest().promptCacheOptions->ttl.has_value());
+        EXPECT_EQ(apiHandler->getRequest().promptCacheOptions->ttl.value(), std::chrono::milliseconds(0));
+    }
+}
+
 TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, PromptCacheOptionsRejectsInvalidValues) {
     std::shared_ptr<ovms::OpenAIApiHandler> apiHandler;
     auto status = parseCurrentRequestWithMediaAuth(apiHandler,
@@ -942,6 +953,14 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, PromptCacheOptionsRejectsIn
 
     status = parseCurrentRequestWithMediaAuth(apiHandler,
         createTextRequest("hello", R"(,"prompt_cache_options":{"mode":"implicit","ttl":"forever"})"));
+    EXPECT_FALSE(status.ok());
+
+    status = parseCurrentRequestWithMediaAuth(apiHandler,
+        createTextRequest("hello", R"(,"prompt_cache_options":{"ttl":"-1ms"})"));
+    EXPECT_FALSE(status.ok());
+
+    status = parseCurrentRequestWithMediaAuth(apiHandler,
+        createTextRequest("hello", R"(,"prompt_cache_options":{"ttl":-1})"));
     EXPECT_FALSE(status.ok());
 }
 

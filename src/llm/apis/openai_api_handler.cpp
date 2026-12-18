@@ -47,6 +47,10 @@ constexpr char TOOL_CHOICE_AUTO[] = "auto";
 constexpr char TOOL_CHOICE_REQUIRED[] = "required";
 
 std::optional<std::chrono::milliseconds> parsePromptCacheTtl(std::string_view ttl) {
+    if (ttl == "0") {
+        return std::chrono::milliseconds(0);
+    }
+
     size_t suffixStart = ttl.size();
     while (suffixStart > 0 && std::isalpha(static_cast<unsigned char>(ttl[suffixStart - 1]))) {
         --suffixStart;
@@ -57,7 +61,7 @@ std::optional<std::chrono::milliseconds> parsePromptCacheTtl(std::string_view tt
 
     uint64_t amount = 0;
     const auto [end, error] = std::from_chars(ttl.data(), ttl.data() + suffixStart, amount);
-    if (error != std::errc{} || end != ttl.data() + suffixStart || amount == 0) {
+    if (error != std::errc{} || end != ttl.data() + suffixStart) {
         return std::nullopt;
     }
 
@@ -694,12 +698,15 @@ absl::Status OpenAIApiHandler::parseCommonPart(std::optional<uint32_t> maxTokens
 
         const auto ttlIt = promptCacheOptionsIt->value.FindMember("ttl");
         if (ttlIt != promptCacheOptionsIt->value.MemberEnd() && !ttlIt->value.IsNull()) {
-            if (!ttlIt->value.IsString()) {
-                return absl::InvalidArgumentError("prompt_cache_options.ttl must be a duration string");
-            }
-            options.ttl = parsePromptCacheTtl(ttlIt->value.GetString());
-            if (!options.ttl.has_value()) {
-                return absl::InvalidArgumentError("prompt_cache_options.ttl must be a positive duration such as 30m, 1h, 45s, or 500ms");
+            if (ttlIt->value.IsUint64() && ttlIt->value.GetUint64() == 0) {
+                options.ttl = std::chrono::milliseconds(0);
+            } else if (!ttlIt->value.IsString()) {
+                return absl::InvalidArgumentError("prompt_cache_options.ttl must be zero or a duration string");
+            } else {
+                options.ttl = parsePromptCacheTtl(ttlIt->value.GetString());
+                if (!options.ttl.has_value()) {
+                    return absl::InvalidArgumentError("prompt_cache_options.ttl must be a non-negative duration such as 0, 0ms, 30m, 1h, 45s, or 500ms");
+                }
             }
         }
 
