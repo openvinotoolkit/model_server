@@ -33,6 +33,10 @@ void decrementCount(std::map<int32_t, size_t>& counts, int32_t priority) {
         counts.erase(it);
     }
 }
+
+bool hasCount(const std::map<int32_t, size_t>& counts, int32_t priority) {
+    return counts.find(priority) != counts.end();
+}
 }  // namespace
 
 std::string canonicalExecutionDevice(const std::string& device) {
@@ -175,11 +179,16 @@ void DeviceExecutionRegistry::AdmissionGuard::release() {
     if (!active.exchange(false)) {
         return;
     }
+    bool lastAtPriority = false;
     {
         std::lock_guard<std::mutex> lock(state->mutex);
         decrementCount(state->active, priority);
+        lastAtPriority = !hasCount(state->active, priority);
     }
-    state->cv.notify_all();
+    // Waiters only check strictly higher priorities, so nothing changes for them until this priority drains.
+    if (lastAtPriority) {
+        state->cv.notify_all();
+    }
 }
 
 bool DeviceExecutionRegistry::shouldPause(const std::string& device, int32_t priority) const {

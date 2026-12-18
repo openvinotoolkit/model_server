@@ -29,7 +29,7 @@ Add `execution_priority` to a model entry:
 
 For MediaPipe and LLM deployments, point the configuration (`model_config_list` or `mediapipe_config_list`) to the directory containing `graph.pbtxt`. Execution priority is tied to the graph name. Specify the device with the `device` field of the LLM calculator options in `graph.pbtxt`, whereas for classic models, set `target_device` in `config.json`. Note that `execution_priority` must not be set inside `graph.pbtxt` or the LLM calculator options.
 
-When the device is omitted, OVMS resolves the model to the recommended device (using standard GPU/CPU detection order), and the execution registry manages priority per resolved device. Models resolved to the same device share the same execution queue and compete against each other for priority. An explicit `AUTO` is not resolved: all models configured with `AUTO` share a separate queue that does not interact with `GPU.0`/`CPU` queues. To prevent models from interfering with one another's scheduling, assign each model an explicit device identifier (such as `GPU.0` and `GPU.1`).
+When the device is omitted, OVMS resolves the model to the recommended device (using standard GPU/CPU detection order), and the execution registry manages priority per resolved device. Models resolved to the same device share the same execution queue and compete against each other for priority. An explicit `AUTO` is not resolved: all models configured with `AUTO` share a separate queue that does not interact with `GPU.0`/`CPU` queues. Other composite targets (`BATCH:`, `HETERO:`, `MULTI:`) are not resolved either; each distinct target string forms its own queue. `GPU` is treated as `GPU.0`; select another GPU with an explicit target device (such as `GPU.1`) rather than `DEVICE_ID` in `plugin_config`. To prevent models from interfering with one another's scheduling, assign each model an explicit device identifier (such as `GPU.0` and `GPU.1`).
 
 The default priority is `5`. Larger integers have higher priority. A higher-priority request may enter execution while lower-priority work is already resident or running. New lower-priority requests and execution units wait while a higher-priority request is queued or active.
 
@@ -66,9 +66,11 @@ Prioritization is useful when one OVMS process has multiple resident models on t
 - A high-priority transcription or translation model shares a device with batch processing.
 - A production model and a lower-priority test model run on the same `GPU.0`.
 
-For continuous-batching LLM pipelines, the executor checks the registry between pipeline steps and pauses lower-priority step cycles while higher-priority work is queued or active. A currently executing inference unit is allowed to complete; a lower-priority pipeline does not get interrupted in the middle of an OpenVINO call.
+For continuous-batching LLM pipelines, the executor checks the registry between pipeline steps and pauses lower-priority step cycles while higher-priority work is queued or active. A currently executing inference unit is allowed to complete; a lower-priority pipeline does not get interrupted in the middle of an OpenVINO call. With speculative decoding, priority applies to the main model device only; a draft model on a separate `draft_device` is not prioritized.
 
-For classic models, priority is applied at request admission and infer-request acquisition. This also applies when a MediaPipe graph calls a classic model through the OVMS calculator; such calls use the priority of the called model. Equal-priority work remains concurrent.
+For legacy (non-continuous-batching) LLM and VLM pipelines, priority is applied when a request is queued. Requests already queued before higher-priority work arrives still run, and a generation in progress is not paused.
+
+For classic models, priority is applied just before inference starts, after an infer request has been acquired and the inputs have been prepared. This also applies when a MediaPipe graph calls a classic model through the OVMS calculator; such calls use the priority of the called model. Equal-priority work remains concurrent.
 
 In MediaPipe graphs, `execution_priority` applies only to LLM nodes. Other graph nodes (embeddings, rerank, image generation, speech-to-text, text-to-speech, Python) are not prioritized.
 

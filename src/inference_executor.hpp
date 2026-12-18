@@ -75,12 +75,12 @@ Status modelInferAsync(ModelInstance& instance, const RequestType* request,
     if (!status.ok())
         return status;
 
-    DeviceExecutionRegistry::AdmissionGuard executionAdmission = getDeviceExecutionRegistry().acquire(
-        instance.getTargetDevice(), instance.getModelConfig().getExecutionPriority());
     /* status = requestProcessor->prepare();
     if (!status.ok())
         return status;
 */
+    // Declared before the stream and output guards so it is destroyed after them.
+    std::shared_ptr<ModelInstanceUnloadGuard> modelUnloadGuard;
     timer.start(GET_INFER_REQUEST);
     OVMS_PROFILE_SYNC_BEGIN("getInferRequest");
     auto executingStreamIdGuard = std::make_shared<ExecutingStreamIdGuard>(instance.getInferRequestsQueue(), instance.getMetricReporter());
@@ -132,14 +132,15 @@ Status modelInferAsync(ModelInstance& instance, const RequestType* request,
     }
 
     void* userCallbackData = request->getResponseCompleteCallbackData();
-    // std::function requires copyable callbacks; shared ownership also keeps the guard reachable if start_async fails.
-    auto executionAdmissionPtr = std::make_shared<DeviceExecutionRegistry::AdmissionGuard>(std::move(executionAdmission));
-    // here pass by copy into callback
+    modelUnloadGuard = std::move(modelUnloadGuardPtr);
+    std::shared_ptr<DeviceExecutionRegistry::AdmissionGuard> executionAdmission = std::make_shared<DeviceExecutionRegistry::AdmissionGuard>(
+        getDeviceExecutionRegistry().acquire(instance.getTargetDevice(), instance.getModelConfig().getExecutionPriority()));
+    // Locals keep the guards alive so ~OutputKeeper never runs inside set_callback() under the request mutex.
     {
         // order is important here - destructors are called in order from right to left
         inferRequest.set_callback(
-            [&instance, request, &inferRequest, userCallback, userCallbackData, modelUnloadGuardPtrMoved = std::shared_ptr<ModelInstanceUnloadGuard>(std::move(modelUnloadGuardPtr)), streamIdGuardMoved = std::move(executingStreamIdGuard), movedOutputKeeper = std::move(outKeeper), admissionGuardMoved = executionAdmissionPtr](std::exception_ptr exception) mutable {
-                admissionGuardMoved->release();
+            [&instance, request, &inferRequest, userCallback, userCallbackData, modelUnloadGuard, executingStreamIdGuard, outKeeper, executionAdmission](std::exception_ptr exception) mutable {
+                executionAdmission->release();
                 struct CallbackGuard {
                     OVMS_InferenceRequestCompletionCallback_t userCallback{nullptr};
                     void* userCallbackData{nullptr};
@@ -205,25 +206,23 @@ Status modelInferAsync(ModelInstance& instance, const RequestType* request,
             });
     }
 
-    // The callback is never invoked when startup fails, so drop its captured guards here.
-    const auto cleanupCallback = [&inferRequest, &executionAdmissionPtr]() {
+    bool started = false;
+    try {
+        SPDLOG_DEBUG("ov::InferRequest: {}, inferRequest.start_async()", reinterpret_cast<void*>(&inferRequest));
+        inferRequest.start_async();
+        started = true;
+    } catch (std::exception& e) {
+        SPDLOG_DEBUG("caught exception in ov::InferRequest.start_async: {}", e.what());
+    } catch (...) {
+        SPDLOG_DEBUG("caught exception in ov::InferRequest.start_async");
+    }
+    if (!started) {
+        // The callback is never invoked when startup fails; drop it so the local guards are the last owners.
         try {
             inferRequest.set_callback([](std::exception_ptr) {});
         } catch (...) {
             SPDLOG_DEBUG("failed to clear ov::InferRequest callback after start_async failure");
         }
-        executionAdmissionPtr->release();
-    };
-    try {
-        SPDLOG_DEBUG("ov::InferRequest: {}, inferRequest.start_async()", reinterpret_cast<void*>(&inferRequest));
-        inferRequest.start_async();
-    } catch (std::exception& e) {
-        SPDLOG_DEBUG("caught exception in ov::InferRequest.start_async: {}", e.what());
-        cleanupCallback();
-        return StatusCode::OV_INTERNAL_INFERENCE_ERROR;
-    } catch (...) {
-        SPDLOG_DEBUG("caught exception in ov::InferRequest.start_async");
-        cleanupCallback();
         return StatusCode::OV_INTERNAL_INFERENCE_ERROR;
     }
     return StatusCode::OK;
@@ -256,8 +255,6 @@ Status infer(ModelInstance& instance, const RequestType* requestProto,
     if (!status.ok())
         return status;
 
-    DeviceExecutionRegistry::AdmissionGuard executionAdmission = getDeviceExecutionRegistry().acquire(
-        instance.getTargetDevice(), instance.getModelConfig().getExecutionPriority());
     status = requestProcessor->prepare();
     if (!status.ok())
         return status;
@@ -302,6 +299,8 @@ Status infer(ModelInstance& instance, const RequestType* requestProto,
     SPDLOG_DEBUG("Deserialization duration in model {}, version {}, nireq {}: {:.3f} ms",
         instance.getName(), instance.getVersion(), executingInferId, timer.elapsed<microseconds>(DESERIALIZE) / 1000);
 
+    DeviceExecutionRegistry::AdmissionGuard executionAdmission = getDeviceExecutionRegistry().acquire(
+        instance.getTargetDevice(), instance.getModelConfig().getExecutionPriority());
     timer.start(PREDICTION);
     status = instance.performInference(inferRequest);
     timer.stop(PREDICTION);

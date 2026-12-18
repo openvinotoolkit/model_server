@@ -45,6 +45,27 @@ TEST(DeviceExecutionRegistryTest, EqualPriorityRequestsRemainConcurrent) {
     EXPECT_EQ(registry.getActiveCount("GPU", 5), 2);
 }
 
+TEST(DeviceExecutionRegistryTest, LowerPriorityWaitsUntilLastHigherPriorityAdmissionReleases) {
+    DeviceExecutionRegistry registry;
+    auto firstHigh = registry.acquire("GPU.7", 8);
+    auto secondHigh = registry.acquire("GPU.7", 8);
+
+    std::atomic<bool> lowerEntered = false;
+    std::thread lowerThread([&] {
+        auto lower = registry.acquire("GPU.7", 2);
+        lowerEntered.store(true);
+    });
+    EXPECT_TRUE(waitFor([&] { return registry.getQueuedCount("GPU.7", 2) == 1; }));
+
+    firstHigh.release();
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    EXPECT_FALSE(lowerEntered.load());
+
+    secondHigh.release();
+    lowerThread.join();
+    EXPECT_TRUE(lowerEntered.load());
+}
+
 TEST(DeviceExecutionRegistryTest, HighPriorityRequestPausesLowerPriorityExecution) {
     DeviceExecutionRegistry registry;
     auto low = registry.acquire("GPU.1", 3);
