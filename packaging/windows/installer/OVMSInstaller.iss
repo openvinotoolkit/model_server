@@ -470,17 +470,6 @@ begin
   Result := CompareVersionStrings(ExistingInstallVersion, '{#OvmsVersion}') < 0;
 end;
 
-function IsOvmsServiceRunning: Boolean;
-var
-  ResultCode: Integer;
-begin
-  Result := False;
-  Exec('powershell.exe',
-    '-NoProfile -ExecutionPolicy Bypass -Command "$svc = Get-Service ovms -ErrorAction SilentlyContinue; if ($svc -and $svc.Status -eq ''Running'') { exit 0 } else { exit 1 }"',
-    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  Result := ResultCode = 0;
-end;
-
 // Returns 'running', 'stopped', or 'not-installed'. Unlike IsOvmsServiceRunning
 // (which only needs to answer "is it safe to proceed / is Stop enabled"), this
 // distinguishes an installed-but-stopped service (e.g. its StartType is Demand,
@@ -489,17 +478,28 @@ end;
 // thinking the service wasn't detected when it actually was, just not running.
 function GetOvmsServiceState: String;
 var
-  ResultCode: Integer;
+  Locator: Variant;
+  WmiService: Variant;
+  Services: Variant;
+  Service: Variant;
 begin
-  Exec('powershell.exe',
-    '-NoProfile -ExecutionPolicy Bypass -Command "$svc = Get-Service ovms -ErrorAction SilentlyContinue; if (-not $svc) { exit 2 } elseif ($svc.Status -eq ''Running'') { exit 0 } else { exit 1 }"',
-    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  case ResultCode of
-    0: Result := 'running';
-    1: Result := 'stopped';
+  Result := 'not-installed';
+  Locator := CreateOleObject('WbemScripting.SWbemLocator');
+  WmiService := Locator.ConnectServer('.', 'root\CIMV2');
+  Services := WmiService.ExecQuery('SELECT State FROM Win32_Service WHERE Name = ''ovms''');
+  if Services.Count = 0 then
+    Exit;
+
+  Service := Services.ItemIndex(0);
+  if Service.State = 'Running' then
+    Result := 'running'
   else
-    Result := 'not-installed';
-  end;
+    Result := 'stopped';
+end;
+
+function IsOvmsServiceRunning: Boolean;
+begin
+  Result := GetOvmsServiceState = 'running';
 end;
 
 procedure UpdateOvmsServiceStatus;
@@ -653,8 +653,13 @@ end;
 
 function IsOvmsProcessAtDestinationRunning: Boolean;
 var
-  ResultCode: Integer;
   DestinationPath: String;
+  Locator: Variant;
+  WmiService: Variant;
+  Processes: Variant;
+  Process: Variant;
+  ProcessPath: String;
+  ProcessIndex: Integer;
 begin
   Result := False;
 
@@ -666,11 +671,23 @@ begin
   if DestinationPath = '' then
     Exit;
 
-  DestinationPath := AddBackslash(DestinationPath) + 'ovms.exe';
-  Exec('powershell.exe',
-    '-NoProfile -ExecutionPolicy Bypass -Command "$dest=[IO.Path]::GetFullPath(''' + DestinationPath + ''').TrimEnd(''\\''); Get-Process ovms -ErrorAction SilentlyContinue | Where-Object { try { [IO.Path]::GetFullPath($_.Path).TrimEnd(''\\'').Equals($dest,[StringComparison]::OrdinalIgnoreCase) } catch { $false } } | Select-Object -First 1 | ForEach-Object { exit 0 }; exit 1"',
-    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  Result := ResultCode = 0;
+  DestinationPath := ExpandFileName(AddBackslash(DestinationPath) + 'ovms.exe');
+  Locator := CreateOleObject('WbemScripting.SWbemLocator');
+  WmiService := Locator.ConnectServer('.', 'root\CIMV2');
+  Processes := WmiService.ExecQuery('SELECT ExecutablePath FROM Win32_Process WHERE Name = ''ovms.exe''');
+  for ProcessIndex := 0 to Processes.Count - 1 do
+  begin
+    Process := Processes.ItemIndex(ProcessIndex);
+    if not VarIsNull(Process.ExecutablePath) then
+    begin
+      ProcessPath := Process.ExecutablePath;
+      if (ProcessPath <> '') and (CompareText(ExpandFileName(ProcessPath), DestinationPath) = 0) then
+      begin
+        Result := True;
+        Exit;
+      end;
+    end;
+  end;
 end;
 
 function IsMultiInstanceMode: Boolean;
