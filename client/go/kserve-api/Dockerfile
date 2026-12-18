@@ -33,7 +33,7 @@ RUN protoc --go_out="./" --go-grpc_out="./" ./grpc_predict_v2.proto
 COPY . /app
 WORKDIR /app/build
 RUN go get google.golang.org/grpc@v1.83.2 golang.org/x/net@v0.62.0 golang.org/x/text@v0.43.0
-RUN for I in ../*go; do go build $I; done
+RUN set -e; for sample in ../*.go; do go build "$sample"; done
 # In case of dependencies version updates below might be useful, so we can substitute the go.mod and go.sum files
 # with versions that has been processed by go. 
 # RUN cp /app/go.mod /app/go.sum /app/build 
