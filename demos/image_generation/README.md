@@ -71,7 +71,7 @@ if not exist c:\models mkdir c:\models
 
 ovms --rest_port 8000 ^
   --model_repository_path c:\models ^
-  --task image_generation ^
+  --task image_generation --target_device CPU ^
   --source_model OpenVINO/stable-diffusion-v1-5-int8-ov
 ```
 :::
