@@ -36,11 +36,6 @@
 #endif
 
 #ifdef __linux__
-#include <linux/capability.h>
-#include <sys/syscall.h>
-#include <unistd.h>
-
-#include <cstdio>
 #include <fstream>
 #include <sstream>
 #endif
@@ -50,34 +45,7 @@ namespace {
 using Uuid = std::array<uint8_t, 16>;
 
 #ifdef __linux__
-constexpr unsigned CAPABILITY_PERFMON = 38;
 constexpr const char* INITIAL_CGROUP_NAMESPACE = "cgroup:[4026531835]";
-
-bool hasEffectiveCapability(unsigned capability) {
-    __user_cap_header_struct header{_LINUX_CAPABILITY_VERSION_3, 0};
-    __user_cap_data_struct data[_LINUX_CAPABILITY_U32S_3]{};
-    if (syscall(SYS_capget, &header, data) != 0)
-        return false;
-    return (data[capability / 32].effective & (1u << (capability % 32))) != 0;
-}
-
-bool inInitialUserNamespace() {
-    std::error_code error;
-    const auto identity = std::filesystem::read_symlink("/proc/self/ns/user", error);
-    return !error && detail::isInitialUserNamespace(identity.string());
-}
-
-std::optional<bool> linuxMemoryUsageHidden(const zes_pci_address_t& address, bool allRegionsShowUsage) {
-    char device[32];
-    std::snprintf(device, sizeof(device), "%04x:%02x:%02x.%x", address.domain, address.bus, address.device, address.function);
-    std::error_code error;
-    const auto driver = std::filesystem::read_symlink(std::string("/sys/bus/pci/devices/") + device + "/driver", error);
-    if (error)
-        return std::nullopt;
-    const bool privileged = driver.filename() == "xe" &&
-                            (hasEffectiveCapability(CAPABILITY_PERFMON) || hasEffectiveCapability(CAP_SYS_ADMIN)) && inInitialUserNamespace();
-    return detail::deviceMemoryUsageHiddenForDriver(driver.filename().string(), privileged, allRegionsShowUsage);
-}
 
 std::optional<uint64_t> readCgroupCounter(const std::filesystem::path& file) {
     std::ifstream input(file);
@@ -113,18 +81,6 @@ detail::MemoryLimit processMemoryLimitRemaining() {
     return limit;
 }
 #endif
-
-std::optional<bool> deviceMemoryUsageHidden(zes_device_handle_t device, const detail::SysmanApi& api, bool allRegionsShowUsage) {
-    if (!api.deviceMemoryUsageHidden)
-        return false;
-    if (!api.pciProperties)
-        return std::nullopt;
-    zes_pci_properties_t properties{};
-    properties.stype = ZES_STRUCTURE_TYPE_PCI_PROPERTIES;
-    if (api.pciProperties(device, &properties) != ZE_RESULT_SUCCESS)
-        return std::nullopt;
-    return api.deviceMemoryUsageHidden(properties.address, allRegionsShowUsage);
-}
 
 bool validUuid(const Uuid& uuid) {
     return std::any_of(uuid.begin(), uuid.end(), [](uint8_t value) { return value != 0; });
@@ -200,9 +156,7 @@ struct SysmanLoader {
         api.memoryModules = symbol<decltype(api.memoryModules)>("zesDeviceEnumMemoryModules");
         api.memoryProperties = symbol<decltype(api.memoryProperties)>("zesMemoryGetProperties");
         api.memoryState = symbol<decltype(api.memoryState)>("zesMemoryGetState");
-        api.pciProperties = symbol<decltype(api.pciProperties)>("zesDevicePciGetProperties");
 #ifdef __linux__
-        api.deviceMemoryUsageHidden = linuxMemoryUsageHidden;
         api.memoryLimitRemaining = processMemoryLimitRemaining;
 #endif
     }
@@ -236,7 +190,6 @@ void queryMemory(GpuMemoryInfo& info, zes_device_handle_t device, const detail::
     uint64_t sharedMemoryStateSize = 0;
     bool capacityKnown = true;
     bool freeKnown = true;
-    bool allRegionsShowUsage = true;
     bool rootMemory = false;
     bool tileMemory = false;
     bool poolsOverlap = false;
@@ -301,7 +254,6 @@ void queryMemory(GpuMemoryInfo& info, zes_device_handle_t device, const detail::
         if (stateKnown) {
             if (!poolsOverlap)
                 free += state.free;
-            allRegionsShowUsage &= state.size != 0 && state.free < state.size;
             if (info.sharedMemory)
                 sharedMemoryStateSize = state.size;
         }
@@ -318,13 +270,6 @@ void queryMemory(GpuMemoryInfo& info, zes_device_handle_t device, const detail::
     }
     if (capacityKnown)
         info.totalPhysicalBytes = total;
-    if (freeKnown && !info.sharedMemory) {
-        const auto hidden = deviceMemoryUsageHidden(device, api, allRegionsShowUsage);
-        if (!hidden || *hidden) {
-            info.reason = hidden ? "GPU memory usage is hidden or cannot be verified" : "Cannot determine whether GPU memory usage is visible";
-            return;
-        }
-    }
     if (freeKnown) {
         if (info.sharedMemory)
             info.sharedMemoryStateSizeBytes = sharedMemoryStateSize;
@@ -470,19 +415,6 @@ const detail::SysmanApi& sysmanApi() {
 }  // namespace
 
 namespace detail {
-#ifdef __linux__
-bool isInitialUserNamespace(const std::string& namespaceIdentity) {
-    return namespaceIdentity == "user:[4026531837]";
-}
-
-bool deviceMemoryUsageHiddenForDriver(const std::string& driver, bool privileged, bool allRegionsShowUsage) {
-    if (driver == "xe")
-        return !privileged;
-    if (driver == "i915")
-        return !allRegionsShowUsage;
-    return false;
-}
-#endif
 GpuMemoryInfoResult collectGpuMemoryInfo(std::vector<GpuMemoryInfo> devices, const SysmanApi& api) {
     GpuMemoryInfoResult output;
     output.devices = std::move(devices);

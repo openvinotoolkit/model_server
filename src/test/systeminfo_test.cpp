@@ -104,7 +104,6 @@ protected:
     ze_result_t initializationResult = ZE_RESULT_SUCCESS;
     ze_result_t driverResult = ZE_RESULT_SUCCESS;
     ze_result_t deviceResult = ZE_RESULT_SUCCESS;
-    ze_result_t pciResult = ZE_RESULT_SUCCESS;
     std::optional<uint64_t> memoryLimit;
     bool shrinkDeviceCount = false;
     bool retryDeviceCount = false;
@@ -193,10 +192,6 @@ protected:
         output->size = memory->stateSize;
         return memory->stateResult;
     }
-    static ze_result_t ZE_APICALL pciProperties(zes_device_handle_t, zes_pci_properties_t* output) {
-        EXPECT_EQ(output->stype, ZES_STRUCTURE_TYPE_PCI_PROPERTIES);
-        return active->pciResult;
-    }
     static ovms::detail::MemoryLimit memoryLimitRemaining() { return {true, active->memoryLimit}; }
 };
 thread_local GpuMemoryInfoTest* GpuMemoryInfoTest::active = nullptr;
@@ -249,64 +244,13 @@ TEST_F(GpuMemoryInfoTest, SharedMemoryStateSizeIsReportedOnlyOnSuccess) {
     EXPECT_FALSE(result.devices[0].sharedMemoryStateSizeBytes);
 }
 
-TEST_F(GpuMemoryInfoTest, HiddenDeviceMemoryUsageIsUnavailableRatherThanFullyFree) {
-    physical = {PhysicalGpu{1}, PhysicalGpu{2}};
-    physical[1].modules[0].location = ZES_MEM_LOC_SYSTEM;
-    physical[1].modules[0].free = 128;
-    api.pciProperties = pciProperties;
-    api.deviceMemoryUsageHidden = [](const zes_pci_address_t&, bool) -> std::optional<bool> { return true; };
-    auto result = collect({identity(), identity(2, GpuDeviceType::INTEGRATED)});
-    EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::UNAVAILABLE);
-    EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
+TEST_F(GpuMemoryInfoTest, FullyFreeDeviceMemoryIsReported) {
+    physical[0].modules[0].free = physical[0].modules[0].stateSize;
+    const auto result = collect();
+    EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::AVAILABLE);
     EXPECT_EQ(result.devices[0].totalPhysicalBytes, 1024);
-    EXPECT_EQ(result.devices[1].availablePhysicalBytes, 128);
-    pciResult = ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
-    result = collect({identity(), identity(2, GpuDeviceType::INTEGRATED)});
-    EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
-    api.deviceMemoryUsageHidden = [](const zes_pci_address_t&, bool) -> std::optional<bool> { return std::nullopt; };
-    pciResult = ZE_RESULT_SUCCESS;
-    EXPECT_FALSE(collect().devices[0].availablePhysicalBytes);
-    api.deviceMemoryUsageHidden = [](const zes_pci_address_t&, bool) -> std::optional<bool> { return false; };
-    EXPECT_EQ(collect().devices[0].availablePhysicalBytes, 512);
-    api.pciProperties = nullptr;
-    EXPECT_FALSE(collect().devices[0].availablePhysicalBytes);
+    EXPECT_EQ(result.devices[0].availablePhysicalBytes, 768);
 }
-
-#ifdef __linux__
-TEST(SystemInfo, InitialUserNamespaceIdentity) {
-    EXPECT_TRUE(ovms::detail::isInitialUserNamespace("user:[4026531837]"));
-    EXPECT_FALSE(ovms::detail::isInitialUserNamespace("user:[4026533000]"));
-    EXPECT_FALSE(ovms::detail::isInitialUserNamespace(""));
-}
-
-TEST(SystemInfo, LinuxGpuMemoryVisibilityByDriver) {
-    EXPECT_TRUE(ovms::detail::deviceMemoryUsageHiddenForDriver("xe", false, true));
-    EXPECT_FALSE(ovms::detail::deviceMemoryUsageHiddenForDriver("xe", true, false));
-    EXPECT_TRUE(ovms::detail::deviceMemoryUsageHiddenForDriver("i915", true, false));
-    EXPECT_FALSE(ovms::detail::deviceMemoryUsageHiddenForDriver("i915", false, true));
-}
-
-TEST_F(GpuMemoryInfoTest, I915RequiresUsageEvidenceForEveryRegion) {
-    api.pciProperties = pciProperties;
-    api.deviceMemoryUsageHidden = [](const zes_pci_address_t&, bool allRegionsShowUsage) -> std::optional<bool> {
-        return ovms::detail::deviceMemoryUsageHiddenForDriver("i915", false, allRegionsShowUsage);
-    };
-    EXPECT_EQ(collect().devices[0].availablePhysicalBytes, 512);
-    physical[0].modules[0].free = 768;
-    auto result = collect();
-    EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
-    EXPECT_EQ(result.devices[0].totalPhysicalBytes, 1024);
-    physical[0].modules[0].stateSize = 0;
-    EXPECT_FALSE(collect().devices[0].availablePhysicalBytes);
-    physical[0].modules[0].stateSize = 768;
-    physical[0].modules[0].free = 512;
-    physical[0].modules.push_back(MemoryModule{});
-    physical[0].modules[1].free = physical[0].modules[1].stateSize;
-    EXPECT_FALSE(collect().devices[0].availablePhysicalBytes);
-    physical[0].modules[1].free = 512;
-    EXPECT_EQ(collect().devices[0].availablePhysicalBytes, 1024);
-}
-#endif
 
 TEST_F(GpuMemoryInfoTest, SharedMemoryIsCappedAtProcessMemoryLimit) {
     physical = {PhysicalGpu{1}, PhysicalGpu{2}};
