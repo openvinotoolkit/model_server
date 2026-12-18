@@ -382,6 +382,16 @@ Status MediapipeGraphDefinition::validate(const ServableNameChecker& checker) {
         return status;
     }
 
+    struct InitializedResourcesGuard {
+        MediapipeGraphDefinition& definition;
+        const bool& passed;
+        ~InitializedResourcesGuard() {
+            if (!passed) {
+                definition.queue.reset();
+                definition.sidePacketMaps->clear();
+            }
+        }
+    } resourcesGuard{*this, notifier.passed};
     status = this->initializeNodes();
     if (!status.ok()) {
         SPDLOG_LOGGER_ERROR(modelmanager_logger, "Mediapipe validation failed at stage initializeNodes for graph: {} status: {}", getName(), status.string());
@@ -639,6 +649,9 @@ Status MediapipeGraphDefinition::doReload(const ServableNameChecker& checker, co
     this->queue.reset();
     this->sidePacketMaps = std::make_shared<GraphSidePackets>();
     Status validationStatus = validate(checker);
+    if (!validationStatus.ok()) {
+        SET_IF_ENABLED(this->reporter->graphLoaded, 0);
+    }
     if (!validationStatus.ok() && clearMetadataOnFailure) {
         clearMetadata();
     }
@@ -689,33 +702,46 @@ bool MediapipeGraphDefinition::shouldUnloadDueToIdle() const {
 
 [[nodiscard]] Status MediapipeGraphDefinition::putToSleep() {
     std::lock_guard<std::recursive_mutex> lock(lifecycleMtx);
-    if (status.getStateCode() == PipelineDefinitionStateCode::SLEEPING) {
+    const auto state = status.getStateCode();
+    if (state == PipelineDefinitionStateCode::SLEEPING) {
         return StatusCode::OK;
     }
-    if (status.getStateCode() != PipelineDefinitionStateCode::AVAILABLE) {
+    const bool loadFailed = state == PipelineDefinitionStateCode::LOADING_PRECONDITION_FAILED;
+    if (state == PipelineDefinitionStateCode::AVAILABLE) {
+        if (pendingCreateExecutorCount.load(std::memory_order_acquire) != 0) {
+            SPDLOG_LOGGER_DEBUG(modelmanager_logger,
+                "Skipping idle-unload of mediapipe graph {}: requests in flight", getName());
+            return Status(StatusCode::MEDIAPIPE_PUT_TO_SLEEP_REQUESTS_IN_FLIGHT,
+                "Cannot put mediapipe graph to sleep: requests are in flight");
+        }
+        if (activeInferenceCount && activeInferenceCount->load(std::memory_order_acquire) > 0) {
+            SPDLOG_LOGGER_DEBUG(modelmanager_logger,
+                "Skipping idle-unload of mediapipe graph {}: active inferences in progress", getName());
+            return Status(StatusCode::MEDIAPIPE_PUT_TO_SLEEP_ACTIVE_INFERENCES,
+                "Cannot put mediapipe graph to sleep: active inferences in progress");
+        }
+    } else if (loadFailed && activeInferenceCount && activeInferenceCount->load(std::memory_order_acquire) > 0) {
+        SPDLOG_LOGGER_DEBUG(modelmanager_logger,
+            "Skipping idle-unload of mediapipe graph {}: inferences started before the failed reload are in progress", getName());
+        return Status(StatusCode::MEDIAPIPE_PUT_TO_SLEEP_ACTIVE_INFERENCES,
+            "Cannot put mediapipe graph to sleep: inferences started before the failed reload are in progress");
+    } else if (!loadFailed) {
         SPDLOG_LOGGER_DEBUG(modelmanager_logger,
             "Skipping idle-unload of mediapipe graph {}: state is no longer AVAILABLE", getName());
         return Status(StatusCode::MEDIAPIPE_PUT_TO_SLEEP_STATE_NOT_AVAILABLE,
             "Cannot put mediapipe graph to sleep: state is not AVAILABLE");
     }
-    if (pendingCreateExecutorCount.load(std::memory_order_acquire) != 0) {
-        SPDLOG_LOGGER_DEBUG(modelmanager_logger,
-            "Skipping idle-unload of mediapipe graph {}: requests in flight", getName());
-        return Status(StatusCode::MEDIAPIPE_PUT_TO_SLEEP_REQUESTS_IN_FLIGHT,
-            "Cannot put mediapipe graph to sleep: requests are in flight");
-    }
-    if (activeInferenceCount && activeInferenceCount->load(std::memory_order_acquire) > 0) {
-        SPDLOG_LOGGER_DEBUG(modelmanager_logger,
-            "Skipping idle-unload of mediapipe graph {}: active inferences in progress", getName());
-        return Status(StatusCode::MEDIAPIPE_PUT_TO_SLEEP_ACTIVE_INFERENCES,
-            "Cannot put mediapipe graph to sleep: active inferences in progress");
-    }
 
     this->status.handle(SleepEvent());
-
     unloadComponentsAfterPendingExecutorsAreCreated();
-
     SET_IF_ENABLED(this->reporter->graphLoaded, 0);
+
+    if (loadFailed) {
+        SPDLOG_LOGGER_INFO(modelmanager_logger,
+            "Mediapipe graph {} failed to load; put to sleep so the next wake-up retries the load", getName());
+        return StatusCode::OK;
+    }
+
     SPDLOG_LOGGER_INFO(modelmanager_logger,
         "Mediapipe graph {} idle-unloaded (freed GPU/CPU resources after {}s idle timeout)",
         getName(), mgconfig.getIdleUnloadTimeoutSeconds());
@@ -727,10 +753,10 @@ Status MediapipeGraphDefinition::wakeUpIfSleeping(const ServableNameChecker& che
     auto state = status.getStateCode();
     if (state == PipelineDefinitionStateCode::AVAILABLE || state == PipelineDefinitionStateCode::RELOADING)
         return StatusCode::OK;
-    if (state != PipelineDefinitionStateCode::SLEEPING)
+    if (state != PipelineDefinitionStateCode::SLEEPING && state != PipelineDefinitionStateCode::LOADING_PRECONDITION_FAILED)
         return StatusCode::MEDIAPIPE_DEFINITION_NOT_LOADED_ANYMORE;
     SPDLOG_LOGGER_INFO(modelmanager_logger,
-        "Mediapipe graph {} is SLEEPING; triggering lazy wake-up reload", getName());
+        "Mediapipe graph {} is not loaded; triggering lazy wake-up reload", getName());
     auto start = std::chrono::steady_clock::now();
     // A graph that fails to wake up goes back to sleep and stays listed, so it keeps reporting
     // the metadata from its last successful load.
