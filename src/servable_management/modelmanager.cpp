@@ -380,6 +380,9 @@ Status ModelManager::startFromConfig() {
 
     ModelConfig& modelConfig = it->second;
     modelConfig.setDisableInputCountValidation(config.disableInputCountValidation());
+    if (config.getModelSettings().executionPriority.has_value()) {
+        modelConfig.setExecutionPriority(config.getModelSettings().executionPriority.value());
+    }
 
     status = modelConfig.parsePluginConfig(config.pluginConfig(), modelConfig.getPluginConfig());
     if (!status.ok()) {

@@ -128,14 +128,14 @@ TEST(DeviceExecutionRegistryTest, CancelledWaitRemovesQueuedEntryAndUnblocksLowe
         waiterAdmitted.store(admission.has_value());
         waiterReturned.store(true);
     });
-    ASSERT_TRUE(waitFor([&] { return registry.getQueuedCount("GPU.3", 9) == 1; }));
+    EXPECT_TRUE(waitFor([&] { return registry.getQueuedCount("GPU.3", 9) == 1; }));
 
     std::atomic<bool> lowerEntered = false;
     std::thread lowerThread([&] {
         auto lower = registry.acquire("GPU.3", 1);
         lowerEntered.store(true);
     });
-    ASSERT_TRUE(waitFor([&] { return registry.getQueuedCount("GPU.3", 1) == 1; }));
+    EXPECT_TRUE(waitFor([&] { return registry.getQueuedCount("GPU.3", 1) == 1; }));
 
     cancellation.cancel();
     waiter.join();

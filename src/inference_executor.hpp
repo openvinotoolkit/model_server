@@ -75,7 +75,7 @@ Status modelInferAsync(ModelInstance& instance, const RequestType* request,
     if (!status.ok())
         return status;
 
-    auto executionAdmission = getDeviceExecutionRegistry().acquire(
+    DeviceExecutionRegistry::AdmissionGuard executionAdmission = getDeviceExecutionRegistry().acquire(
         instance.getTargetDevice(), instance.getModelConfig().getExecutionPriority());
     /* status = requestProcessor->prepare();
     if (!status.ok())
@@ -256,7 +256,7 @@ Status infer(ModelInstance& instance, const RequestType* requestProto,
     if (!status.ok())
         return status;
 
-    auto executionAdmission = getDeviceExecutionRegistry().acquire(
+    DeviceExecutionRegistry::AdmissionGuard executionAdmission = getDeviceExecutionRegistry().acquire(
         instance.getTargetDevice(), instance.getModelConfig().getExecutionPriority());
     status = requestProcessor->prepare();
     if (!status.ok())

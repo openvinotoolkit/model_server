@@ -130,6 +130,7 @@ void ContinuousBatchingServable::stopGenerationOnResponseError(const std::shared
     if (executionContext->generationHandle) {
         executionContext->generationHandle->stop();
     }
+    executionContext->releaseExecutionAdmission();
 }
 
 absl::Status ContinuousBatchingServable::addRequestToPipeline(std::shared_ptr<ContinuousBatchingServableExecutionContext>& executionContext) {

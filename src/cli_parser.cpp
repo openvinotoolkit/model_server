@@ -798,6 +798,10 @@ void CLIParser::prepareModel(ModelsSettingsImpl& modelsSettings, HFSettingsImpl&
         hfSettings.exportSettings.pluginConfig.manualString = modelsSettings.pluginConfig;
         modelsSettings.userSetSingleModelArguments.push_back("plugin_config");
     }
+    if (result->count("execution_priority")) {
+        modelsSettings.executionPriority = result->operator[]("execution_priority").as<int32_t>();
+        modelsSettings.userSetSingleModelArguments.push_back("execution_priority");
+    }
     if (result->count("config_path")) {
             modelsSettings.configPath = result->operator[]("config_path").as<std::string>();
             modelsSettings.userSetSingleModelArguments.push_back("config_path");
@@ -992,10 +996,6 @@ void CLIParser::prepareConfigExport(ModelsSettingsImpl& modelsSettings) {
     if (result->count("group_name")) {
         modelsSettings.groupName = result->operator[]("group_name").as<std::string>();
         modelsSettings.userSetSingleModelArguments.push_back("group_name");
-    }
-    if (result->count("execution_priority")) {
-        modelsSettings.executionPriority = result->operator[]("execution_priority").as<int32_t>();
-        modelsSettings.userSetSingleModelArguments.push_back("execution_priority");
     }
     std::string defaultConfigPath = "";
     const char* envModelRepoPath = std::getenv("OVMS_MODEL_REPOSITORY_PATH");

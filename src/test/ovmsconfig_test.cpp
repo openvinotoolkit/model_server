@@ -2773,11 +2773,13 @@ TEST(OvmsConfigTest, positiveSingle) {
         "GPU",
         "--plugin_config",
         "pluginsetting",
+        "--execution_priority",
+        "7",
         "--metrics_enable",
         "--metrics_list",
         "ovms_streams,ovms_other",
     };
-    int arg_count = 57;
+    int arg_count = 59;
     ConstructorEnabledConfig config;
     config.parse(arg_count, n_argv);
 
@@ -2813,6 +2815,7 @@ TEST(OvmsConfigTest, positiveSingle) {
     EXPECT_EQ(config.nireq(), 2);
     EXPECT_EQ(config.targetDevice(), "GPU");
     EXPECT_EQ(config.pluginConfig(), "pluginsetting");
+    EXPECT_EQ(config.getModelSettings().executionPriority.value_or(-1), 7);
     EXPECT_EQ(config.metricsEnabled(), true);
     EXPECT_EQ(config.metricsList(), "ovms_streams,ovms_other");
     EXPECT_EQ(config.grpcMaxThreads(), ovms::getCoreCount() * 8.0);
