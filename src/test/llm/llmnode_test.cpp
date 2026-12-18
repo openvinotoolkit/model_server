@@ -6885,7 +6885,7 @@ TEST(ToolGuidanceSelectionTest, MalformedInternalResponseFormatRaisesInvariantEr
 }
 
 INSTANTIATE_TEST_SUITE_P(ExistingFormats, ToolGuidanceConfigTest,
-    ::testing::Values("llama3", "hermes3", "phi4", "devstral", "mistral", "qwen3coder"));
+    ::testing::Values("llama3", "hermes3", "phi4", "devstral", "mistral", "qwen3coder", "lfm2"));
 
 // Unit tests for BaseGenerationConfigBuilder multinomial sampling defaults
 

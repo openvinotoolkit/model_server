@@ -32,6 +32,7 @@
 #include "qwen3coder/generation_config_builder.hpp"
 #include "mistral/generation_config_builder.hpp"
 #include "gptoss/generation_config_builder.hpp"
+#include "lfm2/generation_config_builder.hpp"
 #include "../../logging.hpp"
 
 namespace ovms {
@@ -65,6 +66,8 @@ public:
             builder_impl = std::make_unique<MistralGenerationConfigBuilder>(baseConfig, enableToolGuidedGeneration, decodingMethod);
         } else if (toolParserName == "gptoss") {
             builder_impl = std::make_unique<GptOssGenerationConfigBuilder>(baseConfig, enableToolGuidedGeneration, decodingMethod);
+        } else if (toolParserName == "lfm2") {
+            builder_impl = std::make_unique<Lfm2GenerationConfigBuilder>(baseConfig, enableToolGuidedGeneration, decodingMethod);
         } else {
             if (enableToolGuidedGeneration) {
                 SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Option enable_tool_guided_generation is set, but will not be effective since no valid tool parser has been provided.");

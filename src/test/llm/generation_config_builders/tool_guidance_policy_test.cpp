@@ -261,7 +261,7 @@ TEST(ToolGuidancePolicyTest, ExplicitChoicesRequireGuidanceBuilder) {
     };
     for (const auto& input : inputs) {
         const ConversationRequest request = makeToolGuidanceConversation(input);
-        GenerationConfigBuilder configBuilder{{}, "lfm2", false, DecodingMethod::STANDARD};
+        GenerationConfigBuilder configBuilder{{}, "gemma4", false, DecodingMethod::STANDARD};
         ov::genai::Tokenizer tokenizer;
 
         EXPECT_THROW(configBuilder.build(request, {}, "", tokenizer), ToolGuidanceRequestError);
@@ -272,7 +272,7 @@ TEST(ToolGuidancePolicyTest, AutomaticChoiceWithoutGuidanceBuilderContinuesUncon
     const ToolGuidanceInput input{ToolChoiceMode::Auto, ServerGuidance::Enabled, PromptState::NotApplicable,
         {{"weather", weatherAndForecastArgumentsSchema}}, {}};
     const ConversationRequest request = makeToolGuidanceConversation(input);
-    GenerationConfigBuilder configBuilder{{}, "lfm2", true, DecodingMethod::STANDARD};
+    GenerationConfigBuilder configBuilder{{}, "gemma4", true, DecodingMethod::STANDARD};
     ov::genai::Tokenizer tokenizer;
 
     EXPECT_NO_THROW(configBuilder.build(request, {}, "", tokenizer));

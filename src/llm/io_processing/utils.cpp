@@ -60,6 +60,8 @@ void writeArgumentOfAnyType(const rapidjson::Value& arg, rapidjson::Writer<rapid
             writeArgumentOfAnyType(it->value, writer);
         }
         writer.EndObject();
+    } else if (arg.IsNull()) {
+        writer.Null();
     } else {
         writer.String("");
     }
@@ -73,6 +75,14 @@ size_t findInStringRespectingSpecialChars(const std::string& str, const std::str
 
     auto isWordChar = [](char c) {
         return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+    };
+    // A quote is escaped only by an odd-length run of preceding backslashes ("a\\" closes).
+    auto isEscaped = [&str](size_t pos) {
+        size_t backslashes = 0;
+        while (pos > backslashes && str[pos - backslashes - 1] == '\\') {
+            ++backslashes;
+        }
+        return backslashes % 2 == 1;
     };
 
     for (size_t i = startPos; i < str.length(); ++i) {
@@ -93,9 +103,9 @@ size_t findInStringRespectingSpecialChars(const std::string& str, const std::str
             bracketDepth++;
         } else if (!insideAnyQuote && str[i] == ']') {
             bracketDepth--;
-        } else if (singleQuoteDepth == 0 && str[i] == '"' && (i == 0 || str[i - 1] != '\\')) {
+        } else if (singleQuoteDepth == 0 && str[i] == '"' && !isEscaped(i)) {
             quoteDepth = 1 - quoteDepth;
-        } else if (quoteDepth == 0 && str[i] == '\'' && (i == 0 || str[i - 1] != '\\')) {
+        } else if (quoteDepth == 0 && str[i] == '\'' && !isEscaped(i)) {
             const bool prevIsWord = (i > 0) && isWordChar(str[i - 1]);
             const bool nextIsWord = (i + 1 < str.size()) && isWordChar(str[i + 1]);
 
