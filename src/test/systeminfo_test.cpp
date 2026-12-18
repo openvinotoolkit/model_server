@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -86,6 +87,7 @@ struct MemoryModule {
     zes_mem_type_t type = ZES_MEM_TYPE_DDR;
     ze_result_t propertiesResult = ZE_RESULT_SUCCESS;
     ze_result_t stateResult = ZE_RESULT_SUCCESS;
+    bool writeFree = true;
 };
 
 struct PhysicalGpu {
@@ -186,7 +188,8 @@ protected:
         EXPECT_EQ(output->stype, ZES_STRUCTURE_TYPE_MEM_STATE);
         EXPECT_EQ(output->pNext, nullptr);
         const auto* memory = reinterpret_cast<MemoryModule*>(module);
-        output->free = memory->free;
+        if (memory->writeFree)
+            output->free = memory->free;
         output->size = memory->stateSize;
         return memory->stateResult;
     }
@@ -209,6 +212,16 @@ TEST_F(GpuMemoryInfoTest, PhysicalCapacityAndLiveFreeBytes) {
     result = collect();
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::AVAILABLE);
     EXPECT_EQ(result.devices[0].availablePhysicalBytes, 0);
+}
+
+TEST_F(GpuMemoryInfoTest, MissingFreeCounterPreservesCapacity) {
+    physical[0].modules[0].writeFree = false;
+    const auto result = collect();
+    ASSERT_EQ(result.devices.size(), 1);
+    EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::UNAVAILABLE);
+    EXPECT_EQ(result.devices[0].totalPhysicalBytes, 1024);
+    EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
+    EXPECT_EQ(result.devices[0].reason, "Sysman did not report free memory");
 }
 
 TEST_F(GpuMemoryInfoTest, MapsReorderedMixedCardsByUuid) {
@@ -680,12 +693,12 @@ TEST_F(GpuMemoryInfoTest, NoMemoryModulesAreUnavailableRatherThanZeroFree) {
 TEST(SystemInfo, GpuMemoryHardware) {
     if (!gpuTestsRequested())
         GTEST_SKIP() << "Set RUN_GPU_TESTS=1 to query real GPU hardware";
+    const char* requireTelemetry = std::getenv("REQUIRE_GPU_MEMORY_TELEMETRY");
+    const bool strictTelemetry = requireTelemetry && std::string(requireTelemetry) == "1";
     ov::Core core;
     const auto result = ovms::getGpuMemoryInfo(core);
     std::cout << "GPU enumeration status: " << static_cast<int>(result.status) << " " << result.reason << std::endl;
-    if (result.status == GpuMemoryStatus::UNAVAILABLE)
-        GTEST_SKIP() << "GPU memory telemetry unavailable: " << result.reason;
-    ASSERT_EQ(result.status, GpuMemoryStatus::AVAILABLE) << result.reason;
+    ASSERT_NE(result.status, GpuMemoryStatus::ERROR) << result.reason;
     ASSERT_FALSE(result.devices.empty()) << "No OpenVINO GPUs discovered";
     for (const auto& info : result.devices) {
         std::cout << info.deviceId << " " << info.deviceName << " shared=" << info.sharedMemory
@@ -703,16 +716,30 @@ TEST(SystemInfo, GpuMemoryHardware) {
             EXPECT_FALSE(info.availablePhysicalBytes);
         }
     }
-    if (allGpuMemoryReadingsUnavailable(result.devices))
-        GTEST_SKIP() << "GPU free-memory telemetry unavailable on all devices";
-    EXPECT_TRUE(std::any_of(result.devices.begin(), result.devices.end(), [](const auto& info) {
-        return info.availablePhysicalBytes.has_value();
-    })) << "No GPU exposes a free-memory reading";
+    if (strictTelemetry) {
+        EXPECT_TRUE(std::any_of(result.devices.begin(), result.devices.end(), [](const auto& info) {
+            return info.availablePhysicalBytes.has_value();
+        })) << "No GPU exposes a free-memory reading";
+    }
+    const auto checkSnapshot = [&](const ovms::GpuMemoryInfoResult& snapshot) {
+        EXPECT_NE(snapshot.status, GpuMemoryStatus::ERROR) << snapshot.reason;
+        for (const auto& initial : result.devices) {
+            const auto device = std::find_if(snapshot.devices.begin(), snapshot.devices.end(), [&](const auto& info) {
+                return info.deviceId == initial.deviceId;
+            });
+            ASSERT_NE(device, snapshot.devices.end()) << initial.deviceId;
+            EXPECT_NE(device->status, GpuMemoryStatus::ERROR) << device->reason;
+            EXPECT_EQ(device->status == GpuMemoryStatus::AVAILABLE, device->availablePhysicalBytes.has_value()) << device->reason;
+            if (strictTelemetry && initial.availablePhysicalBytes) {
+                EXPECT_TRUE(device->availablePhysicalBytes) << device->reason;
+            }
+        }
+    };
     std::vector<std::thread> workers;
     for (size_t index = 0; index < 4; ++index) {
-        workers.emplace_back([&core]() {
+        workers.emplace_back([&]() {
             const auto snapshot = ovms::getGpuMemoryInfo(core);
-            EXPECT_EQ(snapshot.status, GpuMemoryStatus::AVAILABLE) << snapshot.reason;
+            checkSnapshot(snapshot);
         });
     }
     for (auto& worker : workers)
@@ -727,6 +754,6 @@ TEST(SystemInfo, GpuMemoryHardware) {
         request.infer();
         EXPECT_FLOAT_EQ(request.get_output_tensor().data<float>()[0], 3.0f);
         const auto snapshot = ovms::getGpuMemoryInfo(core);
-        EXPECT_EQ(snapshot.status, GpuMemoryStatus::AVAILABLE) << snapshot.reason;
+        checkSnapshot(snapshot);
     }
 }

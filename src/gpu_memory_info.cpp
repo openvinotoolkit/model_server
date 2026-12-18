@@ -26,6 +26,7 @@
 #include <openvino/runtime/properties.hpp>
 
 #ifdef _WIN32
+#include <mutex>
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -267,15 +268,29 @@ void queryMemory(GpuMemoryInfo& info, zes_device_handle_t device, const detail::
         poolsOverlap |= (rootMemory && tileMemory) || (info.sharedMemory && selectedModules > 1);
         zes_mem_state_t state{};
         state.stype = ZES_STRUCTURE_TYPE_MEM_STATE;
+        state.free = std::numeric_limits<uint64_t>::max();
+    #ifdef _WIN32
+        static std::mutex memoryStateMutex;
+        {
+            std::lock_guard<std::mutex> lock(memoryStateMutex);
+            result = api.memoryState(module, &state);
+        }
+    #else
         result = api.memoryState(module, &state);
+    #endif
         if (result != ZE_RESULT_SUCCESS) {
             freeKnown = false;
             recordFailure(result, "zesMemoryGetState");
+        } else if (state.free == std::numeric_limits<uint64_t>::max()) {
+            freeKnown = false;
+            if (info.reason.empty())
+                info.reason = "Sysman did not report free memory";
         }
-        if ((result == ZE_RESULT_SUCCESS && properties.physicalSize && state.free > properties.physicalSize) ||
-            (result == ZE_RESULT_SUCCESS && !info.sharedMemory && state.size && state.free > state.size) ||
+        const bool stateKnown = result == ZE_RESULT_SUCCESS && state.free != std::numeric_limits<uint64_t>::max();
+        if ((stateKnown && properties.physicalSize && state.free > properties.physicalSize) ||
+            (stateKnown && !info.sharedMemory && state.size && state.free > state.size) ||
             (!poolsOverlap && properties.physicalSize > std::numeric_limits<uint64_t>::max() - total) ||
-            (!poolsOverlap && result == ZE_RESULT_SUCCESS && state.free > std::numeric_limits<uint64_t>::max() - free)) {
+            (!poolsOverlap && stateKnown && state.free > std::numeric_limits<uint64_t>::max() - free)) {
             info.status = GpuMemoryStatus::ERROR;
             info.reason = "Invalid or overflowing physical memory counters";
             return;
@@ -283,7 +298,7 @@ void queryMemory(GpuMemoryInfo& info, zes_device_handle_t device, const detail::
         capacityKnown &= properties.physicalSize != 0;
         if (!poolsOverlap)
             total += properties.physicalSize;
-        if (result == ZE_RESULT_SUCCESS) {
+        if (stateKnown) {
             if (!poolsOverlap)
                 free += state.free;
             allRegionsShowUsage &= state.size != 0 && state.free < state.size;
