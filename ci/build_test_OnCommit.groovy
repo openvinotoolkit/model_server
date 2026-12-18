@@ -382,7 +382,7 @@ pipeline {
               } 
               }
             }
-            stage("Functional tests") {
+            stage("Functional tests linux") {
               agent {
                 label "${agent_name_linux}"
               }
@@ -446,7 +446,7 @@ pipeline {
                 }
               }
             }
-            stage("Documentation tests") {
+            stage("Documentation tests linux") {
               agent none
               when {
                 expression { test_doc_files_linux && !disable_doc_tests_linux }
@@ -476,10 +476,11 @@ pipeline {
                       try {
                         sh "#!/bin/bash\nset -o pipefail\n${cmd} 2>&1 | tee documentation_tests_linux.log"
                       } finally {
-                        if (findFiles(glob: 'documentation_tests/**/*.log').length > 0) {
-                          zip zipFile: 'documentation_tests/documentation_tests_linux_logs.zip', glob: 'documentation_tests/**/*.log', overwrite: true
+                        def docLogExcludes = '**/ovms-*.log,**/docker-ovms-doc-*.log'
+                        if (findFiles(glob: 'documentation_tests/**/*.log', excludes: docLogExcludes).length > 0) {
+                          zip zipFile: 'documentation_tests/documentation_tests_linux_logs.zip', glob: 'documentation_tests/**/*.log', exclude: docLogExcludes, overwrite: true
                         }
-                        archiveArtifacts(artifacts: 'documentation_tests/**/*.log,documentation_tests/documentation_tests_linux_logs.zip,documentation_tests_linux.log,documentation_tests_linux.xml', allowEmptyArchive: true)
+                        archiveArtifacts(artifacts: 'documentation_tests/**/*.log,documentation_tests/documentation_tests_linux_logs.zip,documentation_tests_linux.log,documentation_tests_linux.xml', excludes: docLogExcludes, allowEmptyArchive: true)
                         junit testResults: 'documentation_tests_linux.xml', allowEmptyResults: true
                       }
                     }
@@ -601,10 +602,11 @@ if errorlevel 1 (
                               error "Documentation tests windows command failed with exit code ${exitCode}"
                           }
                         } finally {
-                          if (findFiles(glob: 'documentation_tests/work/**/*.log').length > 0) {
-                            zip zipFile: 'documentation_tests/documentation_tests_windows_logs.zip', glob: 'documentation_tests/work/**/*.log', overwrite: true
+                          def docLogExcludes = '**/ovms-*.log,**/docker-ovms-doc-*.log'
+                          if (findFiles(glob: 'documentation_tests/work/**/*.log', excludes: docLogExcludes).length > 0) {
+                            zip zipFile: 'documentation_tests/documentation_tests_windows_logs.zip', glob: 'documentation_tests/work/**/*.log', exclude: docLogExcludes, overwrite: true
                           }
-                          archiveArtifacts(artifacts: 'documentation_tests/work/**/*.log,documentation_tests/documentation_tests_windows_logs.zip,documentation_tests_windows.log,documentation_tests_windows.xml', allowEmptyArchive: true)
+                          archiveArtifacts(artifacts: 'documentation_tests/work/**/*.log,documentation_tests/documentation_tests_windows_logs.zip,documentation_tests_windows.log,documentation_tests_windows.xml', excludes: docLogExcludes, allowEmptyArchive: true)
                           junit testResults: 'documentation_tests_windows.xml', allowEmptyResults: true
                         }
                       }

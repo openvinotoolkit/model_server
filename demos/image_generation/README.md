@@ -4,10 +4,10 @@ This demo shows how to deploy image generation models (Stable Diffusion/Stable D
 Image generation pipelines are exposed via [OpenAI API](https://platform.openai.com/docs/api-reference/images/create) `images/generations` and `images/edits` endpoints.
 
 Supported workloads:
-- **Text-to-image** — generate an image from a text prompt (`/v3/images/generations`)
-- **Image-to-image** — transform an existing image guided by a prompt (`/v3/images/edits`)
-- **Inpainting** — repaint a masked region of an image (`/v3/images/edits` with `mask` field)
-- **Outpainting** — extend an image beyond its original borders (`/v3/images/edits` with `mask` field and larger canvas)
+- **Text-to-image** — generate an image from a text prompt (`/v1/images/generations`)
+- **Image-to-image** — transform an existing image guided by a prompt (`/v1/images/edits`)
+- **Inpainting** — repaint a masked region of an image (`/v1/images/edits` with `mask` field)
+- **Outpainting** — extend an image beyond its original borders (`/v1/images/edits` with `mask` field and larger canvas)
 
 Check [supported models](https://openvinotoolkit.github.io/openvino.genai/docs/supported-models/#image-generation-models).
 
@@ -255,7 +255,7 @@ ovms --rest_port 8000 ^
 
 Wait for the model to load. You can check the status with a simple command:
 ```console
-curl http://localhost:8000/v3/models
+curl http://localhost:8000/v1/models
 ```
 
 ```json
@@ -290,7 +290,7 @@ All requests are processed in unary format, with no streaming capabilities.
 
 Linux
 ```bash
-curl http://localhost:8000/v3/images/generations \
+curl http://localhost:8000/v1/images/generations \
   -H "Content-Type: application/json" \
   -d '{
     "model": "OpenVINO/stable-diffusion-v1-5-int8-ov",
@@ -303,7 +303,7 @@ curl http://localhost:8000/v3/images/generations \
 
 Windows Powershell
 ```powershell
-$response = Invoke-WebRequest -Uri "http://localhost:8000/v3/images/generations" `
+$response = Invoke-WebRequest -Uri "http://localhost:8000/v1/images/generations" `
     -Method POST `
     -Headers @{ "Content-Type" = "application/json" } `
     -Body '{"model": "OpenVINO/stable-diffusion-v1-5-int8-ov", "prompt": "Three astronauts on the moon, cold color palette, muted colors, detailed, 8k", "rng_seed": 409, "num_inference_steps": 50, "size": "512x512"}'
@@ -315,7 +315,7 @@ $base64 = ($response.Content | ConvertFrom-Json).data[0].b64_json
 
 Windows Command Prompt
 ```bat
-curl http://localhost:8000/v3/images/generations ^
+curl http://localhost:8000/v1/images/generations ^
   -H "Content-Type: application/json" ^
   -d "{\"model\": \"OpenVINO/stable-diffusion-v1-5-int8-ov\", \"prompt\": \"Three astronauts on the moon, cold color palette, muted colors, detailed, 8k\", \"rng_seed\": 409, \"num_inference_steps\": 50, \"size\": \"512x512\"}"
 ```
@@ -353,7 +353,7 @@ from io import BytesIO
 from PIL import Image
 
 client = OpenAI(
-    base_url="http://localhost:8000/v3",
+    base_url="http://localhost:8000/v1",
     api_key="unused"
 )
 
@@ -384,7 +384,7 @@ from io import BytesIO
 from PIL import Image
 
 client = OpenAI(
-    base_url="http://localhost:8000/v3",
+    base_url="http://localhost:8000/v1",
     api_key="unused"
 )
 
@@ -425,7 +425,7 @@ curl -O https://raw.githubusercontent.com/openvinotoolkit/model_server/main/demo
 :::{tab-item} Linux
 :sync: linux
 ```bash
-curl http://localhost:8000/v3/images/edits \
+curl http://localhost:8000/v1/images/edits \
   -F "model=OpenVINO/stable-diffusion-v1-5-int8-ov" \
   -F "prompt=a golden retriever dog sitting on a bench in a sunny park" \
   -F "image=@cat.png" \
@@ -438,7 +438,7 @@ curl http://localhost:8000/v3/images/edits \
 :::{tab-item} Windows Command Prompt
 :sync: windows
 ```bat
-curl http://localhost:8000/v3/images/edits ^
+curl http://localhost:8000/v1/images/edits ^
   -F "model=OpenVINO/stable-diffusion-v1-5-int8-ov" ^
   -F "prompt=a golden retriever dog sitting on a bench in a sunny park" ^
   -F "image=@cat.png" ^
@@ -463,7 +463,7 @@ from io import BytesIO
 from PIL import Image
 
 client = OpenAI(
-    base_url="http://localhost:8000/v3",
+    base_url="http://localhost:8000/v1",
     api_key="unused"
 )
 
@@ -502,7 +502,7 @@ curl -O https://raw.githubusercontent.com/openvinotoolkit/model_server/main/demo
 :::{tab-item} Linux
 :sync: linux
 ```bash
-curl http://localhost:8000/v3/images/edits \
+curl http://localhost:8000/v1/images/edits \
   -F "model=OpenVINO/stable-diffusion-v1-5-int8-ov" \
   -F "prompt=a cat sitting on a bench in a park" \
   -F "image=@outpaint_input.png" \
@@ -515,7 +515,7 @@ curl http://localhost:8000/v3/images/edits \
 :::{tab-item} Windows Command Prompt
 :sync: windows
 ```bat
-curl http://localhost:8000/v3/images/edits ^
+curl http://localhost:8000/v1/images/edits ^
   -F "model=OpenVINO/stable-diffusion-v1-5-int8-ov" ^
   -F "prompt=a cat sitting on a bench in a park" ^
   -F "image=@outpaint_input.png" ^
@@ -540,7 +540,7 @@ from io import BytesIO
 from PIL import Image
 
 client = OpenAI(
-    base_url="http://localhost:8000/v3",
+    base_url="http://localhost:8000/v1",
     api_key="unused"
 )
 
@@ -672,7 +672,7 @@ Use the adapter alias as the `model` field to select which adapter to apply per 
 
 **X-Ray style:**
 ```bash
-curl http://localhost:8000/v3/images/generations \
+curl http://localhost:8000/v1/images/generations \
   -H "Content-Type: application/json" \
   -d '{
     "model": "xray",
@@ -687,7 +687,7 @@ curl http://localhost:8000/v3/images/generations \
 
 **Artistic illustration (The Point):**
 ```bash
-curl http://localhost:8000/v3/images/generations \
+curl http://localhost:8000/v1/images/generations \
   -H "Content-Type: application/json" \
   -d '{
     "model": "thepoint",
@@ -702,7 +702,7 @@ curl http://localhost:8000/v3/images/generations \
 
 **Ukiyo-e Japanese art:**
 ```bash
-curl http://localhost:8000/v3/images/generations \
+curl http://localhost:8000/v1/images/generations \
   -H "Content-Type: application/json" \
   -d '{
     "model": "ukiyo",
@@ -717,7 +717,7 @@ curl http://localhost:8000/v3/images/generations \
 
 **Vector art:**
 ```bash
-curl http://localhost:8000/v3/images/generations \
+curl http://localhost:8000/v1/images/generations \
   -H "Content-Type: application/json" \
   -d '{
     "model": "vector",
@@ -732,7 +732,7 @@ curl http://localhost:8000/v3/images/generations \
 
 **Chalkboard drawing:**
 ```bash
-curl http://localhost:8000/v3/images/generations \
+curl http://localhost:8000/v1/images/generations \
   -H "Content-Type: application/json" \
   -d '{
     "model": "chalk",
@@ -747,7 +747,7 @@ curl http://localhost:8000/v3/images/generations \
 
 Optionally override the adapter alpha using `lora_alphas`:
 ```bash
-curl http://localhost:8000/v3/images/generations \
+curl http://localhost:8000/v1/images/generations \
   -H "Content-Type: application/json" \
   -d '{
     "model": "xray",
@@ -767,7 +767,7 @@ from io import BytesIO
 from PIL import Image
 
 client = OpenAI(
-    base_url="http://localhost:8000/v3",
+    base_url="http://localhost:8000/v1",
     api_key="unused"
 )
 
@@ -811,7 +811,7 @@ Then use the composite alias as the model name:
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://localhost:8000/v3", api_key="unused")
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="unused")
 
 response = client.images.generate(
     model="blend",  # activates both xray and ukiyo
@@ -828,7 +828,7 @@ You can override individual component alphas at request time:
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://localhost:8000/v3", api_key="unused")
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="unused")
 
 response = client.images.generate(
     model="blend",

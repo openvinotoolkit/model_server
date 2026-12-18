@@ -79,8 +79,8 @@ Docker builds and containers inherit configured HTTP(S) and no-proxy settings;
 documented proxy options take precedence. `apt-get install` runs with `-f -y`.
 Each page/device work directory contains `execution.log`, with commands and
 their stdout/stderr in execution order followed by complete OVMS logs when those
-processes are stopped. Jenkins publishes these transcripts and the separate raw
-`ovms-*.log` files as documentation-test artifacts.
+processes are stopped. Jenkins publishes these transcripts but excludes the
+redundant standalone OVMS logs from documentation-test artifacts.
 
 Pre-exported `OpenVINO/*-ov` text-generation and image-generation models can be reused from the
 shared model cache. The default cache is `C:\models` on Windows and `~/models`
@@ -138,5 +138,5 @@ explicitly skipped because they require privileged host changes or an installed
 service; validate them separately on an isolated Windows machine.
 Windows system installation commands, including `winget install`, are blocked;
 install MediaMTX separately before running streaming scenarios.
-Only server logs and pytest reports are archived, not source checkouts or shell
+Only test logs and pytest reports are archived, not source checkouts or shell
 environment snapshots.
