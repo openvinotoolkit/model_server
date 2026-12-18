@@ -4243,11 +4243,8 @@ TEST(MediapipeGraphQueueSizeDirective, EnvVarOVMS_GRAPH_QUEUE_OFF_NotSetDoesNotD
     EXPECT_GT(def.getMediapipeGraphConfig().getInitialQueueSize(), 0);
 }
 
-TEST(MediapipeGraphQueueSizeDirective, HttpLLMCalculatorWithoutExecutionContextDisablesQueue) {
-    // Old pbtxt files may have HttpLLMCalculator with queue enabled but missing
-    // LLM_NODE_EXECUTION_CONTEXTS side packet. This causes a crash when the queue
-    // reuses graph instances (Promise already satisfied). The fix should detect
-    // this and disable the queue with a warning instead of crashing at runtime.
+TEST(MediapipeGraphQueueSizeDirective, HttpLLMCalculatorWithoutExecutionContextKeepsQueue) {
+    // Old pbtxt files may miss LLM_NODE_EXECUTION_CONTEXTS; it is added on load so pooling stays enabled.
     EnvGuard guard;
     guard.unset("OVMS_GRAPH_QUEUE_OFF");
     static const char* LLM_WITHOUT_EXEC_CTX_PBTXT = R"(
@@ -4282,8 +4279,7 @@ node: {
     DummyMediapipeGraphDefinition def("test", mgc, LLM_WITHOUT_EXEC_CTX_PBTXT);
     ovms::ModelManager manager;
     def.validate(manager);
-    // Queue should be disabled regardless of later validation stages
-    EXPECT_EQ(def.getMediapipeGraphConfig().getInitialQueueSize(), 0);
+    EXPECT_EQ(def.getMediapipeGraphConfig().getInitialQueueSize(), 4);
 }
 
 TEST(MediapipeGraphQueueSizeDirective, HttpLLMCalculatorWithExecutionContextKeepsQueue) {
@@ -4325,6 +4321,37 @@ node: {
     def.validate(manager);
     // Queue should remain enabled when execution context side packet is present
     EXPECT_EQ(def.getMediapipeGraphConfig().getInitialQueueSize(), 4);
+}
+
+TEST(MediapipeGraphQueueSizeDirective, HttpLLMCalculatorExecutionContextSidePacketAddedOnce) {
+    static const char* PBTXT = R"(
+input_stream: "HTTP_REQUEST_PAYLOAD:input"
+output_stream: "HTTP_RESPONSE_PAYLOAD:output"
+node: {
+  name: "withoutContext"
+  calculator: "HttpLLMCalculator"
+  input_stream: "HTTP_REQUEST_PAYLOAD:input"
+  input_side_packet: "LLM_NODE_RESOURCES:llm"
+  output_stream: "HTTP_RESPONSE_PAYLOAD:output"
+}
+node: {
+  name: "withContext"
+  calculator: "HttpLLMCalculator"
+  input_stream: "HTTP_REQUEST_PAYLOAD:input"
+  input_side_packet: "LLM_NODE_RESOURCES:llm"
+  input_side_packet: "LLM_NODE_EXECUTION_CONTEXTS:llm_ctx"
+  output_stream: "HTTP_RESPONSE_PAYLOAD:output2"
+}
+)";
+    ovms::MediapipeGraphConfig mgc;
+    DummyMediapipeGraphDefinition def("test", mgc, PBTXT);
+    ASSERT_EQ(def.validateForConfigFileExistence(), ovms::StatusCode::OK);
+    ASSERT_EQ(def.validateForConfigLoadablenessPublic(), ovms::StatusCode::OK);
+    const auto& config = def.getConfigForTest();
+    ASSERT_EQ(config.node_size(), 2);
+    for (const auto& node : config.node()) {
+        EXPECT_EQ(std::count(node.input_side_packet().begin(), node.input_side_packet().end(), "LLM_NODE_EXECUTION_CONTEXTS:llm_ctx"), 1) << node.name();
+    }
 }
 
 // --- Graph queue reinit guard tests ---

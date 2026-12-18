@@ -32,6 +32,7 @@ from tests.functional.models.models_datasets import (
     RerankModelDataset,
     SingleMessageLanguageModelDataset,
     VisionLanguageModelDataset,
+    VideoLanguageModelDataset,
 )
 
 
@@ -137,6 +138,14 @@ class VisionLanguageModel(GenerativeModel):
 
     def get_default_dataset(self):
         return VisionLanguageModelDataset
+
+
+@dataclass
+class VideoLanguageModel(VisionLanguageModel):
+    is_video: bool = True
+
+    def get_default_dataset(self):
+        return VideoLanguageModelDataset
 
 
 @dataclass

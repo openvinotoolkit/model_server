@@ -202,10 +202,6 @@ public:
         this->graphQueueSize = size;
     }
 
-    void clearGraphQueueSize() {
-        this->graphQueueSize.reset();
-    }
-
     /**
      * @brief Get the resolved graph queue size as a concrete integer.
      *

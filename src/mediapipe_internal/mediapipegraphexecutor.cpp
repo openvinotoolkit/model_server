@@ -15,6 +15,7 @@
 //*****************************************************************************
 #include "mediapipegraphexecutor.hpp"
 
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -88,6 +89,10 @@ MediapipeGraphExecutor::MediapipeGraphExecutor(
     mediapipeServableMetricReporter(mediapipeServableMetricReporter),
     activeInferenceGuard(activeInferenceCount
                              ? std::optional<ActiveInferenceGuard>(ActiveInferenceGuard(std::move(activeInferenceCount), std::move(lastActivityTimeNs)))
-                             : std::nullopt) {}
+                             : std::nullopt) {
+    for (const auto& [nodeName, _] : this->sidePacketMaps.genAiServableMap) {
+        this->genAiExecutionContextMap[nodeName] = std::make_shared<GenAiExecutionContextHolder>();
+    }
+}
 
 }  // namespace ovms
