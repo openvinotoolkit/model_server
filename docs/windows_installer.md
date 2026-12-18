@@ -1,0 +1,184 @@
+# Windows Installer {#ovms_docs_windows_installer}
+
+OpenVINO Model Server (OVMS) provides a graphical Windows installer, `OVMS-Setup.exe`, as an
+alternative to the [zip package](deploying_server_baremetal.md). It walks you through choosing
+ optional components, and deployment configuration.
+
+## What the installer does
+
+- Installs the OVMS executable, licenses, and required runtime files under
+  `c:\intel\ovms` by default (you can choose a different folder).
+- Lets you pick how Python support is provided, or skip Python entirely.
+- Lets you add optional components.
+- Sets up a default model repository (by default `C:\models`).
+- Optionally adds OVMS to your system `PATH` so it can be run from any terminal.
+- Lets you choose whether OVMS runs automatically as a Windows service.
+- Creates Start Menu shortcuts to start, stop, repair, and uninstall OVMS.
+
+The installer package is self-contained: it does not download anything from the internet during
+installation.
+
+## Before you install
+
+- A 64-bit version of Windows 11 (or a supported Windows Server release) is required.
+- Installing OVMS as an automatic Windows service, or installing to a system-protected
+  location, requires administrator privileges; Windows will prompt for elevation if needed.
+- If you are upgrading or reinstalling, the installer detects an existing OVMS installation
+  registered on your system automatically (see [Reinstalling, repairing, and upgrading](#reinstalling-repairing-and-upgrading)
+  below).
+
+## Installation walkthrough
+
+1. **Welcome and license** — read and accept the license to continue.
+2. **Choose install location** — the default is `%ProgramFiles%\OVMS`. Change this if you need
+   OVMS installed somewhere else.
+3. **Choose components** — select whether to include the embedded Python runtime and any
+   optional components (see [Choosing components](#choosing-components) below).
+4. **Additional options** — choose:
+   - Whether to add OVMS to your `PATH`.
+   - Your model repository folder (default `C:\models`).
+   - Whether OVMS should run as an automatic Windows service or be started manually.
+5. **Runtime summary** — review your selected Python mode before installation begins.
+6. **Install** — files are copied, Python (if selected) is validated or configured, PATH and
+   service setup run, and Start Menu shortcuts are created.
+7. **Finish** — completes the wizard. Use the **Start OVMS Server** Start Menu shortcut (or
+   `ovms.exe` from a terminal) whenever you're ready to run the server.
+
+## Choosing components
+
+The core OVMS engine is always installed. Everything else is optional:
+
+| Component | What it adds |
+|---|---|
+| **Embedded Python** | Checkbox. When selected, installs a bundled, self-contained Python runtime — nothing to set up separately. When cleared, Python support (custom nodes, Jinja chat-template rendering) is not installed. |
+| **eSpeak** | Adds text-to-speech support. |
+| **Intel NPU** | Adds support for running models on an Intel NPU. |
+| **Intel GPU** | Adds support for running models on an Intel GPU. |
+| **OpenCV** | Adds OpenCV-based image decoding used by some MediaPipe graphs. |
+| **ONNX frontend** | Adds support for loading ONNX models directly. |
+| **PaddlePaddle frontend** | Adds support for loading PaddlePaddle models directly. |
+| **TensorFlow / TensorFlow Lite frontend** | Adds support for loading TensorFlow and TensorFlow Lite models directly. |
+
+Embedded Python is a simple checkbox, not a mutually exclusive mode selection; all other
+optional components can be combined freely to match your use case. If you're unsure, keeping
+Embedded Python selected plus your required accelerator/frontend components is a safe default.
+
+## Running OVMS: automatic service vs. manual start
+
+- **Automatic (Windows service)** — OVMS starts automatically in the background whenever
+  Windows starts, without requiring a signed-in user. This is the recommended option for
+  always-on deployments. The service runs under a restricted account by default.
+- **Manual** — OVMS is configured but not started automatically. Start it yourself from the
+  **Start OVMS Server** Start Menu shortcut, or by running `ovms.exe` from a terminal, whenever
+  you need it.
+
+## Start Menu shortcuts
+
+After installation, the Start Menu includes:
+
+- **Start OVMS Server** — opens a terminal with example start command printed and allowsuser to start OVMS.
+- **Uninstall OpenVINO Model Server** — launches the standard Windows uninstaller.
+
+## Where things are installed
+
+| What | Default location |
+|---|---|
+| Program files | `%ProgramFiles%\OVMS` |
+| Your settings, logs, and downloads | `%LOCALAPPDATA%\OVMS` |
+| Model repository | `C:\models` (changeable during setup) |
+| Windows service data (automatic mode only) | `%ProgramData%\OVMS` |
+| Setup log | `OVMSSetup.log`, next to the installer executable |
+
+## Reinstalling, repairing, and upgrading
+
+If you run the installer again while OVMS is already installed, it detects the existing
+installation and offers to:
+
+- **Repair or upgrade** the existing installation in place — this is the usual choice when
+  installing a newer version or fixing a broken installation. It updates files, adds or removes
+  optional components to match your new selections, and regenerates any missing configuration,
+  while preserving your model repository and settings.
+- **Uninstall the existing installation, then exit** — removes the current installation without
+  installing anything new.
+
+## Uninstalling
+
+Use **Uninstall OpenVINO Model Server** from the Start Menu, or the standard Windows "Apps &
+features" settings page. The uninstaller removes the OVMS program files, the Windows service (if
+installed), and any PATH entries it added. You are asked what to do with your per-user OVMS data
+in `%LOCALAPPDATA%\OVMS`:
+
+- **Keep everything** — preserves your settings, logs, and downloaded models.
+- **Remove settings and logs, keep models** — clears configuration and working-state data while
+  keeping your model files in place.
+- **Remove everything** — deletes all OVMS data for your user account, including models.
+
+## Unattended / IT-managed installation
+
+System administrators who need to deploy OVMS across multiple machines without the interactive
+wizard can run the installer silently, selecting the Python mode and components from the command
+line.
+
+Standard silent modes are supported:
+
+```text
+OVMS-Setup.exe /SILENT
+OVMS-Setup.exe /VERYSILENT
+OVMS-Setup.exe /SUPPRESSMSGBOXES /NORESTART
+```
+
+Choose optional components with `/COMPONENTS` (the core engine is always installed and does not
+need to be listed):
+
+```text
+OVMS-Setup.exe /VERYSILENT /COMPONENTS="python_embedded,gpu,opencv_mp"
+OVMS-Setup.exe /VERYSILENT /COMPONENTS="python_embedded,onnx_frontend,paddle_frontend"
+OVMS-Setup.exe /VERYSILENT /COMPONENTS="gpu"
+```
+
+Or select just the Python mode with `/PYTHONMODE` (`embedded` or `none`), optionally
+combined with other components via `/COMPONENTS`:
+
+```text
+OVMS-Setup.exe /VERYSILENT /COMPONENTS="gpu,opencv_mp" /PYTHONMODE=embedded
+OVMS-Setup.exe /VERYSILENT /COMPONENTS="onnx_frontend" /PYTHONMODE=none
+OVMS-Setup.exe /VERYSILENT /PYTHONMODE=none
+```
+
+Running the installer silently while OVMS is already installed automatically repairs/upgrades
+the existing installation using the newly specified components.
+
+### Installing multiple independent copies side by side
+
+By default, running the installer while OVMS is already installed upgrades/repairs that existing
+installation rather than creating a second one. If you need an independent, side-by-side copy —
+for example, to test a new version without touching your existing installation — add
+`/MULTIINSTANCE=1` together with an explicit `/DIR` pointing at a different folder:
+
+```text
+OVMS-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /MULTIINSTANCE=1 /DIR="C:\OVMS-test" /COMPONENTS="gpu" /PYTHONMODE=none
+```
+
+A `/MULTIINSTANCE=1` install is independent in some ways but not completely isolated from other
+installations on the same machine:
+
+- It installs into the `/DIR` folder you specify, without upgrading or repairing any existing
+  installation.
+- It does not create Start Menu shortcuts, register itself for Windows "Apps & features"
+  uninstall, or install/modify a Windows service.
+- It still adds its install directory to your per-user `PATH` and still updates the shared
+  per-user settings file in `%LOCALAPPDATA%\OVMS`, the same as a normal install.
+
+Because of that last point, avoid running more than one `/MULTIINSTANCE=1` install or uninstall
+at the exact same time on the same machine — run them one after another instead. To remove a
+`/MULTIINSTANCE=1` installation, delete its `/DIR` folder directly; it has no entry in "Apps &
+features" since it was never registered.
+
+## Getting help
+
+- Check `OVMSSetup.log` (next to the installer executable) for details on any setup failure.
+- See [Troubleshooting](troubleshooting.md) and
+  [Python Runtime Setup and Troubleshooting](python_runtime_setup_and_troubleshooting.md) for
+  common runtime issues after installation.
+- See [Starting the server](starting_server.md) and [Startup parameters](parameters.md) for how
+  to configure and launch OVMS once it's installed.
