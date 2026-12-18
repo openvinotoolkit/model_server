@@ -25,7 +25,8 @@ FAIL_LOG=${FAIL_LOG:-"fail.log"}
 if [ -f /etc/redhat-release ] ; then dist="--//:distro=redhat" ; fi
 debug_bazel_flags=${debug_bazel_flags:-"--config=mp_on $dist"}
 OVMS_TEST_FILTER=${OVMS_TEST_FILTER:-"*"}
-UNIT_TEST_TARGETS="//src:ovms_test //src:python_runtime_library_test //src/python:pythoninterpretermodule_lifecycle_test //src/python:pythoninterpretermodule_backend_failure_test //src/python:pythoninterpretermodule_borrowed_interpreter_test"
+UNIT_TEST_TARGETS="//src:ovms_test //src:python_runtime_library_test //src/python:pythoninterpretermodule_lifecycle_test //src/python:pythoninterpretermodule_backend_failure_test //src/python:pythoninterpretermodule_borrowed_interpreter_test //src/webrtc:audio_utterance_buffer_test"
+WEBRTC_TEST_TARGETS="//src/webrtc:opus_audio_codec_test //src/webrtc:webrtc_peer_connection_test //src/webrtc:webrtc_runtime_loader_test"
 if [[ ! "${debug_bazel_flags}" =~ --config(=|[[:space:]]+)mp_off([[:space:]]|$) &&
             ! "${debug_bazel_flags}" =~ MEDIAPIPE_DISABLE=1([[:space:]]|$) ]]; then
         UNIT_TEST_TARGETS+=" //src/image_utils:no_opencv_runtime_test"
@@ -119,13 +120,17 @@ if [ "$RUN_TESTS" == "1" ] ; then
 
     # Run each target separately for better isolation in CI logs and retries.
     : > ${TEST_LOG}
-    for target in ${UNIT_TEST_TARGETS}; do
+    for target in ${UNIT_TEST_TARGETS} ${WEBRTC_TEST_TARGETS}; do
         echo "===== Running ${target} =====" >> ${TEST_LOG}
         test_filter_args=()
+        target_flags=()
         if [ "${target}" == "//src:ovms_test" ]; then
             test_filter_args=(--test_filter="${OVMS_TEST_FILTER}")
         fi
-        if ! bazel test --jobs=$JOBS ${debug_bazel_flags} ${SHARED_OPTIONS} --test_summary=detailed --test_output=streamed "${test_filter_args[@]}" "${target}" >> ${TEST_LOG} 2>&1 ; then
+        if [[ " ${WEBRTC_TEST_TARGETS} " == *" ${target} "* ]]; then
+            target_flags=(--define=BUILD_WITH_WEBRTC=1)
+        fi
+        if ! bazel test --jobs=$JOBS ${debug_bazel_flags} ${SHARED_OPTIONS} --test_summary=detailed --test_output=streamed "${test_filter_args[@]}" "${target_flags[@]}" "${target}" >> ${TEST_LOG} 2>&1 ; then
             failed=1
         fi
     done
