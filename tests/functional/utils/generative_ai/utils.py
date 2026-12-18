@@ -17,17 +17,22 @@
 # pylint: disable=too-many-arguments
 # pylint: disable=too-many-positional-arguments
 
+import os
+
 from openai import NotFoundError
 
 from tests.functional.config import (
     logging_level_ovms,
     kv_cache_size_value,
     kv_cache_precision_value,
+    generative_model_cache_dir,
 )
 from tests.functional.constants.generative_ai import GenerativeAIPluginConfig
 from tests.functional.constants.ovms import CurrentTarget as ct
 from tests.functional.constants.ovms_cohere import OvmsCohereRequestParamsBuilder
 from tests.functional.constants.ovms_openai import OvmsOpenAIRequestParamsBuilder
+from tests.functional.constants.ovms_type import OvmsType
+from tests.functional.constants.paths import Paths
 from tests.functional.constants.ovms_messages import OvmsMessages
 from tests.functional.fixtures.server import start_ovms
 from tests.functional.object_model.inference_helpers import run_llm_inference
@@ -164,11 +169,18 @@ class GenerativeAIUtils:
             max_resolution=max_resolution,
         )
 
+        use_cache = generative_model_cache_dir is not None and context.ovms_type == OvmsType.DOCKER
+        # OpenVINO writes cache files without a cross-process lock, so each xdist worker gets its own directory.
+        cache_dir_path = None
+        if use_cache:
+            cache_dir_path = os.path.join(generative_model_cache_dir, os.environ.get("PYTEST_XDIST_WORKER", "master"))
         step("Start OVMS")
         result = start_ovms(
             context,
             OvmsParams(models=[model], use_config=True, use_subconfig=model.use_subconfig, log_level=log_level,
-                       allowed_local_media_path=allowed_local_media_path, allowed_media_domains=allowed_media_domains),
+                       allowed_local_media_path=allowed_local_media_path, allowed_media_domains=allowed_media_domains,
+                       use_cache=use_cache, cache_dir_path=cache_dir_path,
+                       cache_dir=Paths.CACHE_INTERNAL if use_cache else None),
             timeout=model.model_timeout, environment=env,
         )
         port = result.ovms.get_port(openai_rest_api_type)
