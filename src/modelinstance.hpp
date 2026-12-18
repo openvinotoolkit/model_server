@@ -546,9 +546,7 @@ public:
      *
      * @return Status
      */
-    virtual Status loadModel(const ModelConfig& config, bool lazyLoad = false);
-
-    Status wakeUpIfSleeping();
+    virtual Status loadModel(const ModelConfig& config, bool lazyLoad = falswakeUpIfSleeping();
     void putToSleep();
     /**
      * @brief Reloads model version
@@ -614,15 +612,18 @@ public:
 
     void unsubscribe(NotifyReceiver& pd);
 
-    const ModelChangeSubscription& getSubscribtionManager() const { return subscriptionManager; }
+    const ModelChangeSubscription& getSubscribtionManager() const {
+        return subscriptionManager; }
 
     Status performInference(ov::InferRequest& inferRequest);
 
-    ModelMetricReporter& getMetricReporter() const { return *this->reporter; }
+    ModelMetricReporter& getMetricReporter() const {
+        return *this->reporter; }
 
     uint32_t getOptimalNumberOfInferRequests() const;
     uint32_t getNumOfStreams() const;
-    const std::unordered_map<int, std::shared_ptr<IOVTensorFactory>> getTensorFactories() { return this->tensorFactories; }
+    const std::unordered_map<int, std::shared_ptr<IOVTensorFactory>> getTensorFactories() {
+        return this->tensorFactories; }
 
     template <class ArrayType>
     void fetchModelFiles(bool& found, ArrayType ext);

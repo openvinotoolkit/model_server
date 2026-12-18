@@ -17,11 +17,14 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -73,6 +76,7 @@
 namespace ovms {
 
 static constexpr uint16_t MAX_CONFIG_JSON_READ_RETRY_COUNT = 3;
+
 #ifdef _WIN32
 const std::string DEFAULT_MODEL_CACHE_DIRECTORY = "c:\\Intel\\openvino_cache";
 #elif __linux__
@@ -232,10 +236,42 @@ ModelManager::ModelManager(const std::string& modelCacheDirectory, MetricRegistr
 #endif
 }
 
+namespace {
+std::string describeGpuMemoryEstimate(const GpuMemoryInfo& gpu) {
+    const std::string kind = gpu.sharedMemory ? "shared" : "dedicated";
+    const std::string total = gpu.totalPhysicalBytes ? " of " + std::to_string(*gpu.totalPhysicalBytes) + " bytes total" : "";
+    if (gpu.availablePhysicalBytes)
+        return "estimated free " + kind + " memory: " + std::to_string(*gpu.availablePhysicalBytes) + " bytes" + total;
+    if (gpu.sharedMemoryUpperBoundBytes)
+        return "estimated free " + kind + " memory: at most " + std::to_string(*gpu.sharedMemoryUpperBoundBytes) + " bytes" + total +
+               " (visible cgroup bound; hidden ancestor limits may be lower)";
+    return "estimated free " + kind + " memory unknown" + total + ": " + gpu.reason;
+}
+
+void logGpuMemoryDetails(const GpuMemoryInfo& gpu) {
+    const auto value = [](const std::optional<uint64_t>& bytes) { return bytes ? std::to_string(*bytes) : std::string("n/a"); };
+    SPDLOG_LOGGER_TRACE(modelmanager_logger, "GPU {} memory details: total={} sysman_free={} shared_state_size={} cgroup_remaining={} visible_cgroup_remaining={} shared_upper_bound={} reason={}",
+        gpu.deviceId, value(gpu.totalPhysicalBytes), value(gpu.availablePhysicalBytes), value(gpu.sharedMemoryStateSizeBytes),
+        value(gpu.memoryLimitRemainingBytes), value(gpu.visibleMemoryLimitRemainingBytes), value(gpu.sharedMemoryUpperBoundBytes), gpu.reason);
+}
+}  // namespace
+
 void ModelManager::logPluginConfiguration() {
     OV_LOGGER("ov::Core: {}, ieCore->get_available_devices()", reinterpret_cast<const void*>(this->ieCore.get()));
     auto availableDevices = ieCore->get_available_devices();
     SPDLOG_LOGGER_INFO(modelmanager_logger, "Available devices for Open VINO: {}", joins(availableDevices, std::string(", ")));
+    try {
+        const auto gpuMemory = getGpuMemoryInfo(*ieCore);
+        if (gpuMemory.status != GpuMemoryStatus::AVAILABLE) {
+            SPDLOG_LOGGER_WARN(modelmanager_logger, "GPU memory enumeration unavailable: {}", gpuMemory.reason);
+        }
+        for (const auto& gpu : gpuMemory.devices) {
+            SPDLOG_LOGGER_INFO(modelmanager_logger, "GPU {} ({}): {}", gpu.deviceId, gpu.deviceName, describeGpuMemoryEstimate(gpu));
+            logGpuMemoryDetails(gpu);
+        }
+    } catch (const std::exception& exception) {
+        SPDLOG_LOGGER_WARN(modelmanager_logger, "Failed to query GPU memory: {}", exception.what());
+    }
     auto availablePlugins = availableDevices;
     for (const auto& plugin : availablePlugins) {
         logOVPluginConfig([this, &plugin](const std::string& key) {
@@ -384,9 +420,8 @@ Status ModelManager::startFromConfig() {
         return status;
     }
 
-    status = validatePluginConfiguration(modelConfig.getPluginConfig(),
-        modelConfig.getTargetDevice().empty() ? recommendTargetDevice() : modelConfig.getTargetDevice(),
-        *ieCore.get());
+    modelConfig.setResolvedTargetDevice(modelConfig.getTargetDevice().empty() ? recommendTargetDevice() : modelConfig.getTargetDevice());
+    status = validatePluginConfiguration(modelConfig.getPluginConfig(), modelConfig.getResolvedTargetDevice(), *ieCore.get());
     if (!status.ok()) {
         SPDLOG_LOGGER_ERROR(modelmanager_logger, "Plugin config contains unsupported keys");
         return status;
@@ -804,9 +839,13 @@ Status ModelManager::ConfigLoader::loadModels(ModelManager& modelManager, const 
             continue;
         }
 
-        status = validatePluginConfiguration(modelConfig.getPluginConfig(),
-            modelConfig.getTargetDevice().empty() ? recommendTargetDevice() : modelConfig.getTargetDevice(),
-            *modelManager.ieCore.get());
+        const auto previousConfig = modelManager.servedModelConfigs.find(modelConfig.getName());
+        if (previousConfig != modelManager.servedModelConfigs.end())
+            modelConfig.reuseAutomaticTargetDevice(previousConfig->second);
+        modelManager.refreshAutomaticTargetForRetry(modelConfig);
+        if (modelConfig.getResolvedTargetDevice().empty())
+            modelConfig.setResolvedTargetDevice(modelConfig.getTargetDevice().empty() ? recommendTargetDevice() : modelConfig.getTargetDevice());
+        status = validatePluginConfiguration(modelConfig.getPluginConfig(), modelConfig.getResolvedTargetDevice(), *modelManager.ieCore.get());
         if (!status.ok()) {
             SPDLOG_LOGGER_ERROR(modelmanager_logger, "Plugin config contains unsupported keys");
             return status;
@@ -1064,6 +1103,21 @@ void ModelManager::retireModelsRemovedFromConfigFile(const std::set<std::string>
     }
 }
 
+bool ModelManager::refreshAutomaticTargetForRetry(ModelConfig& config) {
+    if (!config.getTargetDevice().empty())
+        return false;
+    const auto model = findModelByName(config.getName());
+    if (!model)
+        return false;
+    const auto versions = model->getModelVersionsMapCopy();
+    if (!std::any_of(versions.begin(), versions.end(), [](const auto& version) {
+            return version.second.getStatus().isFailedLoading();
+        }))
+        return false;
+    config.setResolvedTargetDevice(recommendTargetDevice());
+    return true;
+}
+
 Status ModelManager::updateConfigurationWithoutConfigFile() {
     std::lock_guard<std::recursive_mutex> loadingLock(configMtx);  // TODO(idle-unload): @atobiszei narrow scope to parsing-only after queue refactoring
     SPDLOG_LOGGER_TRACE(modelmanager_logger, "Checking if something changed with model versions");
@@ -1071,6 +1125,13 @@ Status ModelManager::updateConfigurationWithoutConfigFile() {
     Status firstErrorStatus = StatusCode::OK;
     Status status;
     for (auto& [name, config] : servedModelConfigs) {
+        if (refreshAutomaticTargetForRetry(config)) {
+            status = validatePluginConfiguration(config.getPluginConfig(), config.getResolvedTargetDevice(), *ieCore);
+            if (!status.ok()) {
+                IF_ERROR_NOT_OCCURRED_EARLIER_THEN_SET_FIRST_ERROR(status);
+                continue;
+            }
+        }
         ServableLoadingTask task{ServableLoadingTaskType::LoadModel, name, config};
         auto future = loadingQueue->scheduleTask(std::move(task));
         status = future.get();
