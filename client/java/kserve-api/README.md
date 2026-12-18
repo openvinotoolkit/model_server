@@ -27,7 +27,7 @@ cd model_server
 
 ### Start the Model Server Container with Dummy Model
 ```Bash
-docker run --rm -d -v $(pwd)/src/test/dummy:/models -p 9000:9000 openvino/model_server:latest --model_name dummy --model_path /models --port 9000
+docker run --rm -d --name ovms-java-dummy -v $(pwd)/src/test/dummy:/models -p 9000:9000 openvino/model_server:latest --model_name dummy --model_path /models --port 9000
 ```
 
 ### Build client library and samples
@@ -200,6 +200,13 @@ curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.x
 ```
 
 ### Start the Model Server Container with Resnet Model
+
+If you ran the dummy-model example above, stop its container first to free port 9000:
+
+```Bash
+docker stop ovms-java-dummy
+```
+
 ```Bash
 docker run --rm -d -u $(id -u) -v ${HOME}/models:/models -p 9000:9000 \
   openvino/model_server:latest \
