@@ -802,7 +802,7 @@ Status MediapipeGraphDefinition::initializeNodes() {
         }
         for (const auto& initializer : registry.all()) {
             if (initializer->matches(node.calculator())) {
-                Status status = initializer->initialize(node, getName(), mgconfig.getBasePath(), *sidePacketMaps, graphMetadata, pythonBackend, metricsProvider);
+                Status status = initializer->initialize(node, getName(), mgconfig.getBasePath(), *sidePacketMaps, graphMetadata, pythonBackend, metricsProvider, mgconfig.getExecutionPriority());
                 if (!status.ok()) {
                     return status;
                 }

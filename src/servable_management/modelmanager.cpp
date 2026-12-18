@@ -330,6 +330,9 @@ Status ModelManager::startFromConfig() {
         status = ModelManager::validateUserSettingsInSingleModelCliGraphStart(config.getModelSettings());
         if (!status.ok())
             return status;
+        if (config.getModelSettings().executionPriority.has_value()) {
+            mpConfig.setExecutionPriority(config.getModelSettings().executionPriority.value());
+        }
 
         status = loadMetricsFromCLI(config);
         if (!status.ok())
@@ -377,6 +380,9 @@ Status ModelManager::startFromConfig() {
 
     ModelConfig& modelConfig = it->second;
     modelConfig.setDisableInputCountValidation(config.disableInputCountValidation());
+    if (config.getModelSettings().executionPriority.has_value()) {
+        modelConfig.setExecutionPriority(config.getModelSettings().executionPriority.value());
+    }
 
     status = modelConfig.parsePluginConfig(config.pluginConfig(), modelConfig.getPluginConfig());
     if (!status.ok()) {
@@ -511,7 +517,7 @@ bool ModelManager::CheckStartFromGraph(std::string inputPath, MediapipeGraphConf
 }
 
 Status ModelManager::validateUserSettingsInSingleModelCliGraphStart(const ModelsSettingsImpl& modelsSettings) {
-    static const std::vector<std::string> allowedUserSettings = {"model_name", "model_path", "plugin_config"};
+    static const std::vector<std::string> allowedUserSettings = {"model_name", "model_path", "plugin_config", "execution_priority"};
     std::vector<std::string> usedButDisallowedUserSettings;
     for (const std::string& userSetting : modelsSettings.userSetSingleModelArguments) {
         bool isAllowed = false;

@@ -29,6 +29,7 @@
 #include "../graph_export/graph_export.hpp"
 #include "../servable_definition.hpp"
 #include "../servable_name_checker.hpp"
+#include "src/device_execution_registry.hpp"
 #include "src/status.hpp"
 #include "../ovms.h"  // NOLINT
 #include "../utils/newline_delimited.hpp"
@@ -91,6 +92,10 @@ extern "C" MEDIAPIPE_RUNTIME_EXPORT void OVMS_MPSetExternalServerHandle(void* se
 
 extern "C" MEDIAPIPE_RUNTIME_EXPORT void* OVMS_MPGetExternalServerHandle() {
     return static_cast<void*>(gExternalServerHandle);
+}
+
+extern "C" MEDIAPIPE_RUNTIME_EXPORT void OVMS_MPSetDeviceExecutionRegistry(void* registry) {
+    ovms::setSharedDeviceExecutionRegistry(static_cast<ovms::DeviceExecutionRegistry*>(registry));
 }
 
 extern "C" MEDIAPIPE_RUNTIME_EXPORT int OVMS_MPFactoryProcessConfig(void* factoryHandle,

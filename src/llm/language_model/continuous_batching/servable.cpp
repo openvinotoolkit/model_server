@@ -52,6 +52,26 @@ RequestMetricsSnapshot makeRequestMetricsSnapshot(ov::genai::PerfMetrics& perfMe
         perfMetrics.get_tpot().mean};
 }
 
+class ExecutionAdmissionReleaser {
+public:
+    explicit ExecutionAdmissionReleaser(ContinuousBatchingServableExecutionContext& context) :
+        context(context) {}
+    ExecutionAdmissionReleaser(const ExecutionAdmissionReleaser&) = delete;
+    ExecutionAdmissionReleaser& operator=(const ExecutionAdmissionReleaser&) = delete;
+    ~ExecutionAdmissionReleaser() {
+        if (!keepAdmission) {
+            context.releaseExecutionAdmission();
+        }
+    }
+    // Generation continues in the next streaming iteration and still occupies the device.
+    void keep() { keepAdmission = true; }
+    void release() { context.releaseExecutionAdmission(); }
+
+private:
+    ContinuousBatchingServableExecutionContext& context;
+    bool keepAdmission = false;
+};
+
 }  // namespace
 
 bool ContinuousBatchingServable::canRecordCompletedRequestMetrics(const GenAiServableExecutionContext& executionContext) const {
@@ -110,6 +130,7 @@ void ContinuousBatchingServable::stopGenerationOnResponseError(const std::shared
     if (executionContext->generationHandle) {
         executionContext->generationHandle->stop();
     }
+    executionContext->releaseExecutionAdmission();
 }
 
 absl::Status ContinuousBatchingServable::addRequestToPipeline(std::shared_ptr<ContinuousBatchingServableExecutionContext>& executionContext) {
@@ -141,8 +162,14 @@ absl::Status ContinuousBatchingServable::scheduleExecution(std::shared_ptr<GenAi
         return absl::CancelledError();
     }
 
-    auto status = addRequestToPipeline(cbExecutionContext);
+    auto status = acquireExecutionAdmission(executionContext);
     if (!status.ok()) {
+        return status;
+    }
+
+    status = addRequestToPipeline(cbExecutionContext);
+    if (!status.ok()) {
+        cbExecutionContext->releaseExecutionAdmission();
         return status;
     }
 
@@ -166,11 +193,18 @@ static ov::genai::GenerationOutput prepareEmptyStopReasonOutput() {
 
 absl::Status ContinuousBatchingServable::readCompleteExecutionResults(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto cbExecutionContext = std::static_pointer_cast<ContinuousBatchingServableExecutionContext>(executionContext);
+    ExecutionAdmissionReleaser admissionReleaser(*cbExecutionContext);
     if (cbExecutionContext->payload.client->isDisconnected()) {
         return absl::CancelledError();
     }
 
-    cbExecutionContext->generationOutputs = cbExecutionContext->generationHandle->read_all();
+    try {
+        cbExecutionContext->generationOutputs = cbExecutionContext->generationHandle->read_all();
+    } catch (const std::exception& e) {
+        SPDLOG_LOGGER_ERROR(llm_calculator_logger, "Reading generation results failed: {}", e.what());
+        throw;
+    }
+    admissionReleaser.release();
     const auto generationStatus = cbExecutionContext->generationHandle->get_status();
     if (generationStatus == ov::genai::GenerationStatus::STOP || generationStatus == ov::genai::GenerationStatus::CANCEL) {
         return absl::CancelledError();
@@ -184,6 +218,7 @@ absl::Status ContinuousBatchingServable::readCompleteExecutionResults(std::share
 
 absl::Status ContinuousBatchingServable::readPartialExecutionResults(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto cbExecutionContext = std::static_pointer_cast<ContinuousBatchingServableExecutionContext>(executionContext);
+    ExecutionAdmissionReleaser admissionReleaser(*cbExecutionContext);
     if (cbExecutionContext->payload.client->isDisconnected()) {
         return absl::CancelledError();
     }
@@ -192,6 +227,10 @@ absl::Status ContinuousBatchingServable::readPartialExecutionResults(std::shared
     const auto generationStatus = cbExecutionContext->generationHandle->get_status();
     if (generationStatus == ov::genai::GenerationStatus::STOP || generationStatus == ov::genai::GenerationStatus::CANCEL) {
         return absl::CancelledError();
+    }
+
+    if (cbExecutionContext->generationHandle->get_status() == ov::genai::GenerationStatus::FINISHED) {
+        admissionReleaser.release();
     }
 
     if (cbExecutionContext->generationHandle->get_status() == ov::genai::GenerationStatus::RUNNING || cbExecutionContext->generationHandle->can_read()) {
@@ -210,6 +249,8 @@ absl::Status ContinuousBatchingServable::readPartialExecutionResults(std::shared
             }
             if (cbExecutionContext->generationOutputs[0].finish_reason != ov::genai::GenerationFinishReason::NONE) {
                 executionContext->perfMetrics = std::make_unique<ov::genai::PerfMetrics>(cbExecutionContext->generationHandle->get_perf_metrics());
+            } else if (cbExecutionContext->generationHandle->get_status() == ov::genai::GenerationStatus::RUNNING) {
+                admissionReleaser.keep();
             }
         }
     }

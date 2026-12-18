@@ -322,6 +322,7 @@ ovms_cc_library(
     ],
     deps = [
         ":libovms_mediapipe",
+        "//src:device_execution_registry",
         "//src/utils:newline_delimited",
     ],
     visibility = ["//visibility:public"],

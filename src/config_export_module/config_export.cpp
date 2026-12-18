@@ -60,6 +60,8 @@ static void addOptionalModelFields(rapidjson::Value& configObj, const ModelsSett
         addJsonOrStringMember(configObj, "plugin_config", modelSettings.pluginConfig, alloc);
     if (modelSettings.groupName.has_value())
         configObj.AddMember("group_name", rapidjson::Value(modelSettings.groupName.value().c_str(), alloc), alloc);
+    if (modelSettings.executionPriority.has_value())
+        configObj.AddMember("execution_priority", modelSettings.executionPriority.value(), alloc);
 }
 
 Status loadJsonConfig(const std::string& jsonFilename, rapidjson::Document& configJson) {

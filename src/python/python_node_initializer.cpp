@@ -89,7 +89,8 @@ public:
         GraphSidePackets& sidePackets,
         GraphMetadata& /*metadata*/,
         PythonBackend* pythonBackend,
-        const MetricProvider* /*metrics*/) override {
+        const MetricProvider* /*metrics*/,
+        int32_t /*executionPriority*/) override {
         auto& pythonNodeResourcesMap = sidePackets.pythonNodeResourcesMap;
         if (!nodeConfig.node_options().size()) {
             SPDLOG_ERROR("Python node missing options in graph: {}. ", graphName);

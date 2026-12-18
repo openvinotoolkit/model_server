@@ -14,6 +14,7 @@
 // limitations under the License.
 //*****************************************************************************
 #pragma once
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -41,7 +42,8 @@ public:
         GraphSidePackets& sidePackets,
         GraphMetadata& metadata,
         PythonBackend* pythonBackend,
-        const MetricProvider* metrics) = 0;
+        const MetricProvider* metrics,
+        int32_t executionPriority) = 0;
 };
 
 class NodeInitializerRegistry {

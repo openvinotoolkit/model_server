@@ -53,7 +53,8 @@ public:
         GraphSidePackets& sidePackets,
         GraphMetadata& /*metadata*/,
         PythonBackend* /*pythonBackend*/,
-        const MetricProvider* /*metrics*/) override {
+        const MetricProvider* /*metrics*/,
+        int32_t /*executionPriority*/) override {
         auto& embeddingsServableMap = sidePackets.embeddingsServableMap;
         if (!nodeConfig.node_options().size()) {
             SPDLOG_ERROR("Embeddings node missing options in graph: {}. ", graphName);
