@@ -71,6 +71,11 @@ bool MediapipeGraphConfig::isReloadRequired(const MediapipeGraphConfig& rhs) con
         SPDLOG_DEBUG("MediapipeGraphConfig {} reload required due to subconfigPath mismatch", this->graphName);
         return true;
     }
+    // Servables capture priority at initialization, so a change needs fresh servables.
+    if (this->executionPriority != rhs.executionPriority) {
+        SPDLOG_DEBUG("MediapipeGraphConfig {} reload required due to execution priority mismatch", this->graphName);
+        return true;
+    }
     // Checking if graph pbtxt has been modified
     if (currentGraphPbTxtMD5 != "") {
         std::string newGraphPbTxtMD5 = FileSystem::getFileMD5(rhs.graphPath);

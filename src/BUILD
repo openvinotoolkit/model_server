@@ -691,6 +691,7 @@ ovms_cc_library(
         "libovmslogging",
         "libovms_servable_definition",
         "libovms_config",
+        "device_execution_registry",
         "//src/utils:newline_delimited",
     ],
     visibility = ["//visibility:public"],

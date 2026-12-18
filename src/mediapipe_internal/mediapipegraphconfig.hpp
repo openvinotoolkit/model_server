@@ -92,7 +92,7 @@ private:
     std::string groupName;
 
     /**
-     * @brief Device execution priority. Applied live (no graph reload) through the device execution registry.
+     * @brief Device execution priority. A change requires graph reload.
      */
     int32_t executionPriority = 5;
 

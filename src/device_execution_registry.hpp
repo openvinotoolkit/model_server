@@ -27,13 +27,6 @@ namespace ovms {
 
 constexpr int32_t DEFAULT_EXECUTION_PRIORITY = 5;
 
-// Shared, live-updatable priority of one servable; config reloads update it in place.
-using ExecutionPriorityHandle = std::shared_ptr<const std::atomic<int32_t>>;
-
-inline int32_t loadExecutionPriority(const ExecutionPriorityHandle& handle) {
-    return handle ? handle->load(std::memory_order_relaxed) : DEFAULT_EXECUTION_PRIORITY;
-}
-
 std::string canonicalExecutionDevice(const std::string& device);
 
 class DeviceExecutionRegistry {
@@ -45,8 +38,6 @@ public:
     AdmissionGuard acquire(const std::string& device, int32_t priority);
     std::optional<AdmissionGuard> acquire(const std::string& device, int32_t priority, Cancellation& cancellation);
 
-    void setPriority(const std::string& servableName, int32_t priority);
-    ExecutionPriorityHandle getPriorityHandle(const std::string& servableName);
     bool shouldPause(const std::string& device, int32_t priority) const;
     bool waitUntilAllowed(const std::string& device, int32_t priority, Cancellation& cancellation);
 
@@ -63,10 +54,7 @@ private:
 
     mutable std::mutex devicesMutex;
     std::unordered_map<std::string, std::shared_ptr<DeviceState>> devices;
-    mutable std::mutex prioritiesMutex;
-    std::unordered_map<std::string, std::shared_ptr<std::atomic<int32_t>>> priorities;
 
-    std::shared_ptr<std::atomic<int32_t>> getOrCreatePriority(const std::string& servableName);
     std::shared_ptr<DeviceState> getOrCreateDevice(const std::string& device);
     std::optional<AdmissionGuard> admit(const std::string& device, int32_t priority, Cancellation* cancellation);
     static bool hasHigherPriorityWork(const DeviceState& state, int32_t priority);
@@ -110,5 +98,7 @@ private:
 };
 
 DeviceExecutionRegistry& getDeviceExecutionRegistry();
+// Lets a separately linked module (MediaPipe runtime .so) use the server's registry instead of its own copy.
+void setSharedDeviceExecutionRegistry(DeviceExecutionRegistry* registry);
 
 }  // namespace ovms

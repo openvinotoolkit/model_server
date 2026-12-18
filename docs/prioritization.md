@@ -56,7 +56,7 @@ ovms --add_to_config \
 
 When a single LLM graph is started from the command line (`--model_path` pointing to a `graph.pbtxt` directory), `--execution_priority` may be passed as well.
 
-For MediaPipe/LLM graphs, a priority change in `config.json` is applied live, without reloading the graph: the running servable reads the updated value at the next request admission and step check. For classic models, a priority change triggers the normal (fast) model reload path.
+A priority change in `config.json` reloads the servable: for MediaPipe/LLM graphs the graph is recreated, and for classic models the normal (fast) model reload path is used. Requests already in progress finish with the priority they were admitted with; new requests use the new priority.
 
 ## When prioritization is useful
 
@@ -68,7 +68,9 @@ Prioritization is useful when one OVMS process has multiple resident models on t
 
 For continuous-batching LLM pipelines, the executor checks the registry between pipeline steps and pauses lower-priority step cycles while higher-priority work is queued or active. A currently executing inference unit is allowed to complete; a lower-priority pipeline does not get interrupted in the middle of an OpenVINO call.
 
-For classic models and other inference adapters, priority is applied at request admission and infer-request acquisition. Equal-priority work remains concurrent.
+For classic models, priority is applied at request admission and infer-request acquisition. This also applies when a MediaPipe graph calls a classic model through the OVMS calculator; such calls use the priority of the called model. Equal-priority work remains concurrent.
+
+In MediaPipe graphs, `execution_priority` applies only to LLM nodes. Other graph nodes (embeddings, rerank, image generation, speech-to-text, text-to-speech, Python) are not prioritized.
 
 ## Benefits and tradeoffs
 

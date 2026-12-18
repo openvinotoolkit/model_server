@@ -680,7 +680,7 @@ Status configureVideoInputProcessing(VisionInputConfig& config, const mediapipe:
 }
 
 Status initializeGenAiServable(std::shared_ptr<GenAiServable>& servable, const ::mediapipe::CalculatorGraphConfig::Node& graphNodeConfig,
-    const std::string& graphPath, std::optional<LLMMetricReporterFactory> createMetricReporter, ExecutionPriorityHandle executionPriority) {
+    const std::string& graphPath, std::optional<LLMMetricReporterFactory> createMetricReporter, int32_t executionPriority) {
     mediapipe::LLMCalculatorOptions nodeOptions;
     graphNodeConfig.node_options(0).UnpackTo(&nodeOptions);
     ModelsFormat modelsFormat{ModelsFormat::NONE};
@@ -766,7 +766,7 @@ Status initializeGenAiServable(std::shared_ptr<GenAiServable>& servable, const :
         return StatusCode::INTERNAL_ERROR;
     }
     servable->getProperties()->modelsFormat = modelsFormat;
-    servable->getProperties()->executionPriority = std::move(executionPriority);
+    servable->getProperties()->executionPriority = executionPriority;
     servable->determineDecodingMethod();
     auto properties = servable->getProperties();
     status = configureInputProcessingCapabilities(properties, nodeOptions);

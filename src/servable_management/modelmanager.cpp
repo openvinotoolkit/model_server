@@ -50,7 +50,6 @@
 #include "src/customloaderconfig.hpp"
 #include "src/customloaderinterface.hpp"
 #include "src/customloaders.hpp"
-#include "src/device_execution_registry.hpp"
 #include "src/filesystem/filesystem.hpp"
 #include "src/filesystem/filesystemfactory.hpp"
 #include "src/logging.hpp"
@@ -631,8 +630,6 @@ Status ModelManager::loadMediapipeGraphsConfig(std::vector<MediapipeGraphConfig>
             if (spdlog::default_logger_raw()->level() <= spdlog::level::debug) {
                 mediapipeGraphConfig.logGraphConfigContent();
             }
-            // Updated in place so running LLM servables pick up the change without a slow graph reload.
-            getDeviceExecutionRegistry().setPriority(mediapipeGraphConfig.getGraphName(), mediapipeGraphConfig.getExecutionPriority());
             ServableLoadingTask task{ServableLoadingTaskType::LoadMediapipe, mediapipeGraphConfig.getGraphName(), mediapipeGraphConfig};
             auto future = loadingQueue->scheduleTask(std::move(task));
             auto status = future.get();

@@ -41,7 +41,8 @@ public:
         GraphSidePackets& sidePackets,
         GraphMetadata& /*metadata*/,
         PythonBackend* /*pythonBackend*/,
-        const MetricProvider* /*metrics*/) override {
+        const MetricProvider* /*metrics*/,
+        int32_t /*executionPriority*/) override {
         auto& rerankServableMap = sidePackets.rerankServableMap;
         if (!nodeConfig.node_options().size()) {
             SPDLOG_ERROR("Rerank node missing options in graph: {}. ", graphName);

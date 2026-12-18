@@ -42,7 +42,8 @@ public:
         GraphSidePackets& sidePackets,
         GraphMetadata& /*metadata*/,
         PythonBackend* /*pythonBackend*/,
-        const MetricProvider* /*metrics*/) override {
+        const MetricProvider* /*metrics*/,
+        int32_t /*executionPriority*/) override {
         auto& ttsServableMap = sidePackets.ttsServableMap;
         if (!nodeConfig.node_options().size()) {
             SPDLOG_ERROR("TextToSpeech node missing options in graph: {}. ", graphName);

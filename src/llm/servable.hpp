@@ -213,7 +213,7 @@ struct GenAiServableProperties {
     std::string contentParserName;
     std::optional<bool> reasoningTagsAreSpecialTokens;
     std::string device;
-    ExecutionPriorityHandle executionPriority;
+    int32_t executionPriority = DEFAULT_EXECUTION_PRIORITY;
     ov::AnyMap pluginConfig;
     ov::AnyMap tokenizerPluginConfig;
     bool enableToolGuidedGeneration = false;

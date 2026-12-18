@@ -84,7 +84,7 @@ absl::Status GenAiServable::acquireExecutionAdmission(std::shared_ptr<GenAiServa
         return absl::CancelledError();
     }
     auto properties = getProperties();
-    auto admission = getDeviceExecutionRegistry().acquire(properties->device, loadExecutionPriority(properties->executionPriority), *cancellation);
+    auto admission = getDeviceExecutionRegistry().acquire(properties->device, properties->executionPriority, *cancellation);
     if (!admission.has_value()) {
         SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Client disconnected while waiting for device admission");
         return absl::CancelledError();

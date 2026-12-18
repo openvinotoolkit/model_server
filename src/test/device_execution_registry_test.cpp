@@ -206,22 +206,19 @@ TEST(DeviceExecutionRegistryTest, RepeatedReleaseDoesNotDropOtherAdmissions) {
     EXPECT_EQ(registry.getActiveCount("GPU.6", 5), 0);
 }
 
-TEST(DeviceExecutionRegistryTest, PriorityHandleTracksConfigUpdatesWithoutReload) {
-    DeviceExecutionRegistry registry;
-    auto handle = registry.getPriorityHandle("urgent_llm");
-    EXPECT_EQ(loadExecutionPriority(handle), DEFAULT_EXECUTION_PRIORITY);
-
-    registry.setPriority("urgent_llm", 10);
-    EXPECT_EQ(loadExecutionPriority(handle), 10);
-    EXPECT_EQ(loadExecutionPriority(registry.getPriorityHandle("urgent_llm")), 10);
-    EXPECT_EQ(loadExecutionPriority(registry.getPriorityHandle("other")), DEFAULT_EXECUTION_PRIORITY);
-    EXPECT_EQ(loadExecutionPriority(nullptr), DEFAULT_EXECUTION_PRIORITY);
-}
-
 TEST(DeviceExecutionRegistryTest, CanonicalAliasesShareRegistryState) {
     DeviceExecutionRegistry registry;
     auto gpu = registry.acquire("GPU", 5);
     EXPECT_EQ(registry.getActiveCount("GPU.0", 5), 1);
+}
+
+TEST(DeviceExecutionRegistryTest, SharedRegistryReplacesModuleLocalInstance) {
+    auto& moduleLocal = getDeviceExecutionRegistry();
+    DeviceExecutionRegistry shared;
+    setSharedDeviceExecutionRegistry(&shared);
+    EXPECT_EQ(&getDeviceExecutionRegistry(), &shared);
+    setSharedDeviceExecutionRegistry(nullptr);
+    EXPECT_EQ(&getDeviceExecutionRegistry(), &moduleLocal);
 }
 
 }  // namespace ovms

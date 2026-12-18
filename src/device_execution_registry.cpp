@@ -22,6 +22,8 @@
 namespace ovms {
 
 namespace {
+std::atomic<DeviceExecutionRegistry*> sharedRegistry{nullptr};
+
 void decrementCount(std::map<int32_t, size_t>& counts, int32_t priority) {
     auto it = counts.find(priority);
     if (it == counts.end()) {
@@ -180,23 +182,6 @@ void DeviceExecutionRegistry::AdmissionGuard::release() {
     state->cv.notify_all();
 }
 
-std::shared_ptr<std::atomic<int32_t>> DeviceExecutionRegistry::getOrCreatePriority(const std::string& servableName) {
-    std::lock_guard<std::mutex> lock(prioritiesMutex);
-    auto& priority = priorities[servableName];
-    if (!priority) {
-        priority = std::make_shared<std::atomic<int32_t>>(DEFAULT_EXECUTION_PRIORITY);
-    }
-    return priority;
-}
-
-void DeviceExecutionRegistry::setPriority(const std::string& servableName, int32_t priority) {
-    getOrCreatePriority(servableName)->store(priority, std::memory_order_relaxed);
-}
-
-ExecutionPriorityHandle DeviceExecutionRegistry::getPriorityHandle(const std::string& servableName) {
-    return getOrCreatePriority(servableName);
-}
-
 bool DeviceExecutionRegistry::shouldPause(const std::string& device, int32_t priority) const {
     const std::string canonical = canonicalExecutionDevice(device);
     std::shared_ptr<DeviceState> state;
@@ -246,8 +231,15 @@ bool DeviceExecutionRegistry::Cancellation::isCancelled() const {
 }
 
 DeviceExecutionRegistry& getDeviceExecutionRegistry() {
+    if (auto* shared = sharedRegistry.load(std::memory_order_acquire)) {
+        return *shared;
+    }
     static DeviceExecutionRegistry registry;
     return registry;
+}
+
+void setSharedDeviceExecutionRegistry(DeviceExecutionRegistry* registry) {
+    sharedRegistry.store(registry, std::memory_order_release);
 }
 
 }  // namespace ovms
