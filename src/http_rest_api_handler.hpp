@@ -113,7 +113,7 @@ public:
      *
      * @param timeout_in_ms
      */
-    HttpRestApiHandler(ovms::Server& ovmsServer, int timeout_in_ms, const std::string& apiKey = "");
+    HttpRestApiHandler(ovms::Server& ovmsServer, int timeout_in_ms, const std::string& apiKey = "", const std::string& priorityApiKey = "");
 
     Status parseRequestComponents(HttpRequestComponents& components,
         const std::string_view http_method,
@@ -176,8 +176,9 @@ public:
     Status processOpenAI(const std::string_view uri, const HttpRequestComponents& request_components, std::string& response, const std::string& request_body, HttpResponseComponents& response_components, std::shared_ptr<HttpAsyncWriter> serverReaderWriter, std::shared_ptr<MultiPartParser> multiPartParser);
     Status processListModelsRequest(std::string& response);
     Status processRetrieveModelRequest(const std::string& name, std::string& response);
-    bool isAuthorized(const std::unordered_map<std::string, std::string>& headers, const std::string& apiKey);
+    bool isAuthorized(const std::unordered_map<std::string, std::string>& headers, bool fastTier) const;
     const std::string apiKey;
+    const std::string priorityApiKey;
 
 private:
     const std::regex configReloadRegex;
