@@ -141,6 +141,111 @@ def test_server_replacement_preserves_supporting_services(tmp_path, monkeypatch)
     assert "container log" in (tmp_path / "docker-model.log").read_text(encoding="utf-8")
 
 
+def test_scaling_scenarios_cleanup_servers_and_ports(tmp_path, monkeypatch):
+    page = tmp_path / "README.md"
+    page.write_text("# Scaling\n## CPU scenario\n### Servers\n```bash\necho cpu\n```\n"
+                    "### Load balancer\n```bash\necho nginx\n```\n"
+                    "## GPU scenario\n### Servers\n```bash\necho gpu\n```\n"
+                    "## Multi GPU scenario\n```bash\necho multi\n```\n", encoding="utf-8")
+    runner = DocumentationRunner(tmp_path, preserve_servers=True)
+    runner.mode = "scaling"
+    events = []
+
+    def run_block(block):
+        value = block.content.strip()
+        events.append(value)
+        if value == "echo cpu":
+            runner.containers.append("cpu-server")
+            runner.server_containers.add("cpu-server")
+            runner.ports["8003"] = "38739"
+        elif value == "echo nginx":
+            assert runner.containers == ["cpu-server"]
+            runner.containers.append("nginx")
+        elif value == "echo gpu":
+            assert not runner.containers
+            assert not runner.ports
+            runner.containers.append("gpu-server")
+            runner.server_containers.add("gpu-server")
+            runner.ports["8003"] = "38740"
+        elif value == "echo multi":
+            assert not runner.containers
+            assert not runner.ports
+
+    def close(verify_removal=False):
+        assert verify_removal
+        events.append(("close", tuple(runner.containers)))
+        runner.containers.clear()
+        runner.server_containers.clear()
+
+    monkeypatch.setattr(runner, "run_block", run_block)
+    monkeypatch.setattr(runner, "close", close)
+    assert runner.run_document(page) == 4
+    assert events == ["echo cpu", "echo nginx", ("close", ("cpu-server", "nginx")),
+                      "echo gpu", ("close", ("gpu-server",)), "echo multi"]
+
+
+def test_scaling_scenario_stops_when_container_removal_fails(tmp_path, monkeypatch):
+    page = tmp_path / "README.md"
+    page.write_text("# Scaling\n## CPU scenario\n```bash\necho cpu\n```\n"
+                    "## GPU scenario\n```bash\necho gpu\n```\n", encoding="utf-8")
+    runner = DocumentationRunner(tmp_path, preserve_servers=True)
+    runner.mode = "scaling"
+    events = []
+
+    def run_block(block):
+        events.append(block.content.strip())
+        runner.containers.append("cpu-server")
+        runner.server_containers.add("cpu-server")
+
+    def run(command, **kwargs):
+        if command[1] == "rm":
+            return subprocess.CompletedProcess(command, 1, stdout="", stderr="removal denied")
+        return subprocess.CompletedProcess(command, 0, stdout="server log", stderr="")
+
+    monkeypatch.setattr(runner, "run_block", run_block)
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(AssertionError, match="removal denied"):
+        runner.run_document(page)
+    assert events == ["echo cpu"]
+    assert runner.containers == ["cpu-server"]
+
+
+def test_scaling_readme_isolates_cpu_and_gpu_groups(tmp_path, monkeypatch):
+    page = REPO_ROOT / "demos/continuous_batching/scaling/README.md"
+    runner = DocumentationRunner(tmp_path, preserve_servers=True)
+    runner.mode = "scaling"
+    runner.available_devices = {"CPU", "GPU", "GPU.0", "GPU.1"}
+    removed = []
+    assigned = []
+
+    def run_block(block):
+        if "docker run --cpuset-cpus" in block.content:
+            assigned.append(runner._assign_ports("docker run -p 8003:8003 image --rest_port 8003"))
+            runner.containers.append("cpu-server")
+            runner.server_containers.add("cpu-server")
+        elif "docker run --device /dev/dri/renderD128" in block.content:
+            assert removed == ["cpu-server", "cpu-nginx"]
+            assigned.append(runner._assign_ports("docker run -p 8003:8003 image --rest_port 8003"))
+            runner.containers.append("gpu-server")
+            runner.server_containers.add("gpu-server")
+        elif "docker run -v $(pwd)/nginx.conf" in block.content:
+            runner.containers.append("cpu-nginx" if "cpu-server" in runner.containers else "gpu-nginx")
+
+    def run(command, **kwargs):
+        if command[1] == "rm":
+            removed.append(command[-1])
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(runner, "run_block", run_block)
+    monkeypatch.setattr(subprocess, "run", run)
+    ports = iter([38739, 38740])
+    monkeypatch.setattr("tests.documentation.runner.probe_port", lambda port: next(ports))
+
+    assert runner.run_document(page)
+    assert ["--rest_port 38739" in assigned[0], "--rest_port 38740" in assigned[1]] == [True, True]
+    assert removed == ["cpu-server", "cpu-nginx", "gpu-server", "gpu-nginx"]
+
+
 def test_embedded_output_is_not_executed(tmp_path):
     page = tmp_path / "README.md"
     page.write_text("```console\npython client.py --help\nusage: client.py [-h]\n"

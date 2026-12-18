@@ -106,10 +106,10 @@ docker run --user $(id -u):$(id -g) --rm -v "${HOME}/models:/models:rw" openvino
 ```
 Start the Model Server instances:
 ```bash
-docker run --device /dev/dri/renderD128 -d --rm -p 8003:8003 -u 0 -v "${HOME}/models:/models:ro" openvino/model_server:latest-gpu --rest_port 8003 --model_name OpenVINO/Qwen3-8B-int4-ov --model_path /models/OpenVINO/Qwen3-8B-int4-ov
-docker run --device /dev/dri/renderD129 -d --rm -p 8004:8004 -u 0 -v "${HOME}/models:/models:ro" openvino/model_server:latest-gpu --rest_port 8004 --model_name OpenVINO/Qwen3-8B-int4-ov --model_path /models/OpenVINO/Qwen3-8B-int4-ov
-docker run --device /dev/dri/renderD130 -d --rm -p 8005:8005 -u 0 -v "${HOME}/models:/models:ro" openvino/model_server:latest-gpu --rest_port 8005 --model_name OpenVINO/Qwen3-8B-int4-ov --model_path /models/OpenVINO/Qwen3-8B-int4-ov
-docker run --device /dev/dri/renderD131 -d --rm -p 8006:8006 -u 0 -v "${HOME}/models:/models:ro" openvino/model_server:latest-gpu --rest_port 8006 --model_name OpenVINO/Qwen3-8B-int4-ov --model_path /models/OpenVINO/Qwen3-8B-int4-ov
+docker run --device /dev/dri/renderD128 -d --rm -p 8003:8003 -u 0 -v "${HOME}/models:/models:ro" openvino/model_server:latest --rest_port 8003 --model_name OpenVINO/Qwen3-8B-int4-ov --model_path /models/OpenVINO/Qwen3-8B-int4-ov
+docker run --device /dev/dri/renderD129 -d --rm -p 8004:8004 -u 0 -v "${HOME}/models:/models:ro" openvino/model_server:latest --rest_port 8004 --model_name OpenVINO/Qwen3-8B-int4-ov --model_path /models/OpenVINO/Qwen3-8B-int4-ov
+docker run --device /dev/dri/renderD130 -d --rm -p 8005:8005 -u 0 -v "${HOME}/models:/models:ro" openvino/model_server:latest --rest_port 8005 --model_name OpenVINO/Qwen3-8B-int4-ov --model_path /models/OpenVINO/Qwen3-8B-int4-ov
+docker run --device /dev/dri/renderD131 -d --rm -p 8006:8006 -u 0 -v "${HOME}/models:/models:ro" openvino/model_server:latest --rest_port 8006 --model_name OpenVINO/Qwen3-8B-int4-ov --model_path /models/OpenVINO/Qwen3-8B-int4-ov
 ```
 Confirm in logs if the containers loaded the models successfully.
 
@@ -160,12 +160,12 @@ Pull the pre-exported model into the shared repository. Existing model weights
 are reused when already present:
 ```bash
 mkdir -p "${HOME}/models"
-docker run --user $(id -u):$(id -g) --rm -v "${HOME}/models:/models:rw" openvino/model_server:latest-gpu --pull --model_repository_path /models --source_model OpenVINO/Muse-Glimmer-30B-int4-ov --task text_generation --target_device HETERO:GPU.0,GPU.1
+docker run --user $(id -u):$(id -g) --rm -v "${HOME}/models:/models:rw" openvino/model_server:latest --pull --model_repository_path /models --source_model OpenVINO/Muse-Glimmer-30B-int4-ov --task text_generation --target_device HETERO:GPU.0,GPU.1
 ```
 
 Deploy model:
 ```bash
-docker run --device /dev/dri -d --rm -p 8000:8000 -u 0 -v "${HOME}/models:/models:ro" openvino/model_server:latest-gpu --rest_port 8000 --model_name OpenVINO/Muse-Glimmer-30B-int4-ov --model_path /models/OpenVINO/Muse-Glimmer-30B-int4-ov
+docker run --device /dev/dri -d --rm -p 8000:8000 -u 0 -v "${HOME}/models:/models:ro" openvino/model_server:latest --rest_port 8000 --model_name OpenVINO/Muse-Glimmer-30B-int4-ov --model_path /models/OpenVINO/Muse-Glimmer-30B-int4-ov
 ```
 
 ### Testing the scalability

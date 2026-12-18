@@ -322,7 +322,7 @@ class DocumentationRunner:
                     [*(str(path) for path in libraries), self.env.get("LD_LIBRARY_PATH", "")]
                 )
 
-    def close(self):
+    def close(self, verify_removal=False):
         """Stop server process trees and containers even after a failed example."""
         for process in reversed(self.servers):
             if process.poll() is None:
@@ -357,8 +357,12 @@ class DocumentationRunner:
                 self._record_execution("OVMS CONTAINER STOP", container,
                                        f"docker logs exit status: {result.returncode}",
                                        stdout=result.stdout, stderr=result.stderr)
-            subprocess.run(["docker", "rm", "-f", container], capture_output=True,
-                           timeout=60, check=False)
+            result = subprocess.run(["docker", "rm", "-f", container], capture_output=True,
+                                    text=True, encoding="utf-8", errors="replace", timeout=60, check=False)
+            self._record_execution("CONTAINER REMOVE", container, result.returncode,
+                                   stdout=result.stdout, stderr=result.stderr)
+            if verify_removal and result.returncode:
+                raise AssertionError(f"Failed to remove container {container}: {result.stderr}")
         for log_file in self.log_files:
             log_file.close()
         self.servers.clear()
@@ -1221,6 +1225,7 @@ class DocumentationRunner:
         executed = 0
         skipped_section = None
         missing = set()
+        scaling_section = None
         for block in blocks:
             if block.language == "python" and not self.include_python:
                 continue
@@ -1257,6 +1262,13 @@ class DocumentationRunner:
                     continue
             if devices and self.device != "AUTO" and self.device not in devices:
                 continue
+            if self.mode == "scaling":
+                section = block.section[:2]
+                if scaling_section is not None and section != scaling_section:
+                    self.close(verify_removal=True)
+                    self.ports.clear()
+                    self.container_names.clear()
+                scaling_section = section
             if self.mode == "scaling" and block.expected:
                 block = CodeBlock(block.language, block.content, block.line, section=block.section)
             self.run_block(block)
