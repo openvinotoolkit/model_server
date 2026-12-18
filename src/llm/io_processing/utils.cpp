@@ -60,6 +60,8 @@ void writeArgumentOfAnyType(const rapidjson::Value& arg, rapidjson::Writer<rapid
             writeArgumentOfAnyType(it->value, writer);
         }
         writer.EndObject();
+    } else if (arg.IsNull()) {
+        writer.Null();
     } else {
         writer.String("");
     }

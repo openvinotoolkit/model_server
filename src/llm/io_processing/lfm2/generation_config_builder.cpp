@@ -46,6 +46,50 @@ bool isEncodableName(const std::string& name) {
     return !name.empty() && name.find_first_of("=,()[]{}\"' \t\r\n") == std::string::npos;
 }
 
+bool startsWith(const std::string& text, const std::string& prefix) {
+    return text.compare(0, prefix.size(), prefix) == 0;
+}
+
+// Local references resolve against the whole parameters schema; after splitting, only those into copied root definitions keep their target.
+// Only schema locations are visited, so literal data such as const or enum values is never mistaken for a reference.
+bool hasLocalReferenceOutsideDefinitions(const rapidjson::Value& schema) {
+    static const std::unordered_set<std::string> subschemaKeywords{
+        "items", "additionalItems", "additionalProperties", "not", "if", "then", "else", "contains", "propertyNames", "unevaluatedItems", "unevaluatedProperties"};
+    static const std::unordered_set<std::string> subschemaListKeywords{"allOf", "anyOf", "oneOf", "prefixItems", "items"};
+    static const std::unordered_set<std::string> subschemaMapKeywords{"properties", "patternProperties", "dependentSchemas", "$defs", "definitions"};
+    if (!schema.IsObject()) {
+        return false;
+    }
+    for (const auto& member : schema.GetObject()) {
+        const std::string keyword = member.name.GetString();
+        const rapidjson::Value& value = member.value;
+        if (keyword == "$ref" && value.IsString()) {
+            const std::string reference = value.GetString();
+            if (startsWith(reference, "#") && !startsWith(reference, "#/$defs/") && !startsWith(reference, "#/definitions/")) {
+                return true;
+            }
+        }
+        if (subschemaKeywords.count(keyword) > 0 && hasLocalReferenceOutsideDefinitions(value)) {
+            return true;
+        }
+        if (value.IsArray() && subschemaListKeywords.count(keyword) > 0) {
+            for (const auto& subschema : value.GetArray()) {
+                if (hasLocalReferenceOutsideDefinitions(subschema)) {
+                    return true;
+                }
+            }
+        }
+        if (value.IsObject() && subschemaMapKeywords.count(keyword) > 0) {
+            for (const auto& entry : value.GetObject()) {
+                if (hasLocalReferenceOutsideDefinitions(entry.value)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 std::vector<Argument> getArguments(const std::string& toolName, const std::string& parametersSchema) {
     static const std::unordered_set<std::string> supportedKeywords{
         "type", "properties", "required", "additionalProperties", "title", "description", "$schema", "$id", "$defs", "definitions"};
@@ -62,6 +106,15 @@ std::vector<Argument> getArguments(const std::string& toolName, const std::strin
     }
     if (schema.HasMember("type") && !(schema["type"].IsString() && std::string(schema["type"].GetString()) == "object")) {
         throw std::invalid_argument("LFM2 tool guidance requires type \"object\"" + context);
+    }
+    for (const char* definitionsKeyword : {"$defs", "definitions"}) {
+        if (schema.HasMember(definitionsKeyword) && schema[definitionsKeyword].IsObject()) {
+            for (const auto& definition : schema[definitionsKeyword].GetObject()) {
+                if (hasLocalReferenceOutsideDefinitions(definition.value)) {
+                    throw std::invalid_argument("LFM2 tool guidance cannot preserve local references in \"" + std::string(definitionsKeyword) + "\"" + context);
+                }
+            }
+        }
     }
     std::unordered_set<std::string> requiredNames;
     if (schema.HasMember("required")) {
@@ -97,9 +150,9 @@ std::vector<Argument> getArguments(const std::string& toolName, const std::strin
                 throw std::invalid_argument("LFM2 tool guidance requires a schema for argument \"" + name + "\"" + context);
             }
             if (property.value.IsObject()) {
-                // Each argument schema becomes its own document, so its local references resolve against copied root definitions.
-                if (property.value.HasMember("$defs") || property.value.HasMember("definitions") || property.value.HasMember("$id")) {
-                    throw std::invalid_argument("LFM2 tool guidance cannot guide argument \"" + name + "\" that declares its own $defs, definitions or $id" + context);
+                const bool declaresOwnReferenceRoot = property.value.HasMember("$defs") || property.value.HasMember("definitions") || property.value.HasMember("$id");
+                if (declaresOwnReferenceRoot || hasLocalReferenceOutsideDefinitions(property.value)) {
+                    throw std::invalid_argument("LFM2 tool guidance cannot preserve local references of argument \"" + name + "\"" + context);
                 }
                 for (const char* definitionsKeyword : {"$defs", "definitions"}) {
                     if (schema.HasMember(definitionsKeyword)) {

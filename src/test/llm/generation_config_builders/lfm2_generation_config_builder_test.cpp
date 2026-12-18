@@ -241,6 +241,13 @@ constexpr std::string_view unencodableArgumentNameSchema =
 // Inside the parameters schema the reference means the root string definition, not the property's own integer one.
 constexpr std::string_view shadowedDefinitionsSchema =
     R"({"type":"object","properties":{"place":{"$ref":"#/$defs/T","$defs":{"T":{"type":"integer"}}}},"required":["place"],"$defs":{"T":{"type":"string"}}})";
+// The reference means the root string "label", but after splitting it would resolve to the argument's own integer "label".
+constexpr std::string_view crossPropertyReferenceSchema =
+    R"({"type":"object","properties":{"label":{"type":"string"},"code":{"$ref":"#/properties/label","properties":{"label":{"type":"integer"}}}},"required":["code"]})";
+constexpr std::string_view definitionReferencingPropertySchema =
+    R"({"type":"object","properties":{"place":{"$ref":"#/$defs/A"}},"required":["place"],"$defs":{"A":{"$ref":"#/properties/other"}}})";
+constexpr std::string_view referenceLikeLiteralSchema =
+    R"({"type":"object","properties":{"marker":{"const":{"$ref":"#"}}},"required":["marker"]})";
 
 std::string stringArgumentsSchema(size_t argumentCount, bool firstArgumentRequired) {
     std::string schema = R"({"type":"object","properties":{)";
@@ -356,6 +363,10 @@ TEST(Lfm2ArgumentGrammarTest, ParameterlessToolAcceptsOnlyEmptyCall) {
 })json");
 }
 
+TEST(Lfm2ArgumentGrammarTest, LiteralValuesAreNotTreatedAsReferences) {
+    EXPECT_TRUE(buildRequiredChoiceGrammar("mark", referenceLikeLiteralSchema).structured_output_config.has_value());
+}
+
 TEST(Lfm2ArgumentGrammarTest, SchemaDefinitionsTravelWithEachArgument) {
     expectGrammarJson(buildRequiredChoiceGrammar("weather", sharedDefinitionsSchema), R"json({
   "type": "triggered_tags",
@@ -383,7 +394,8 @@ TEST(Lfm2ArgumentGrammarTest, SchemaDefinitionsTravelWithEachArgument) {
 }
 
 TEST(Lfm2GrammarFailureTest, ExplicitChoicesRejectSchemasThatCannotBeEncoded) {
-    for (const std::string_view schema : {alternativeArgumentsSchema, unencodableArgumentNameSchema, shadowedDefinitionsSchema}) {
+    for (const std::string_view schema : {alternativeArgumentsSchema, unencodableArgumentNameSchema, shadowedDefinitionsSchema,
+             crossPropertyReferenceSchema, definitionReferencingPropertySchema}) {
         for (const auto choice : {ToolChoiceMode::Required, ToolChoiceMode::NamedFunction}) {
             const std::string_view selectedFunction = choice == ToolChoiceMode::NamedFunction ? "weather" : "";
             const ConversationRequest request = makeToolGuidanceConversation({choice, ServerGuidance::Disabled, PromptState::NotApplicable,
