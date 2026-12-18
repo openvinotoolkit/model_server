@@ -22,6 +22,9 @@ if "%~1"=="" (
   exit /b 1
 )
 
+set "TTS_MODEL=OpenVINO/Kokoro-82M-int8-ov"
+set "TTS_PHONEMES_DEFAULT_MODEL=OpenVINO/Kokoro-82M-int8-ov-phonemes-default"
+
 :: Create a link to preexported models on CI workers
 IF /I EXIST c:\opt\llm_testing (
   if exist "%~1" (
@@ -31,6 +34,9 @@ IF /I EXIST c:\opt\llm_testing (
   mklink /d "%~1" c:\opt\llm_testing
   if !errorlevel! neq 0 exit /b !errorlevel!
   echo Created link to existing in c:\opt\llm_testing. Skipping downloading models.
+  rem Derived from the cached Kokoro model, so create it even when the cache predates it
+  call :create_tts_phonemes_default_model "%TTS_MODEL%" "%TTS_PHONEMES_DEFAULT_MODEL%" "%~1"
+  if !errorlevel! neq 0 exit /b !errorlevel!
   exit /b 0
 )
 
@@ -38,7 +44,6 @@ set "EMBEDDING_MODEL=OpenVINO/bge-base-en-v1.5-int8-ov"
 set "RERANK_MODEL=OpenVINO/bge-reranker-base-int8-ov"
 set "DUMMY_LLM_MODEL=mzeglars/dummy-cyclic-gpt2-ov"
 set "DUMMY_VLM_MODEL=mzeglars/dummy-cyclic-llava-ov"
-set "TTS_MODEL=OpenVINO/Kokoro-82M-int8-ov"
 set "TEXT_GENERATION_MODEL=OpenVINO/LFM2.5-350M-int8-ov"
 set "STT_MODEL=OpenVINO/whisper-tiny-int4-ov"
 
@@ -84,6 +89,8 @@ if not exist "%~1" mkdir "%~1"
 call :download_hf_model_if_missing "%TEXT_GENERATION_MODEL%" "%~1" "openvino_model.xml"
 if !errorlevel! neq 0 exit /b !errorlevel!
 call :download_hf_model_if_missing "%TTS_MODEL%" "%~1" "openvino_model.xml"
+if !errorlevel! neq 0 exit /b !errorlevel!
+call :create_tts_phonemes_default_model "%TTS_MODEL%" "%TTS_PHONEMES_DEFAULT_MODEL%" "%~1"
 if !errorlevel! neq 0 exit /b !errorlevel!
 call :download_hf_model_if_missing "%STT_MODEL%" "%~1" "openvino_tokenizer.bin"
 if !errorlevel! neq 0 exit /b !errorlevel!
@@ -138,6 +145,29 @@ if not exist "%repository%\%model%\%required_file%" (
 )
 if not exist "%repository%\%model%\%required_file%" (
   echo [ERROR] Model file %repository%\%model%\%required_file% does not exist.
+  exit /b 1
+)
+exit /b 0
+
+:: Copy of a Kokoro model with input_type "phonemes" as the pipeline default (generation_config.json)
+:create_tts_phonemes_default_model
+set "source_model=%~1"
+set "model=%~2"
+set "repository=%~3"
+set "source_dir=%repository%\%source_model:/=\%"
+set "model_dir=%repository%\%model:/=\%"
+
+if not exist "%model_dir%\generation_config.json" (
+  echo Creating %model_dir% from %source_dir%.
+  xcopy "%source_dir%" "%model_dir%" /E /I /Y /Q
+  if !errorlevel! neq 0 exit /b !errorlevel!
+  > "%model_dir%\generation_config.json" echo {"input_type": "phonemes"}
+  if !errorlevel! neq 0 exit /b !errorlevel!
+) else (
+  echo Model file %model_dir%\generation_config.json exists. Skipping creating model.
+)
+if not exist "%model_dir%\openvino_model.xml" (
+  echo [ERROR] Model file %model_dir%\openvino_model.xml does not exist.
   exit /b 1
 )
 exit /b 0
