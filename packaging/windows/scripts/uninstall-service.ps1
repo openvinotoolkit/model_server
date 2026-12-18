@@ -29,11 +29,11 @@ $ErrorActionPreference = "Stop"
 
 function Write-SetupLog {
     param(
-        [Parameter(Mandatory = $true)][string]$Message,
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Message,
         [Parameter(Mandatory = $true)][string]$LogPath
     )
 
-    if ([string]::IsNullOrWhiteSpace($LogPath)) {
+    if ([string]::IsNullOrWhiteSpace($Message) -or [string]::IsNullOrWhiteSpace($LogPath)) {
         return
     }
 
@@ -64,11 +64,15 @@ try {
             Stop-Service $ServiceName -ErrorAction SilentlyContinue
         }
         $deleteOutput = & sc.exe delete $ServiceName 2>&1
+        $deleteExitCode = $LASTEXITCODE
         foreach ($line in $deleteOutput) {
             Write-SetupLog -Message $line.ToString() -LogPath $SetupLogPath
         }
-        if ($LASTEXITCODE -ne 0) {
-            throw "Failed to delete $ServiceName service."
+        if ($deleteExitCode -ne 0) {
+            if ($deleteExitCode -eq 5) {
+                throw "Access denied deleting service '$ServiceName' (sc.exe exit code 5). Run the uninstaller from an elevated Administrator session with permission to manage this service."
+            }
+            throw "Failed to delete $ServiceName service (sc.exe exit code $deleteExitCode)."
         }
     }
 
