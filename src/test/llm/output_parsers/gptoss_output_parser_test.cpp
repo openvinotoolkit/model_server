@@ -262,17 +262,20 @@ TEST_F(GptOssOutputUnaryParserTest, ToolGuidanceHandlesPrefilledHeadersAndReason
             const std::string choiceJson = namedChoice                          ? R"({"type":"function","function":{"name":"echo"}})"
                                            : choice == ToolChoiceMode::Required ? R"("required")"
                                                                                 : R"("auto")";
-            rapidjson::Document request;
+            rapidjson::Document doc;
             const std::string json = R"({"model":"gptoss","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"echo","parameters":{"type":"object","properties":{"value":{"type":"integer"}},"required":["value"],"additionalProperties":false}}}],"tool_choice":)" + choiceJson + "}";
-            request.Parse(json.c_str());
-            ASSERT_FALSE(request.HasParseError());
-            OpenAIChatCompletionsHandler handler(request, Endpoint::CHAT_COMPLETIONS,
+            doc.Parse(json.c_str());
+            ASSERT_FALSE(doc.HasParseError());
+            OpenAIChatCompletionsHandler handler(doc, Endpoint::CHAT_COMPLETIONS,
                 std::chrono::system_clock::now(), *gptOssTokenizer, "gptoss", "gptoss");
             ASSERT_TRUE(handler.parseRequest(std::nullopt, 0, std::nullopt).ok());
+            auto request = handler.extractRequest();
+            ASSERT_TRUE(request.ok()) << request.status();
+            ASSERT_TRUE(std::holds_alternative<ConversationRequest>(*request));
             const auto context = determineModelGenerationContext(getDefaultReasoningParsingConfig("gptoss"), header);
             const auto gptOssContext = GptOssGenerationContextAdapter::adapt(context);
             GenerationConfigBuilder configBuilder{{}, "gptoss", choice == ToolChoiceMode::Auto, DecodingMethod::STANDARD};
-            configBuilder.build(handler.getRequest(), context, "gptoss", *gptOssTokenizer);
+            configBuilder.build(std::get<ConversationRequest>(*request), context, "gptoss", *gptOssTokenizer);
             ASSERT_TRUE(configBuilder.getConfig().structured_output_config.has_value());
             handler.initOutputParser(context);
             handler.getOutputParser()->resetStreamingState();
