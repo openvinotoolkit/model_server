@@ -178,6 +178,37 @@ Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiSe
     properties->schedulerConfig.dynamic_split_fuse = nodeOptions.dynamic_split_fuse();
     properties->schedulerConfig.max_num_seqs = nodeOptions.max_num_seqs();
     properties->schedulerConfig.enable_prefix_caching = nodeOptions.enable_prefix_caching();
+    properties->prefixCachingEnabled = nodeOptions.enable_prefix_caching();
+    properties->schedulerConfig.share_in_flight_prefix = nodeOptions.share_in_flight_prefix();
+    if (properties->schedulerConfig.share_in_flight_prefix && !properties->schedulerConfig.enable_prefix_caching) {
+        SPDLOG_ERROR("share_in_flight_prefix requires enable_prefix_caching = true");
+        return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
+    }
+    properties->schedulerConfig.linear_attention_checkpoint_mode = nodeOptions.linear_attention_checkpoint_mode() ==
+                                                                           mediapipe::LLMCalculatorOptions::MESSAGE_BOUNDARY
+                                                                       ? ov::genai::LinearAttentionCheckpointMode::MESSAGE_BOUNDARY
+                                                                       : ov::genai::LinearAttentionCheckpointMode::INTERVAL;
+    if (nodeOptions.has_priority_scheduling_config()) {
+        const auto& nodePriorityConfig = nodeOptions.priority_scheduling_config();
+        if (nodePriorityConfig.preemption_threshold() < 1) {
+            SPDLOG_ERROR("priority_scheduling_config.preemption_threshold must be at least 1");
+            return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
+        }
+        if (!nodeOptions.draft_models_path().empty()) {
+            SPDLOG_ERROR("Priority scheduling is not supported with speculative decoding");
+            return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
+        }
+        ov::genai::PrioritySchedulingConfig priorityConfig;
+        priorityConfig.preemption_mode = nodePriorityConfig.preemption_mode() == mediapipe::LLMCalculatorOptions::PrioritySchedulingConfig::KEEP_IF_POSSIBLE
+                                             ? ov::genai::PriorityPreemptionMode::KEEP_IF_POSSIBLE
+                                             : ov::genai::PriorityPreemptionMode::KEEP;
+        priorityConfig.preemption_threshold = nodePriorityConfig.preemption_threshold();
+        if (nodePriorityConfig.has_max_lower_priority_tokens_per_step()) {
+            priorityConfig.max_lower_priority_tokens_per_step = nodePriorityConfig.max_lower_priority_tokens_per_step();
+        }
+        properties->schedulerConfig.priority_scheduling_config = priorityConfig;
+        properties->prioritySchedulingEnabled = true;
+    }
     if (nodeOptions.has_cache_interval_multiplier()) {
         properties->schedulerConfig.cache_interval_multiplier = nodeOptions.cache_interval_multiplier();
     }

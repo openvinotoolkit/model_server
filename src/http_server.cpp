@@ -164,7 +164,7 @@ static const ovms::HTTPStatusCode http(const ovms::Status& status) {
 
 std::unique_ptr<DrogonHttpServer> createAndStartDrogonHttpServer(const std::string& address, int port, int num_threads, ovms::Server& ovmsServer, const ovms::Config& config, int timeout_in_ms) {
     auto server = std::make_unique<DrogonHttpServer>(num_threads, num_threads, port, address);
-    auto handler = std::make_shared<HttpRestApiHandler>(ovmsServer, timeout_in_ms, config.apiKey());
+    auto handler = std::make_shared<HttpRestApiHandler>(ovmsServer, timeout_in_ms, config.apiKey(), config.priorityApiKey());
     auto& pool = server->getPool();
     server->registerRequestDispatcher([handler, &pool](const drogon::HttpRequestPtr& req, std::function<void(const drogon::HttpResponsePtr&)> drogonResponseInitializeCallback) {
         SPDLOG_DEBUG("REST request {}", req->getOriginalPath());
@@ -244,7 +244,9 @@ std::unique_ptr<DrogonHttpServer> createAndStartDrogonHttpServer(const std::stri
         return nullptr;
     }
     if (config.apiKey().empty()) {
-        SPDLOG_INFO("API key not provided via --api_key_file or API_KEY environment variable. Authentication will be disabled.");
+        if (config.priorityApiKey().empty()) {
+            SPDLOG_INFO("API keys not provided via --api_key_file, --priority_api_key_file, API_KEY, or PRIORITY_API_KEY. Authentication will be disabled.");
+        }
     }
     return server;
 }
