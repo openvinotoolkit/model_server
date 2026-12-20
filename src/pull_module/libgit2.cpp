@@ -71,6 +71,8 @@ OVMS_LIBGIT2_LFS_IMPORT void git_lfs_cancel_set(int value);
 OVMS_LIBGIT2_LFS_IMPORT int git_lfs_cancel_get(void);
 OVMS_LIBGIT2_LFS_IMPORT void git_lfs_credentials_set(const char* username, const char* password);
 OVMS_LIBGIT2_LFS_IMPORT void git_lfs_credentials_clear(void);
+typedef void (*git_lfs_error_cb)(const char* path, const char* oid, const char* message, void* payload);
+OVMS_LIBGIT2_LFS_IMPORT void git_lfs_error_callback_set(git_lfs_error_cb cb, void* payload);
 }
 
 namespace ovms {
@@ -183,6 +185,42 @@ static void persistLfsFilterErrorMarker(const std::string& repositoryPath) {
         return;
     }
     errorFile << err->message << "\n";
+}
+
+/**
+ * Synchronous, durable LFS transfer-failure notification callback, registered via
+ * git_lfs_error_callback_set() for the duration of a single clone/checkout call.
+ *
+ * Unlike persistLfsFilterErrorMarker() (which reads git_error_last() only after the
+ * enclosing git_clone()/git_checkout_head() call has fully returned), this callback is
+ * invoked by the LFS filter itself at the exact moment a transfer fails, before any
+ * later, unrelated, successful libgit2-internal operation performed by the same call
+ *
+ * @param path absolute path of the file that failed to transfer (may be null/empty).
+ * @param oid the LFS object id involved (may be null/empty).
+ * @param message a human-readable description of the failure.
+ * @param payload the repository/workdir path this transfer belongs to, as a `const char*`
+ *        (set via git_lfs_error_callback_set() immediately before the triggering call).
+ */
+static void lfsTransferErrorCallback(const char* path, const char* oid, const char* message, void* payload) {
+    const char* repositoryPath = static_cast<const char*>(payload);
+    if (!repositoryPath || !*repositoryPath)
+        return;
+    std::error_code ec;
+    if (!fs::exists(repositoryPath, ec) || ec)
+        return;
+    const fs::path errorFilePath = fs::path(repositoryPath) / "lfs_error.txt";
+    std::ofstream errorFile(errorFilePath, std::ios::trunc);
+    if (!errorFile) {
+        SPDLOG_WARN("Failed to persist LFS filter error marker at {}", errorFilePath.string());
+        return;
+    }
+    errorFile << (message && *message ? message : "lfs: transfer failed");
+    if (path && *path)
+        errorFile << " for '" << path << "'";
+    if (oid && *oid)
+        errorFile << " (oid=" << oid << ")";
+    errorFile << "\n";
 }
 
 }  // namespace libgit2
@@ -1217,7 +1255,14 @@ Status resumeLfsDownloadForFile(git_repository* repo, const char* filePathInRepo
     checkoutOptions.notify_cb = checkCloneCancellationCheckoutNotifyCallback;
     checkoutOptions.paths = pathspec;
 
-    auto status = runGitCall(git_checkout_head(repo, &checkoutOptions), "git_checkout_head");
+    if (workdir)
+        git_lfs_error_callback_set(&libgit2::lfsTransferErrorCallback, const_cast<void*>(static_cast<const void*>(workdir)));
+    int checkoutRc = git_checkout_head(repo, &checkoutOptions);
+    git_lfs_error_callback_set(nullptr, nullptr);
+    if (workdir)
+        libgit2::persistLfsFilterErrorMarker(workdir);
+
+    auto status = runGitCall(checkoutRc, "git_checkout_head");
     if (!status.ok())
         return status;
 
@@ -1517,7 +1562,9 @@ Status executeClone(const std::string& downloadPath, const std::string& repoUrl,
     }
     setLfsCancelRequested(0); /* reset for this operation */
     configureLfsCredentials();
+    git_lfs_error_callback_set(&libgit2::lfsTransferErrorCallback, const_cast<void*>(static_cast<const void*>(path)));
     int error = git_clone(&clonedRepo, url, path, &cloneOptions);
+    git_lfs_error_callback_set(nullptr, nullptr);
     SPDLOG_TRACE("Ended git clone");
     libgit2::persistLfsFilterErrorMarker(downloadPath);
     if (error != 0) {
