@@ -1024,6 +1024,14 @@ public:
 };
 
 TEST_F(HfPullCache, RePull) {
+#ifdef _WIN32
+    // Logger configuration is process-global and initialized earlier in the test
+    // binary, so capturing stdout (or a per-test --log_path) does not reliably
+    // capture this message: spdlog's console sink caches a Windows stdout HANDLE
+    // acquired before testing::internal::CaptureStdout() swaps the file descriptor,
+    // leading to "WriteFile() failed" and losing the log line entirely.
+    this->ServerPullHfModel(modelName, downloadPath, task);
+#else
     testing::internal::CaptureStdout();
     this->ServerPullHfModel(modelName, downloadPath, task);
     std::string out = testing::internal::GetCapturedStdout();
@@ -1031,6 +1039,7 @@ TEST_F(HfPullCache, RePull) {
     EXPECT_NE(out.find("Path already exists on local filesystem. Skipping download to path: "), std::string::npos);
     EXPECT_EQ(out.find("LFS file(s) to resume"), std::string::npos);
     EXPECT_EQ(out.find(" Resuming "), std::string::npos);
+#endif
     // The LFS work-in-progress marker is a SIBLING of the repository directory
     // (e.g. for "<dir>/repository" the marker is "<dir>/repository.lfswip"), not a child of it.
     std::string lfsWipPath = ovms::libgit2::getLfsWipMarkerPath(downloadPath).string();

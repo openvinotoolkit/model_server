@@ -206,10 +206,14 @@ static void setLfsCancelRequested(int value) {
 static void configureLfsCredentials() {
     const char* token = std::getenv("HF_TOKEN");
     if (token && *token) {
-        git_lfs_credentials_set(token, token);
-    } else {
-        git_lfs_credentials_clear();
+        std::string trimmedToken(token);
+        libgit2::rtrimCrLfWhitespace(trimmedToken);
+        if (!trimmedToken.empty()) {
+            git_lfs_credentials_set(trimmedToken.c_str(), trimmedToken.c_str());
+            return;
+        }
     }
+    git_lfs_credentials_clear();
 }
 
 #define RETURN_IF_OVMS_CLONE_CANCELLED()                         \
@@ -284,12 +288,17 @@ int cred_acquire_cb(git_credential** out,
     fprintf(stdout, "Authentication is required for repository clone or model is missing.\n");
     if (allowed_types & GIT_CREDENTIAL_USERPASS_PLAINTEXT) {
         const char* env_cred = std::getenv("HF_TOKEN");
+        std::string trimmedCred;
         if (env_cred) {
+            trimmedCred = env_cred;
+            libgit2::rtrimCrLfWhitespace(trimmedCred);
+        }
+        if (!trimmedCred.empty()) {
 #ifdef __linux__
-            username = strdup(env_cred);
+            username = strdup(trimmedCred.c_str());
             password = strdup(username);
 #elif _WIN32
-            username = _strdup(env_cred);
+            username = _strdup(trimmedCred.c_str());
             password = _strdup(username);
 #endif
         } else {
@@ -360,12 +369,6 @@ Libgt2InitGuard::Libgt2InitGuard(const Libgit2Options& opts) {
         IF_ERROR_SET_MSG_AND_RETURN();
         this->status = git_libgit2_opts(GIT_OPT_SET_SEARCH_PATH, GIT_CONFIG_LEVEL_GLOBAL, "");
         IF_ERROR_SET_MSG_AND_RETURN();
-#if defined(_WIN32)
-        // On Windows, GIT_CONFIG_LEVEL_PROGRAMDATA covers %PROGRAMDATA%\Git\config.
-        // Keep it isolated unless explicit opt-in via GIT_OPT_SET_ENABLE_SEARCH_PATHS=1.
-        this->status = git_libgit2_opts(GIT_OPT_SET_SEARCH_PATH, GIT_CONFIG_LEVEL_PROGRAMDATA, "");
-        IF_ERROR_SET_MSG_AND_RETURN();
-#endif
     }
     // Skip .keep file existence checks when reading packfiles.  libgit2 performs one
     // stat() per pack per operation to honour .keep files (which prevent gc from
