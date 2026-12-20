@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import List
 
 from tests.functional.utils.logger import get_logger
+from tests.functional.utils.ov_hf_downloader import OVHfDownloader
 from tests.functional.utils.test_framework import copy_dir_tree
 
 from tests.functional.constants.generative_ai import GenerativeAIPluginConfig
@@ -593,7 +594,12 @@ node: {{
         dst = Path(dst_base, f"./{self.model.name}")
         dst.parent.mkdir(exist_ok=True, parents=True)
         if not Path.exists(dst):
-            copy_dir_tree(Path(self.models_path), dst)
+            if self.models_path is None and getattr(self.model, "is_hf_direct_load", False) \
+                    and not self.model.is_local:
+                # Config mode serves local files, so a model meant for an OVMS pull is downloaded here.
+                OVHfDownloader(type(self.model)).download_model(model_dir=str(dst))
+            else:
+                copy_dir_tree(Path(self.models_path), dst)
         return str(dst_base)
 
     @classmethod
@@ -678,6 +684,10 @@ class HttpLLMCalculator(LLMCalculator):
         if max_num_batched_tokens_value is not None:
             max_num_batched_tokens_str = f"max_num_batched_tokens: {max_num_batched_tokens_value}"
 
+        max_num_seqs_str = ""
+        if self.model.max_num_seqs is not None:
+            max_num_seqs_str = f"max_num_seqs: {self.model.max_num_seqs}"
+
         enable_prefix_caching_str = ""
         if enable_prefix_caching_config:
             enable_prefix_caching_str = "enable_prefix_caching: true"
@@ -709,6 +719,7 @@ node: {{
             {pipeline_type_str}
             {tool_guided_str}
             {max_num_batched_tokens_str}
+            {max_num_seqs_str}
             {enable_prefix_caching_str}
         }}
     }}

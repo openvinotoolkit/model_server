@@ -86,6 +86,7 @@ class GenerativeAIUtils:
             apply_short_name=False,
             enable_word_timestamps=False,
             max_resolution=None,
+            max_num_seqs=None,
             **kwargs
     ):
         if plugin_config is None:
@@ -102,6 +103,8 @@ class GenerativeAIUtils:
             llm.name = llm.name.split("/")[-1] if "/" in llm.name else llm.name
         if tools_enabled:
             llm.tools_enabled = True
+        if max_num_seqs is not None:
+            llm.max_num_seqs = max_num_seqs
 
         node_name = "LLMExecutor"
         if hasattr(llm, "is_feature_extraction") and llm.is_feature_extraction:
