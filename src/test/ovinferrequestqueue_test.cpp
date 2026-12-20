@@ -14,8 +14,11 @@
 // limitations under the License.
 //*****************************************************************************
 
+#include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
+#include <future>
 #include <random>
 #include <string>
 #include <thread>
@@ -131,4 +134,52 @@ TEST(OVInferRequestQueue, AsyncGetInferRequest) {
     EXPECT_EQ(std::future_status::ready, secondStreamRequest.wait_for(std::chrono::microseconds(1)));
     const int secondStreamId = secondStreamRequest.get();
     EXPECT_EQ(firstStreamId, secondStreamId);
+}
+
+TEST(OVInferRequestQueue, SingleSlotConcurrentGetAndReturnNoLostWakeup) {
+    ov::Core ieCore;
+    auto model = ieCore.read_model(DUMMY_MODEL_PATH);
+    ov::CompiledModel compiledModel = ieCore.compile_model(model, "CPU");
+    ovms::OVInferRequestsQueue inferRequestsQueue(compiledModel, 1);
+
+    constexpr int64_t rounds = 500'000;
+    std::atomic<int64_t> go{0};
+    std::atomic<int> done{0};
+    std::future<int> streamFuture;
+    int heldStreamId = inferRequestsQueue.getIdleStream().get();
+    int64_t lostWakeups = 0;
+
+    std::thread requester([&] {
+        for (int64_t r = 0; r < rounds; ++r) {
+            while (go.load(std::memory_order_acquire) < 2 * r + 1) {
+                std::this_thread::yield();
+            }
+            streamFuture = inferRequestsQueue.getIdleStream();
+            done.fetch_add(1, std::memory_order_acq_rel);
+            while (go.load(std::memory_order_acquire) < 2 * r + 2) {
+                std::this_thread::yield();
+            }
+        }
+    });
+
+    for (int64_t r = 0; r < rounds; ++r) {
+        done.store(0, std::memory_order_release);
+        go.store(2 * r + 1, std::memory_order_release);
+        inferRequestsQueue.returnStream(heldStreamId);
+        while (done.load(std::memory_order_acquire) != 1) {
+            std::this_thread::yield();
+        }
+        if (streamFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            ++lostWakeups;
+            // Rescue the orphaned slot so the parked requester wakes up and the test does not hang.
+            int rescueStreamId = inferRequestsQueue.getIdleStream().get();
+            inferRequestsQueue.returnStream(rescueStreamId);
+        }
+        heldStreamId = streamFuture.get();
+        go.store(2 * r + 2, std::memory_order_release);
+    }
+
+    requester.join();
+    inferRequestsQueue.returnStream(heldStreamId);
+    EXPECT_EQ(lostWakeups, 0);
 }

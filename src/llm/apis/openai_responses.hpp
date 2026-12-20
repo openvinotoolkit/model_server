@@ -15,6 +15,7 @@
 //*****************************************************************************
 #pragma once
 
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -34,6 +35,17 @@ struct ResponsesStreamingState {
     std::string outputText;
     std::string reasoningText;
     ToolCalls_t toolCalls;
+    std::optional<uint64_t> messageOutputIndex;
+    std::vector<uint64_t> toolCallOutputIndices;
+
+    uint64_t nextOutputIndex() const {
+        return (reasoningInitialized ? 1 : 0) + toolCallOutputIndices.size() + (messageOutputIndex.has_value() ? 1 : 0);
+    }
+    uint64_t toolCallOutputIndex(size_t toolCallIndex) const {
+        if (toolCallIndex < toolCallOutputIndices.size())
+            return toolCallOutputIndices[toolCallIndex];
+        return (reasoningInitialized ? 1 : 0) + toolCallIndex;
+    }
 };
 
 // Handler for OpenAI Responses API (/v3/responses).
