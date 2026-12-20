@@ -60,11 +60,8 @@ def _impl(repository_ctx):
         "BUILD_EXAMPLES": "OFF",
         "BUILD_TESTS": "OFF",
         "BUILD_CLI": "OFF",
-        # Enables the "lfs" filter (gated by cmake/SelectLFS.cmake on this
-        # fork's branch); CURL_INCLUDE_DIR/CURL_LIBRARY are hints consumed by
-        # CMake's standard FindCURL module so it can locate the prebuilt
-        # mingw cURL distribution without a CURL-provided CMake package.
         "USE_LFS": "ON",
+        "USE_LFS_PROGRESS": "ON",
         "CURL_INCLUDE_DIR": "C:/opt/curl-8.22.0_2-win64-mingw/include",
         "CURL_LIBRARY": "C:/opt/curl-8.22.0_2-win64-mingw/lib/libcurl.dll.a",
         """
@@ -81,6 +78,7 @@ def _impl(repository_ctx):
         "BUILD_TESTS": "OFF",
         "BUILD_CLI": "OFF",
         "USE_LFS": "ON",
+        "USE_LFS_PROGRESS": "ON",
         """
 
     # Note that we need to escape '{/}' by doubling them due to call to format
