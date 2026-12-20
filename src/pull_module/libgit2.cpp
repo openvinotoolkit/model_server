@@ -285,7 +285,6 @@ int cred_acquire_cb(git_credential** out,
     char *username = NULL, *password = NULL;
     int error = -1;
 
-    fprintf(stdout, "Authentication is required for repository clone or model is missing.\n");
     if (allowed_types & GIT_CREDENTIAL_USERPASS_PLAINTEXT) {
         const char* env_cred = std::getenv("HF_TOKEN");
         std::string trimmedCred;
@@ -294,6 +293,7 @@ int cred_acquire_cb(git_credential** out,
             libgit2::rtrimCrLfWhitespace(trimmedCred);
         }
         if (!trimmedCred.empty()) {
+            fprintf(stdout, "The repository requires authentication. Using HF_TOKEN from the environment.\n");
 #ifdef __linux__
             username = strdup(trimmedCred.c_str());
             password = strdup(username);
@@ -302,7 +302,10 @@ int cred_acquire_cb(git_credential** out,
             password = _strdup(username);
 #endif
         } else {
-            fprintf(stderr, "[ERROR] HF_TOKEN env variable is not set.\n");
+            fprintf(stderr,
+                "[ERROR] The repository requires authentication, but the HF_TOKEN environment variable is not set.\n"
+                "[ERROR] If the model is gated or private, create a token at https://huggingface.co/settings/tokens\n"
+                "[ERROR] and set it via the HF_TOKEN environment variable, then retry.\n");
             return -1;
         }
         error = git_credential_userpass_plaintext_new(out, username, password);
@@ -1516,6 +1519,7 @@ Status executeClone(const std::string& downloadPath, const std::string& repoUrl,
     configureLfsCredentials();
     int error = git_clone(&clonedRepo, url, path, &cloneOptions);
     SPDLOG_TRACE("Ended git clone");
+    libgit2::persistLfsFilterErrorMarker(downloadPath);
     if (error != 0) {
         if (libgit2::isCloneCancellationRequestedFromServer() || error == GIT_EUSER) {
             SPDLOG_INFO("Model download cancelled by shutdown request. Re-run the same command to resume.");
@@ -1526,7 +1530,6 @@ Status executeClone(const std::string& downloadPath, const std::string& repoUrl,
             SPDLOG_ERROR("Libgit2 clone error: {} message: {}", err->klass, err->message);
         else
             SPDLOG_ERROR("Libgit2 clone error: {}", error);
-        libgit2::persistLfsFilterErrorMarker(downloadPath);
         return StatusCode::HF_GIT_CLONE_FAILED;
     }
     if (clonedRepo) {
