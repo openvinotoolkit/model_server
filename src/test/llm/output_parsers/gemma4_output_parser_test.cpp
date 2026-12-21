@@ -23,6 +23,7 @@
 #include <cctype>
 
 #include "../../../llm/io_processing/base_output_parser.hpp"
+#include "../../../llm/io_processing/gemma4/gemma4_reasoning_parser.hpp"
 #include "../../../llm/io_processing/output_parser.hpp"
 #include "output_parser_test_utils.hpp"
 #include "../../platform_utils.hpp"
@@ -59,7 +60,7 @@ protected:
 
     void SetUp() override {
         // For Gemma4 model there is only tool parser available
-        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*gemma4Tokenizer, "gemma4", "gemma4", EMPTY_TOOLS_SCHEMA);
+        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*gemma4Tokenizer, "gemma4", "gemma4", EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
     }
 
     void assertChunkEqual(const std::optional<ovms::Delta>& doc, const std::optional<std::string>& expectedDelta, const std::string& chunk) {
@@ -121,6 +122,17 @@ protected:
         }
     }
 };
+
+TEST_F(Gemma4OutputParserTest, ReasoningParserDetectedConfigUnchanged) {
+    ovms::ModelGenerationContext context;
+    context.reasoning.tagsAreSpecialTokens = hasSingleSpecialTokenTags(*gemma4Tokenizer, Gemma4ReasoningParser::getDefaultReasoningParsingConfig());
+    EXPECT_TRUE(*context.reasoning.tagsAreSpecialTokens);
+    Gemma4ReasoningParser parser(*gemma4Tokenizer, std::nullopt, context);
+    EXPECT_EQ(parser.getParsingConfig().tokenIdStartTags, (std::vector<std::string>{"<|channel>", "<|channel>thought"}));
+    EXPECT_TRUE(parser.getParsingConfig().needsSpecialTokens);
+    EXPECT_FALSE(parser.getParsingConfig().defaultDecodingWithSpecialTokens);
+    EXPECT_EQ(parser.getResolvedStartTokenToTag().size(), 1u);
+}
 
 TEST_F(Gemma4OutputParserTest, ParseToolCallOutputWithSingleToolCall) {
     std::string inputWithProperClosure = "<|tool_call>call:example_tool{arg1:<|\"|>value1<|\"|>,arg2:42}<tool_call|>";
@@ -277,9 +289,10 @@ TEST_F(Gemma4OutputParserTest, ParseReasoningWithOpenerFollowedBySpaceThenKeywor
 }
 
 TEST_F(Gemma4OutputParserTest, ImplicitStartStillConsumesGeneratedChannelHeader) {
-    const auto context = ovms::determineReasoningContext(ovms::getDefaultReasoningParsingConfig("gemma4"), "<|turn>model\n<|channel>");
-    EXPECT_TRUE(context.implicitStart);
-    outputParserWithRegularToolParsing->setImplicitReasoningStart(context.implicitStart);
+    const std::string prompt = "<|turn>model\n<|channel>";
+    const auto context = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("gemma4"), prompt);
+    EXPECT_TRUE(context.reasoning.implicitStart);
+    outputParserWithRegularToolParsing->setImplicitReasoningStart(context.reasoning.implicitStart);
     std::vector<std::pair<std::string, std::optional<std::string>>> chunks{
         {"thought\n", std::nullopt},
         {"Some reasoning content", R"({"delta":{"reasoning_content":"Some reasoning content"}})"},
@@ -290,6 +303,17 @@ TEST_F(Gemma4OutputParserTest, ImplicitStartStillConsumesGeneratedChannelHeader)
         auto doc = outputParserWithRegularToolParsing->parseChunk(chunk, {}, true, ov::genai::GenerationFinishReason::NONE);
         assertChunkEqual(doc, expected, chunk);
     }
+}
+
+TEST_F(Gemma4OutputParserTest, PromptWithCompleteChannelHeaderStartsReasoningBody) {
+    const std::string prompt = "<|turn>model\n<|channel>thought\n";
+    const auto context = ovms::determineModelGenerationContext(ovms::getDefaultReasoningParsingConfig("gemma4"), prompt);
+    ASSERT_TRUE(context.reasoning.implicitStart);
+    EXPECT_EQ(context.reasoning.begin, "<|channel>thought");
+
+    OutputParser parser(*gemma4Tokenizer, "gemma4", "gemma4", EMPTY_TOOLS_SCHEMA, context);
+    const auto delta = parser.parseChunk("The model is reasoning", {}, true, ov::genai::GenerationFinishReason::NONE);
+    assertChunkEqual(delta, R"({"delta":{"reasoning_content":"The model is reasoning"}})", "The model is reasoning");
 }
 
 TEST_F(Gemma4OutputParserTest, ParseReasoningWithMissingOpenerTag) {

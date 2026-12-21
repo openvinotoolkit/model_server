@@ -131,6 +131,7 @@ libraries = {
         'libcurl-x64.dll',
         'libovmspython.dll',
         'libpython_calculators.dll',
+        'libtommath.dll',
         'opencv_world4140.dll',
         'openvino.dll',
         'openvino_auto_batch_plugin.dll',
@@ -196,6 +197,29 @@ whitelisted_libraries = {
     OvmsType.REDHAT: {"default": libraries[OvmsBaseType.COMMON] | libraries[OvmsBaseType.REDHAT]},
     OvmsType.REDHAT_GPU: {"default": libraries[OvmsBaseType.COMMON] | libraries[OvmsBaseType.REDHAT]},
     OvmsType.WINDOWS: {"default": libraries[OvmsBaseType.WINDOWS]},
+}
+
+# Libraries in /usr/lib64 not owned by any rpm (GPU and NPU stack built from source in Dockerfile.redhat)
+whitelisted_system_libraries = {
+    OvmsType.REDHAT_GPU: {"default": {
+        'libiga64.so',
+        'libigc.so',
+        'libigdfcl.so',
+        'libigdgmm.so',
+        'libigdrcl.so',
+        'libocloc.so',
+        'libopencl-clang.so',
+        'libopenvino_intel_npu_compiler.so',
+        'libopenvino_intel_npu_compiler_loader.so',
+        'libtbb.so',
+        'libtbbmalloc.so',
+        'libtbbmalloc_proxy.so',
+        'libze_intel_gpu.so',
+        'libze_intel_npu.so',
+        'libze_loader.so',
+        'libze_tracing_layer.so',
+        'libze_validation_layer.so',
+    }},
 }
 
 # Apt/yum packages
@@ -283,20 +307,7 @@ packages = {
         'python3.12-libs',
         'python3.12-pip-wheel',
     },
-    OvmsBaseType.REDHAT_GPU: {
-        'intel-gmmlib',
-        'intel-igc-core',
-        'intel-igc-opencl',
-        'intel-level-zero-gpu',
-        'intel-opencl',
-        'level-zero',
-        'libedit',
-        'libnl3',
-        'ocl-icd',
-        'libpsl',
-        'publicsuffix-list-dafsa',
-        'wget',
-    },
+    OvmsBaseType.REDHAT_GPU: set(), # empty since packages are not installed with rpm (libs are checked in another step)
 }
 
 whitelisted_packages = {

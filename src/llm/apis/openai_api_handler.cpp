@@ -37,6 +37,13 @@ using namespace rapidjson;
 
 namespace ovms {
 
+namespace {
+constexpr char TOOL_CHOICE_FIELD[] = "tool_choice";
+constexpr char TOOL_CHOICE_NONE[] = "none";
+constexpr char TOOL_CHOICE_AUTO[] = "auto";
+constexpr char TOOL_CHOICE_REQUIRED[] = "required";
+}  // namespace
+
 constexpr size_t DEFAULT_MAX_STOP_WORDS = 16;  // same as deep-seek
 
 ov::genai::JsonContainer rapidJsonValueToJsonContainer(const rapidjson::Value& value) {
@@ -198,20 +205,29 @@ absl::Status OpenAIApiHandler::ensureArgumentsInToolCalls(Value& messageObj) {
 }
 
 absl::Status OpenAIApiHandler::parseTools() {
-    auto toolChoiceIt = doc.FindMember("tool_choice");
-    std::string toolChoice{"auto"};
+    auto toolChoiceIt = doc.FindMember(TOOL_CHOICE_FIELD);
+    ToolChoiceMode toolChoice = ToolChoiceMode::Auto;
+    std::optional<std::string> toolChoiceFunctionName;
     if (toolChoiceIt != doc.MemberEnd() && !toolChoiceIt->value.IsNull()) {
         if (toolChoiceIt->value.IsString()) {
-            toolChoice = toolChoiceIt->value.GetString();
-            if (toolChoice != "none" && toolChoice != "auto" && toolChoice != "required")
+            const std::string mode = toolChoiceIt->value.GetString();
+            if (mode == TOOL_CHOICE_NONE) {
+                toolChoice = ToolChoiceMode::None;
+            } else if (mode == TOOL_CHOICE_AUTO) {
+                toolChoice = ToolChoiceMode::Auto;
+            } else if (mode == TOOL_CHOICE_REQUIRED) {
+                toolChoice = ToolChoiceMode::Required;
+            } else {
                 return absl::InvalidArgumentError("tool_choice should be either 'none' or 'auto' or 'required'");
+            }
         } else if (toolChoiceIt->value.IsObject()) {
+            toolChoice = ToolChoiceMode::NamedFunction;
             auto toolChoiceObj = toolChoiceIt->value.GetObject();
             auto toolChoiceFunctionIt = toolChoiceObj.FindMember("function");
             if (toolChoiceFunctionIt != toolChoiceObj.MemberEnd() && toolChoiceFunctionIt->value.IsObject()) {
                 auto nameIt = toolChoiceFunctionIt->value.GetObject().FindMember("name");
                 if (nameIt != toolChoiceFunctionIt->value.GetObject().MemberEnd() && nameIt->value.IsString()) {
-                    toolChoice = nameIt->value.GetString();
+                    toolChoiceFunctionName = nameIt->value.GetString();
                 } else {
                     return absl::InvalidArgumentError("tool_choice.function.name is not a valid string");
                 }
@@ -222,7 +238,7 @@ absl::Status OpenAIApiHandler::parseTools() {
                     if (nameIt == toolChoiceObj.MemberEnd() || !nameIt->value.IsString()) {
                         return absl::InvalidArgumentError("tool_choice.name is not a valid string");
                     }
-                    toolChoice = nameIt->value.GetString();
+                    toolChoiceFunctionName = nameIt->value.GetString();
                 } else {
                     return absl::InvalidArgumentError("tool_choice.function is not a valid JSON object");
                 }
@@ -231,7 +247,10 @@ absl::Status OpenAIApiHandler::parseTools() {
             return absl::InvalidArgumentError("tool_choice is not a valid JSON object or string");
         }
     }
-    if (toolChoice == "none") {
+    if (toolChoice == ToolChoiceMode::NamedFunction && (!toolChoiceFunctionName.has_value() || toolChoiceFunctionName->empty())) {
+        return absl::InvalidArgumentError("tool_choice function name must not be empty");
+    }
+    if (toolChoice == ToolChoiceMode::None) {
         // remove tools from the request
         doc.RemoveMember("tools");
     }
@@ -282,9 +301,7 @@ absl::Status OpenAIApiHandler::parseTools() {
                 }
             }
 
-            // If toolChoice is set to "auto", we keep all tools
-            // If toolChoice is set to a specific function name, we keep only that tool
-            if (toolChoice != "auto" && toolChoice != "required" && toolChoice != functionName) {
+            if (toolChoice == ToolChoiceMode::NamedFunction && toolChoiceFunctionName.value() != functionName) {
                 it->value.Erase(&obj);
                 continue;
             }
@@ -314,11 +331,20 @@ absl::Status OpenAIApiHandler::parseTools() {
             ToolSchemaWrapper schemaReprs{parametersValue, std::move(parametersStr)};
             request.toolNameSchemaMap[functionName] = std::move(schemaReprs);
         }
-    } else {
-        toolChoice = "none";  // If tools are not provided, set toolChoice to "none"
+    }
+
+    if (toolChoice == ToolChoiceMode::NamedFunction && request.toolNameSchemaMap.empty()) {
+        return absl::InvalidArgumentError("tool_choice function name does not match any provided tool");
+    }
+    if (toolChoice == ToolChoiceMode::Required && request.toolNameSchemaMap.empty()) {
+        return absl::InvalidArgumentError("tool_choice 'required' requires at least one tool");
+    }
+    if (it == doc.MemberEnd() || it->value.IsNull()) {
+        toolChoice = ToolChoiceMode::None;
     }
 
     request.toolChoice = toolChoice;
+    request.toolChoiceFunctionName = std::move(toolChoiceFunctionName);
     return absl::OkStatus();
 }
 
@@ -329,12 +355,11 @@ absl::Status OpenAIApiHandler::parseRequest(std::optional<uint32_t> maxTokensLim
     return parseRequestImpl(maxTokensLimit, bestOfLimit, maxModelLength, allowedLocalMediaPath, allowedMediaDomains);
 }
 
-void OpenAIApiHandler::initOutputParser(const ReasoningGenerationContext& reasoningContext, const std::string& contentParserName) {
+void OpenAIApiHandler::initOutputParser(const ModelGenerationContext& generationContext, std::string contentParserName) {
     if (toolParserName.empty() && reasoningParserName.empty() && contentParserName.empty())
         return;
     outputParser = std::make_shared<OutputParser>(tokenizer, toolParserName, reasoningParserName,
-        request.toolNameSchemaMap, contentParserName);
-    outputParser->setImplicitReasoningStart(reasoningContext.implicitStart);
+        request.toolNameSchemaMap, generationContext, std::move(contentParserName));
 }
 
 absl::StatusOr<std::optional<ov::genai::JsonContainer>> OpenAIApiHandler::parseToolsToJsonContainer() {
@@ -394,36 +419,28 @@ ov::genai::ChatHistory& OpenAIApiHandler::getChatHistory() {
     return request.chatHistory;
 }
 
-absl::StatusOr<InputRequest> OpenAIApiHandler::extractInputRequest() {
-    InputRequest req;
+absl::StatusOr<CompletionOrConversationRequest> OpenAITextGenerationHandler::extractRequest() {
     if (endpoint == Endpoint::COMPLETIONS) {
-        req.input = request.prompt.value_or("");
-    } else {
-        // CHAT_COMPLETIONS and RESPONSES both use ChatHistory.
-        // Copied (not moved) so the handler retains its own copy for response serialization.
-        req.input = request.chatHistory;
-        // Populate tools and chat_template_kwargs on the copied ChatHistory so
-        // ChatTemplateProcessor can access them via get_tools()/get_extra_context().
-        auto& chatHistory = std::get<ov::genai::ChatHistory>(req.input);
-        auto toolsResult = parseToolsToJsonContainer();
-        if (!toolsResult.ok()) {
-            return toolsResult.status();
-        }
-        if (toolsResult.value().has_value()) {
-            chatHistory.set_tools(toolsResult.value().value());
-        }
-        auto kwargsResult = parseChatTemplateKwargsToJsonContainer();
-        if (!kwargsResult.ok()) {
-            return kwargsResult.status();
-        }
-        if (kwargsResult.value().has_value()) {
-            chatHistory.set_extra_context(kwargsResult.value().value());
-        }
+        return CompletionOrConversationRequest{CompletionRequest{request.prompt.value_or(""), request.toCompletionOptions()}};
     }
-    return req;
+    auto toolsResult = parseToolsToJsonContainer();
+    if (!toolsResult.ok()) {
+        return toolsResult.status();
+    }
+    if (toolsResult.value().has_value()) {
+        request.chatHistory.set_tools(toolsResult.value().value());
+    }
+    auto kwargsResult = parseChatTemplateKwargsToJsonContainer();
+    if (!kwargsResult.ok()) {
+        return kwargsResult.status();
+    }
+    if (kwargsResult.value().has_value()) {
+        request.chatHistory.set_extra_context(kwargsResult.value().value());
+    }
+    return CompletionOrConversationRequest{ConversationRequest{std::move(request.chatHistory), request.toConversationOptions()}};
 }
 
-std::optional<int> OpenAIApiHandler::getMaxTokens() const {
+std::optional<uint32_t> OpenAIApiHandler::getMaxTokens() const {
     return request.maxTokens;
 }
 
@@ -438,7 +455,19 @@ StreamOptions OpenAIApiHandler::getStreamOptions() const { return request.stream
 bool OpenAIApiHandler::isStream() const { return request.stream; }
 Endpoint OpenAIApiHandler::getEndpoint() const { return endpoint; }
 std::string OpenAIApiHandler::getModel() const { return request.model; }
-std::string OpenAIApiHandler::getToolChoice() const { return request.toolChoice; }
+std::string OpenAIApiHandler::getToolChoice() const {
+    switch (request.toolChoice) {
+    case ToolChoiceMode::None:
+        return TOOL_CHOICE_NONE;
+    case ToolChoiceMode::Auto:
+        return TOOL_CHOICE_AUTO;
+    case ToolChoiceMode::Required:
+        return TOOL_CHOICE_REQUIRED;
+    case ToolChoiceMode::NamedFunction:
+        return request.toolChoiceFunctionName.value();
+    }
+    return TOOL_CHOICE_AUTO;
+}
 const std::shared_ptr<OutputParser>& OpenAIApiHandler::getOutputParser() const { return outputParser; }
 
 void OpenAIApiHandler::setPromptTokensUsage(size_t promptTokens) {
@@ -455,6 +484,14 @@ void OpenAIApiHandler::setCachedPromptTokensUsage(size_t cachedPromptTokens) {
 
 void OpenAIApiHandler::incrementProcessedTokens(size_t numTokens) {
     usage.completionTokens += numTokens;
+}
+
+std::string OpenAIApiHandler::serializeUnaryResponse(const CompletionResponse& response) {
+    return serializeUnaryResponse(response.choices, response.finishReasons, response.logprobs);
+}
+
+std::string OpenAIApiHandler::serializeUnaryResponse(const ConversationResponse& response) {
+    return serializeUnaryResponse(response.choices, response.finishReasons, response.logprobs);
 }
 
 std::string OpenAIApiHandler::serializeUnaryResponse(
@@ -615,7 +652,7 @@ absl::Status OpenAIApiHandler::parseCommonPart(std::optional<uint32_t> maxTokens
     // Not applicable for RESPONSES endpoint which uses max_output_tokens instead
     if (endpoint != Endpoint::RESPONSES) {
         it = doc.FindMember("max_tokens");
-        if (it != doc.MemberEnd()) {
+        if (it != doc.MemberEnd() && !it->value.IsNull()) {
             if (!it->value.IsUint()) {
                 if (it->value.IsUint64())
                     return absl::InvalidArgumentError("max_tokens value can't be greater than 4294967295");
@@ -829,12 +866,18 @@ absl::Status OpenAIApiHandler::parseCommonPart(std::optional<uint32_t> maxTokens
     bool treeDepthItHasValue = (treeDepthIt != doc.MemberEnd() && !treeDepthIt->value.IsNull());
 
     if (numAssistantTokensItHasValue) {
+        if (!numAssistantTokensIt->value.IsUint())
+            return absl::InvalidArgumentError("num_assistant_tokens is not an unsigned integer");
         request.numAssistantTokens = numAssistantTokensIt->value.GetUint();
     }
     if (assistantConfidenceThresholdItHasValue) {
+        if (!assistantConfidenceThresholdIt->value.IsNumber())
+            return absl::InvalidArgumentError("assistant_confidence_threshold is not a number");
         request.assistantConfidenceThreshold = assistantConfidenceThresholdIt->value.GetDouble();
     }
     if (maxNgramSizeItHasValue) {
+        if (!maxNgramSizeIt->value.IsUint())
+            return absl::InvalidArgumentError("max_ngram_size is not an unsigned integer");
         request.maxNgramSize = maxNgramSizeIt->value.GetUint();
     }
     if (branchingFactorItHasValue) {

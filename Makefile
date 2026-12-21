@@ -231,7 +231,7 @@ ifneq ($(filter redhat redhat9 redhat10,$(BASE_OS)),)
   DIST_OS=redhat
   DLDT_PACKAGE_URL ?= $(DLDT_PACKAGE_URL_RHEL) # not used
 	DLDT_PACKAGE_SHA256 ?= $(DLDT_PACKAGE_SHA256_RHEL)
-	INSTALL_DRIVER_VERSION ?= "26.40.40196.8"
+	INSTALL_DRIVER_VERSION ?= $(GPU_DRIVER_VERSION_REDHAT)
 endif
 
 OVMS_CPP_DOCKER_IMAGE ?= openvino/model_server
@@ -243,7 +243,7 @@ OVMS_CPP_IMAGE_TAG ?= latest
 
 OVMS_PYTHON_IMAGE_TAG ?= py
 
-PRODUCT_VERSION ?= "2026.5.0"
+PRODUCT_VERSION ?= "2027.0.0"
 PROJECT_VER_PATCH =
 
 ifeq ($(strip $(GIT_BIN)),)
@@ -342,7 +342,7 @@ spell: venv-style
 	@$(GIT_FOR_SPELL) | $(SPELL_SKIP_FILTER) | sort | uniq | xargs "$(CODESPELL_BIN)" --skip "spelling-whitelist.txt" 2>&1 | grep -vFf spelling-whitelist.txt; if [ $$? != 1 ]; then exit 1; fi
 	@echo "Spelling check completed."
 
-$(ACTIVATE_READY):
+$(ACTIVATE_READY): tests/requirements.txt
 	@echo "Updating virtualenv dependencies in: $(VIRTUALENV_DIR)..."
 	@test -d $(VIRTUALENV_DIR) || $(VIRTUALENV_EXE) $(VIRTUALENV_DIR)
 	@$(PYTHON_ENV_CLEAN) "$(VIRTUALENV_PYTHON)" -m pip install --disable-pip-version-check --no-input -r tests/requirements.txt

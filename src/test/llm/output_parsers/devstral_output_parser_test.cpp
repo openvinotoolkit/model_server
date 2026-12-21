@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "src/llm/io_processing/base_output_parser.hpp"
+#include "src/llm/io_processing/devstral/devstral_reasoning_parser.hpp"
 #include "src/llm/io_processing/devstral/tool_parser.hpp"
 #include "src/llm/io_processing/output_parser.hpp"
 #include "output_parser_test_utils.hpp"
@@ -78,9 +79,31 @@ protected:
         };
 
         static ovms::ToolsSchemas_t toolsSchemas = convertStringToolSchemasStringToToolsSchemas(toolSchemasInput);
-        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*devstralTokenizer, "devstral", "devstral", toolsSchemas);
+        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(
+            *devstralTokenizer, "devstral", "devstral", toolsSchemas, ovms::ModelGenerationContext{});
     }
 };
+
+TEST_F(DevstralOutputParserTest, ReasoningParserDetectedConfig) {
+    ovms::ModelGenerationContext context;
+    context.reasoning.tagsAreSpecialTokens = hasSingleSpecialTokenTags(*devstralTokenizer, DevstralReasoningParser::getDefaultReasoningParsingConfig());
+    DevstralReasoningParser parser(*devstralTokenizer, std::nullopt, context);
+    EXPECT_EQ(parser.getParsingConfig().tokenIdStartTags.empty(), !*context.reasoning.tagsAreSpecialTokens);
+    EXPECT_EQ(parser.getParsingConfig().needsSpecialTokens, *context.reasoning.tagsAreSpecialTokens);
+    EXPECT_TRUE(parser.getParsingConfig().defaultDecodingWithSpecialTokens);
+}
+
+TEST_F(DevstralOutputParserTest, ReasoningExtractedFromTokenStream) {
+    OutputParser parser(*devstralTokenizer, "", "devstral", EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
+    const std::string input = "[THINK]Let me think about this carefully before answering.[/THINK]The answer is 4.";
+    const auto tensor = devstralTokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
+    const std::vector<int64_t> tokens(tensor.data<int64_t>(), tensor.data<int64_t>() + tensor.get_size());
+    for (const bool userWantsSpecialTokens : {false, true}) {
+        const ParsedOutput parsedOutput = ovms::test::parseWithStreamer(*devstralTokenizer, parser, tokens, false, userWantsSpecialTokens);
+        EXPECT_EQ(parsedOutput.reasoning, "Let me think about this carefully before answering.") << userWantsSpecialTokens;
+        EXPECT_EQ(parsedOutput.content, "The answer is 4.") << userWantsSpecialTokens;
+    }
+}
 
 TEST_F(DevstralOutputParserTest, ParseToolCallOutputWithSingleToolCall) {
     std::string input = "[TOOL_CALLS]example_tool[ARGS]{\"arg1\":\"value1 with new line \\n and \"quote\" and slash \\ \",\"arg2\":42}</s>";
@@ -220,7 +243,7 @@ TEST_F(DevstralOutputParserTest, HolisticStreaming) {
         {"get_weather", ToolSchemaWrapper{}}};
     for (auto lastFinishReason : {ov::genai::GenerationFinishReason::STOP, ov::genai::GenerationFinishReason::LENGTH}) {
         // Need to have new output parser per case to simulate separate request processing
-        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*devstralTokenizer, "devstral", "", tools_schemas);
+        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*devstralTokenizer, "devstral", "", tools_schemas, ovms::ModelGenerationContext{});
         auto chunkToDeltaVecCopy = chunkToDeltaVec;
         if (lastFinishReason == ov::genai::GenerationFinishReason::STOP) {
             chunkToDeltaVecCopy.push_back({"\"}", ov::genai::GenerationFinishReason::STOP, R"({"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"}"}}]}})"});
@@ -417,7 +440,7 @@ TEST_F(DevstralOutputParserTest, ParallelToolCallsStreamingWithSplitTagsAndEmpty
 
 TEST_F(DevstralOutputParserTest, ParallelToolCallsWithBoundaryAfterArgsTag) {
     for (auto finishReason : {ov::genai::GenerationFinishReason::NONE, ov::genai::GenerationFinishReason::STOP, ov::genai::GenerationFinishReason::LENGTH}) {
-        DevstralToolParser parser(*devstralTokenizer, EMPTY_TOOLS_SCHEMA);
+        DevstralToolParser parser(*devstralTokenizer, EMPTY_TOOLS_SCHEMA, std::nullopt, ModelGenerationContext{});
         auto delta = parser.parseChunk("[TOOL_CALLS]first[ARGS]", {}, ov::genai::GenerationFinishReason::NONE);
         ASSERT_TRUE(delta.has_value());
         const auto* toolDelta = std::get_if<ToolCallDelta>(&*delta);
@@ -460,7 +483,7 @@ TEST_F(DevstralOutputParserTest, ParallelToolCallsWithBoundaryAfterArgsTag) {
 }
 
 TEST_F(DevstralOutputParserTest, FinalStopFlushesArgumentsAfterParallelCallBoundary) {
-    DevstralToolParser parser(*devstralTokenizer, EMPTY_TOOLS_SCHEMA);
+    DevstralToolParser parser(*devstralTokenizer, EMPTY_TOOLS_SCHEMA, std::nullopt, ModelGenerationContext{});
     auto delta = parser.parseChunk("[TOOL_CALLS]first[ARGS]", {}, ov::genai::GenerationFinishReason::NONE);
     ASSERT_TRUE(delta.has_value());
     const auto* toolDelta = std::get_if<ToolCallDelta>(&*delta);

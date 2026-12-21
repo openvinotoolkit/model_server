@@ -30,6 +30,7 @@
 
 #include "src/port/rapidjson_document.hpp"
 
+#include "../io_processing/input_request.hpp"
 #include "tool_schema_wrapper.hpp"
 
 namespace ovms {
@@ -43,7 +44,7 @@ struct OpenAIRequest {
     bool stream{false};
     StreamOptions streamOptions;
     std::string model;
-    std::optional<int> maxTokens{std::nullopt};
+    std::optional<uint32_t> maxTokens{std::nullopt};
     bool logprobs{false};
     int logprobschat{0};
     bool echo{false};
@@ -81,22 +82,74 @@ struct OpenAIRequest {
     // Map that holds tool names and schemas for their arguments
     ToolsSchemas_t toolNameSchemaMap;
     // Holds value for tool_choice field as described in https://platform.openai.com/docs/api-reference/chat/create#chat_create-tool_choice
-    std::string toolChoice;
+    ToolChoiceMode toolChoice = ToolChoiceMode::Auto;
+    std::optional<std::string> toolChoiceFunctionName{std::nullopt};
 
     bool skipSpecialTokens{true};
 
     // Audio output (Omni pipeline)
-    enum class AudioFormat { WAV,
-        PCM16 };
+    using AudioFormat = AudioOutputFormat;
     static constexpr AudioFormat DEFAULT_AUDIO_FORMAT = AudioFormat::WAV;
     bool audioOutputRequested{false};
     bool textOutputRequested{true};  // false when modalities is ["audio"] without "text"
     std::string audioVoice;          // maps to OmniTalkerSpeechConfig::speaker
     AudioFormat audioFormat{DEFAULT_AUDIO_FORMAT};
-    static constexpr size_t DEFAULT_AUDIO_CHUNK_FRAMES = 4;
-    size_t audioChunkFrames{DEFAULT_AUDIO_CHUNK_FRAMES};  // Number of codec frames per streaming audio chunk (each frame = 80ms @ 24kHz)
+    size_t audioChunkFrames{AudioOutputOptions::DEFAULT_CHUNK_FRAMES};  // Number of codec frames per streaming audio chunk (each frame = 80ms @ 24kHz)
 
     OpenAIRequest() = default;
     ~OpenAIRequest() = default;
+
+    TokenGenerationOptions toTokenGenerationOptions() const {
+        TokenGenerationOptions options;
+        options.stopping.maxTokens = maxTokens;
+        options.returnLogprobs = logprobs || logprobschat;
+        options.skipSpecialTokens = skipSpecialTokens;
+        options.stopping.ignoreEOS = ignoreEOS;
+        options.stopping.stop = stop;
+        options.stopping.includeStopStrInOutput = includeStopStrInOutput;
+        options.decoding.numReturnSequences = numReturnSequences;
+        options.sampling.temperature = temperature;
+        options.sampling.topP = topP;
+        options.sampling.minP = minP;
+        options.sampling.topK = topK;
+        options.sampling.seed = seed;
+        options.sampling.frequencyPenalty = frequencyPenalty;
+        options.sampling.presencePenalty = presencePenalty;
+        options.sampling.repetitionPenalty = repetitionPenalty;
+        options.decoding.bestOf = bestOf;
+        options.decoding.lengthPenalty = lengthPenalty;
+        options.decoding.numAssistantTokens = numAssistantTokens;
+        options.decoding.assistantConfidenceThreshold = assistantConfidenceThreshold;
+        options.decoding.maxNgramSize = maxNgramSize;
+        options.decoding.branchingFactor = branchingFactor;
+        options.decoding.treeDepth = treeDepth;
+        options.maxModelLength = maxModelLength;
+        return options;
+    }
+
+    CompletionRequest::Options toCompletionOptions() const {
+        return CompletionRequest::Options{toTokenGenerationOptions(), echo};
+    }
+
+    ConversationRequest::Options toConversationOptions() const {
+        ConversationRequest::Options options;
+        options.generation = toTokenGenerationOptions();
+        options.toolCalling.choice = toolChoice;
+        options.toolCalling.functionName = toolChoiceFunctionName;
+        options.guidance.responseFormat = responseFormat;
+        options.output = toOutputOptions();
+        return options;
+    }
+
+    OutputOptions toOutputOptions() const {
+        OutputOptions options;
+        if (textOutputRequested) {
+            options.text.emplace();
+        }
+        if (audioOutputRequested) {
+            options.audio = AudioOutputOptions{audioVoice, audioFormat, audioChunkFrames};
+        }
+        return options;
+    }
 };
 }  // namespace ovms

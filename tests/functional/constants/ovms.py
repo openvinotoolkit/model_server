@@ -297,9 +297,12 @@ def get_model_base_path(model_base_path, context, ovms_run):
 class HfImportParams:
     PULL = "pull"
     LIST_MODELS = "list_models"
+    CONFIGURE = "configure"
     ADD_TO_CONFIG = "add_to_config"
     REMOVE_FROM_CONFIG = "remove_from_config"
     TEXT_GENERATION = "text_generation"
     IMAGE_GENERATION = "image_generation"
     EMBEDDINGS = "embeddings"
     RERANK = "rerank"
+    SPEECH2TEXT = "speech2text"
+    TEXT2SPEECH = "text2speech"

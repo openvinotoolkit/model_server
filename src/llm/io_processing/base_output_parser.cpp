@@ -15,6 +15,7 @@
 //*****************************************************************************
 
 #include <openvino/genai/tokenizer.hpp>
+#include <algorithm>
 #include <string>
 #include <optional>
 #include <vector>
@@ -23,6 +24,41 @@
 #include "utils.hpp"
 
 namespace ovms {
+
+bool isSingleSpecialToken(ov::genai::Tokenizer& tokenizer, const std::string& tag) {
+    if (tag.empty()) {
+        return false;
+    }
+    const auto ids = tokenizer.encode(tag, ov::genai::add_special_tokens(false)).input_ids;
+    if (ids.get_size() != 1) {
+        return false;
+    }
+    return tokenizer.decode(std::vector<int64_t>{ids.data<int64_t>()[0]}, ov::genai::skip_special_tokens(true)).empty();
+}
+
+bool hasSingleSpecialTokenTags(ov::genai::Tokenizer& tokenizer, const OutputParsingConfig& config) {
+    for (const auto* tags : {&config.startTags, &config.endTags}) {
+        for (const auto& tag : *tags) {
+            if (isSingleSpecialToken(tokenizer, tag)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+OutputParsingConfig withDetectedSpecialTokens(OutputParsingConfig config, std::optional<bool> tagsAreSpecialTokens) {
+    if (!tagsAreSpecialTokens.value_or(false) || (config.needsSpecialTokens && config.defaultDecodingWithSpecialTokens)) {
+        return config;
+    }
+    config.needsSpecialTokens = true;
+    for (const auto& tag : config.startTags) {
+        if (std::find(config.tokenIdStartTags.begin(), config.tokenIdStartTags.end(), tag) == config.tokenIdStartTags.end()) {
+            config.tokenIdStartTags.push_back(tag);
+        }
+    }
+    return config;
+}
 
 ParametersTypeMap_t parseToolSchema(const rapidjson::Value& schema) {
     // Map each declared parameter name to its ParameterType from the tool's JSON schema.
@@ -75,6 +111,14 @@ std::string BaseOutputParser::buildParsingConfigStringRepresentation() const {
     }
     result += "], EndTags: [";
     for (const auto& tag : parsingConfig.endTags) {
+        result += tag + ", ";
+    }
+    result += "], UnknownPhaseStartTags: [";
+    for (const auto& tag : parsingConfig.unknownPhaseStartTags) {
+        result += tag + ", ";
+    }
+    result += "], PromptContinuationStartTags: [";
+    for (const auto& tag : parsingConfig.promptContinuationStartTags) {
         result += tag + ", ";
     }
     result += "], ContentTagsToErase: [";

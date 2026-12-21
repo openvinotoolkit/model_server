@@ -40,7 +40,7 @@
 #include "servable_initializer.hpp"
 
 namespace ovms {
-Status VisualLanguageModelLegacyServableInitializer::initialize(std::shared_ptr<GenAiServable>& servable, const mediapipe::LLMCalculatorOptions& nodeOptions, std::string graphPath) {
+Status VisualLanguageModelLegacyServableInitializer::initialize(std::shared_ptr<GenAiServable>& servable, const mediapipe::LLMCalculatorOptions& nodeOptions, std::string graphPath, const ModelsFormat& modelsFormat) {
     std::string parsedModelsPath;
     auto status = parseModelsPath(parsedModelsPath, nodeOptions.models_path(), graphPath);
     if (!status.ok()) {
@@ -98,6 +98,12 @@ Status VisualLanguageModelLegacyServableInitializer::initialize(std::shared_ptr<
     }
 
     applyGlobalCacheDir(properties);
+    if (nodeOptions.has_offload_moe_ratio()) {
+        status = applyMoeOffloading(*properties, nodeOptions);
+        if (!status.ok()) {
+            return status;
+        }
+    }
 
     try {
         properties->pipeline = std::make_shared<ov::genai::VLMPipeline>(parsedModelsPath, properties->device, properties->pluginConfig);

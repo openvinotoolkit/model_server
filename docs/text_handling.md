@@ -21,19 +21,3 @@ Check the [MUSE demo](../demos/universal-sentence-encoder/README.md).
 
 Example usage of a model with string on output is our [image classification with string output demo](../demos/image_classification_with_string_output/README.md). The original model used in this demo returns probabilities but we are adding to the model postprocessing function which returns the most likely label name as a string.
 
-## DAG pipeline to delegate tokenization to the server (deprecated)
-When the model is using tokens on input or output, you can create a DAG pipeline which include custom nodes performing pre and post processing.
-OpenVINO Model Server can accept the text data format on the gRPC and REST API interface and deserializes it to the 2D array of bytes, where each row represents single, null terminated sentence, padded with `\0` aligned to longest batch.
-
-Example of batch size 2 of the string input - `abcd` and `ab`:
-```
-[
-    'a', 'b', 'c', 'd', 0,
-    'a', 'b',  0 ,  0 , 0
-]
-```
-Such data in a tensor format can be passed to the custom node to perform the preprocessing like string tokenization. The output of the preprocessing node can be passed to the model.
-
-Similarly, a custom node can perform string detokenization and return a string to the model server client.
-
-The client API snippets with string data format are included in [KServe API](./clients_kfs.md).

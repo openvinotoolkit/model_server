@@ -281,15 +281,18 @@ def copy_dir_tree(src, dst, timeout=1800):
     proc.disable_check_stderr()
     try:
         if "c:\\" in src.anchor.lower():
-            proc.run_and_check(
-                # /R:2 - retry 2 times
-                # /W:3 - wait 3 seconds between retries
-                f"robocopy /J /E /NP /NFL /NJH /R:2 /W:3 \"{src}\" \"{dst}\"",
-                env=os.environ.copy(),
-                exit_code_check=1,
-                exception_type=InvalidReturnCodeException,
-                timeout=timeout,
-            )
+            if os.listdir(src):
+                proc.run_and_check(
+                    # /R:2 - retry 2 times
+                    # /W:3 - wait 3 seconds between retries
+                    f"robocopy /J /E /NP /NFL /NJH /R:2 /W:3 \"{src}\" \"{dst}\"",
+                    env=os.environ.copy(),
+                    exit_code_check=1,
+                    exception_type=InvalidReturnCodeException,
+                    timeout=timeout,
+                )
+            else:
+                os.makedirs(dst)
         else:
             shutil.copytree(src, dst)
     except Exception as e:  # pylint: disable=broad-exception-caught

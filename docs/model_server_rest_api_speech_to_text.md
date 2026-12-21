@@ -7,22 +7,24 @@ Please see the [OpenAI API Transcription Reference](https://platform.openai.com/
 
 The are two endpoints exposed:
 
-<b>http://server_name:port/v3/audio/transcriptions</b>
-<b>http://server_name:port/v3/audio/translations</b>
+<b>http://server_name:port/v1/audio/transcriptions</b>
+<b>http://server_name:port/v1/audio/translations</b>
 
 Request body must be in `multipart/form-data` format.
+
+Qwen3 ASR can be deployed through the dedicated speech-to-text pipeline or through the text-generation graph. In the latter mode, `VLM_CB` is selected by default on CPU and GPU, and `--pipeline_type VLM_CB` can be specified to make the selection explicit. The endpoint and multipart request format are unchanged. See the [Qwen3 ASR continuous-batching example](../demos/audio/README.md#qwen3-asr-continuous-batching).
 
 ### Example request
 #### Transcription
 ```
-curl -X POST http://localhost:8000/v3/audio/transcriptions \
+curl -X POST http://localhost:8000/v1/audio/transcriptions \
   -F "model=OpenVINO/whisper-large-v3-fp16-ov" \
   -F "file=@speech_english.wav"
 ```
 
 #### Translations
 ```
-curl -X POST http://localhost:8000/v3/audio/translations \
+curl -X POST http://localhost:8000/v1/audio/translations \
   -F "model=OpenVINO/whisper-large-v3-fp16-ov" \
   -F "file=@speech_spanish.wav"
 ```
