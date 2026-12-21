@@ -994,7 +994,10 @@ ovms_cc_library(
         "@com_github_gabime_spdlog//:spdlog",
     ],
     visibility = ["//visibility:public",],
-    additional_copts = COPTS_OV_TRACE,
+    additional_copts = COPTS_OV_TRACE + select({
+        "//src:webrtc_enabled": ["-DOVMS_BUILD_WITH_WEBRTC=1"],
+        "//conditions:default": [],
+    }),
 )
 ovms_cc_library(
     name = "notifyreceiver",
