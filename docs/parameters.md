@@ -122,10 +122,10 @@ Shared configuration options for the pull, and pull & start mode. In the presenc
 | `--gguf_filename`           | `string`     | Filename of the wanted quantization type from Hugging Face GGUF repository.                                        |
 | `--source_revision`         | `string`     | Repository branch, tag or commit. Default: `main`; ModelScope defaults to `master`.                            |
 | `--download_workers`        | `integer`    | Maximum number of concurrent file downloads. Default: `4`.                                                    |
-| `--include`                 | `string`     | Repository-relative file or glob pattern to include. May be repeated.                                         |
-| `--exclude`                 | `string`     | Repository-relative file or glob pattern to exclude. May be repeated.                                         |
-| `--model_subfolder`         | `string`     | Repository subfolder to expose as the model root.                                                             |
-| `--update_models`           | `NA`         | Incrementally update managed files and remove unchanged stale managed files. Cannot be combined with `--overwrite_models`. |
+| `--source_include`          | `string`     | Repository-relative source file or glob pattern to include. May be repeated.                                  |
+| `--source_exclude`          | `string`     | Repository-relative source file or glob pattern to exclude. May be repeated.                                  |
+| `--source_subfolder`        | `string`     | Repository source subfolder to expose as the model root.                                                      |
+| `--update_models`           | `NA`         | Optional compatibility flag for incremental managed updates. `--pull` performs this automatically.              |
 
 > **NOTE:** If you want to use model that is split into several `.gguf` files, you should specify the filename of the first part only, e.g. `--gguf_filename model-name-00001-of-00002.gguf`.
 

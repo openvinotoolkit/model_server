@@ -14,6 +14,10 @@
 #include <sstream>
 #include <thread>
 
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
 #include "src/pull_module/curl_downloader.hpp"
 #include "src/status.hpp"
 
@@ -84,6 +88,84 @@ TEST_F(TestWithTempDir, ResumableTransferReturns206AndCompletes) {
     std::ostringstream content;
     content << output.rdbuf();
     EXPECT_EQ(content.str(), body);
+}
+
+TEST_F(TestWithTempDir, ResumableTransferAppendsAtNonzeroOffset206) {
+    EnvGuard envGuard;
+    envGuard.unset("http_proxy");
+    envGuard.unset("https_proxy");
+    envGuard.unset("HTTP_PROXY");
+    envGuard.unset("HTTPS_PROXY");
+
+    const std::string prefix = "existing-prefix:";
+    const std::string suffix = "remaining-body";
+    const std::string fullBody = prefix + suffix;
+    size_t observedOffset = 0;
+
+    const int serverSocket = socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_GE(serverSocket, 0);
+    int reuseAddress = 1;
+    setsockopt(serverSocket, SOL_SOCKET, SO_REUSEADDR, &reuseAddress, sizeof(reuseAddress));
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = 0;
+    ASSERT_EQ(bind(serverSocket, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
+    ASSERT_EQ(listen(serverSocket, 1), 0);
+    socklen_t addressLength = sizeof(address);
+    ASSERT_EQ(getsockname(serverSocket, reinterpret_cast<sockaddr*>(&address), &addressLength), 0);
+    const int port = ntohs(address.sin_port);
+
+    std::thread serverThread([&]() {
+        const int clientSocket = accept(serverSocket, nullptr, nullptr);
+        if (clientSocket < 0) {
+            return;
+        }
+        char requestBuffer[4096];
+        const ssize_t received = recv(clientSocket, requestBuffer, sizeof(requestBuffer) - 1, 0);
+        if (received > 0) {
+            requestBuffer[received] = '\0';
+            const std::string request(requestBuffer);
+            const size_t rangePosition = request.find("bytes=");
+            if (rangePosition != std::string::npos) {
+                const size_t dashPosition = request.find('-', rangePosition);
+                if (dashPosition != std::string::npos) {
+                    observedOffset = std::stoull(request.substr(rangePosition + 6, dashPosition - rangePosition - 6));
+                }
+            }
+        }
+
+        const std::string responseBody = fullBody.substr(observedOffset);
+        std::string response = "HTTP/1.1 206 Partial Content\r\n";
+        response += "Content-Range: bytes " + std::to_string(observedOffset) + "-" +
+            std::to_string(fullBody.size() - 1) + "/" + std::to_string(fullBody.size()) + "\r\n";
+        response += "Content-Length: " + std::to_string(responseBody.size()) + "\r\n";
+        response += "Connection: close\r\n\r\n";
+        response += responseBody;
+        send(clientSocket, response.data(), response.size(), 0);
+        close(clientSocket);
+        close(serverSocket);
+    });
+
+    const std::string outputPath = directoryPath + "/range-nonzero.bin";
+    const std::string partPath = outputPath + ".ovms_part";
+    std::filesystem::remove(outputPath);
+    std::filesystem::remove(partPath);
+    std::ofstream part(partPath, std::ios::binary);
+    part.write(prefix.data(), static_cast<std::streamsize>(prefix.size()));
+    part.close();
+
+    const Status status = downloadFileWithCurlResumable(
+        "http://127.0.0.1:" + std::to_string(port) + "/range", outputPath, "");
+
+    serverThread.join();
+
+    EXPECT_EQ(observedOffset, prefix.size());
+    ASSERT_EQ(status, StatusCode::OK);
+    std::ifstream output(outputPath, std::ios::binary);
+    std::ostringstream content;
+    content << output.rdbuf();
+    EXPECT_EQ(content.str(), prefix + suffix);
 }
 
 TEST_F(TestWithTempDir, ResumableTransferIgnoresRangeWith200) {

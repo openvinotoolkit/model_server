@@ -77,11 +77,12 @@ std::variant<Status, bool> GGUFDownloader::checkIfAlreadyExists(const std::optio
     return false;
 }
 
-GGUFDownloader::GGUFDownloader(const std::string& inSourceModel, const std::string& inDownloadPath, bool inOverwrite, const std::optional<std::string> inGgufFilename, const std::string& hfEndpoint, const std::string& revision) :
+GGUFDownloader::GGUFDownloader(const std::string& inSourceModel, const std::string& inDownloadPath, bool inOverwrite, const std::optional<std::string> inGgufFilename, const std::string& hfEndpoint, const std::string& revision, bool updateModels) :
     IModelDownloader(inSourceModel, inDownloadPath, inOverwrite),
     ggufFilename(inGgufFilename),
     hfEndpoint(hfEndpoint),
-    revision(revision) {}
+    revision(revision),
+    updateModels(updateModels) {}
 
 Status GGUFDownloader::downloadModel() {
     if (FileSystem::isPathEscaped(this->downloadPath)) {
@@ -107,7 +108,7 @@ Status GGUFDownloader::downloadModel() {
         SPDLOG_ERROR("Model path exists and is not a directory: {}", this->downloadPath);
         return StatusCode::DIRECTORY_NOT_CREATED;
     }
-    if (!this->overwriteModels) {
+    if (!this->overwriteModels && !this->updateModels) {
         auto statusOrBool = checkIfAlreadyExists(this->ggufFilename, this->downloadPath);
         if (std::holds_alternative<Status>(statusOrBool)) {
             return std::get<Status>(statusOrBool);

@@ -23,6 +23,7 @@
 #include "src/pull_module/pull_manifest.hpp"
 #include "src/pull_module/pull_lock.hpp"
 #include "src/pull_module/file_digest.hpp"
+#include "src/pull_module/oci_downloader.hpp"
 #include "src/pull_module/pull_transaction.hpp"
 
 namespace ovms {
@@ -117,6 +118,84 @@ TEST(ModelSourceTest, DetectsUnchangedAndModifiedManagedFiles) {
     PullManifestFile modifiedFile{"modified.bin", 3, ""};
     EXPECT_FALSE(isManagedFileUnchanged(modifiedFile, (temporary / "modified.bin").string()));
 
+    std::filesystem::remove_all(temporary, error);
+}
+
+TEST(ModelSourceTest, ReconcilesStaleManagedFilesInUpdateIntegration) {
+    std::filesystem::path temporary = std::filesystem::temp_directory_path() /
+        "ovms_stale_update_integration_test";
+    std::error_code error;
+    std::filesystem::remove_all(temporary, error);
+    std::filesystem::create_directories(temporary, error);
+
+    std::ofstream unchanged(temporary / "unchanged.txt", std::ios::binary);
+    unchanged << "old";
+    unchanged.close();
+    std::ofstream modified(temporary / "modified.txt", std::ios::binary);
+    modified << "locally changed";
+    modified.close();
+
+    const std::vector<PullManifestFile> oldFiles = {
+        {"unchanged.txt", 3, ""},
+        {"modified.txt", 3, ""},
+    };
+    removeStaleManagedFiles(temporary.string(), oldFiles, {});
+
+    EXPECT_FALSE(std::filesystem::exists(temporary / "unchanged.txt"));
+    EXPECT_TRUE(std::filesystem::exists(temporary / "modified.txt"));
+
+    std::ifstream modifiedInput(temporary / "modified.txt");
+    std::string modifiedContents((std::istreambuf_iterator<char>(modifiedInput)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(modifiedContents, "locally changed");
+
+    std::filesystem::remove_all(temporary, error);
+}
+
+TEST(ModelSourceTest, SelectsSingleExistingOciGgufAutomatically) {
+    std::filesystem::path temporary = std::filesystem::temp_directory_path() /
+        "ovms_oci_single_gguf_test";
+    std::error_code error;
+    std::filesystem::remove_all(temporary, error);
+    std::filesystem::create_directories(temporary, error);
+    std::ofstream gguf(temporary / "model-Q4_K_M.gguf", std::ios::binary);
+    gguf << "gguf";
+    gguf.close();
+
+    OciDownloader downloader("oci://example.com/team/model:latest", temporary.string(), false);
+    Status status = downloader.downloadModel();
+
+    EXPECT_TRUE(status.ok());
+    ASSERT_TRUE(downloader.getDownloadedGgufFilename().has_value());
+    EXPECT_EQ(downloader.getDownloadedGgufFilename().value(), "model-Q4_K_M.gguf");
+    std::filesystem::remove_all(temporary, error);
+}
+
+TEST(ModelSourceTest, RequiresFilenameForMultipleExistingOciGgufs) {
+    std::filesystem::path temporary = std::filesystem::temp_directory_path() /
+        "ovms_oci_multiple_gguf_test";
+    std::error_code error;
+    std::filesystem::remove_all(temporary, error);
+    std::filesystem::create_directories(temporary, error);
+    std::ofstream first(temporary / "model-Q4_K_M.gguf", std::ios::binary);
+    first << "first";
+    first.close();
+    std::ofstream second(temporary / "model-Q8_0.gguf", std::ios::binary);
+    second << "second";
+    second.close();
+
+    OciDownloader downloader("oci://example.com/team/model:latest", temporary.string(), false);
+    Status status = downloader.downloadModel();
+
+    EXPECT_FALSE(status.ok());
+    EXPECT_NE(status.string().find("multiple GGUF files"), std::string::npos);
+    EXPECT_NE(status.string().find("model-Q4_K_M.gguf"), std::string::npos);
+    EXPECT_NE(status.string().find("model-Q8_0.gguf"), std::string::npos);
+
+    OciDownloader selected("oci://example.com/team/model:latest", temporary.string(), false,
+        "model-Q8_0.gguf");
+    EXPECT_TRUE(selected.downloadModel().ok());
+    ASSERT_TRUE(selected.getDownloadedGgufFilename().has_value());
+    EXPECT_EQ(selected.getDownloadedGgufFilename().value(), "model-Q8_0.gguf");
     std::filesystem::remove_all(temporary, error);
 }
 

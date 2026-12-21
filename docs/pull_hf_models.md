@@ -120,20 +120,22 @@ For more details, see the [LoRA Adapters documentation](./image_generation/refer
 
 ## Pull revisions and repository selection
 
-Hugging Face repositories can be pinned to a branch, tag, or commit with `--source_revision`. The default remains `main`. Repositories are listed through the provider API and downloaded through HTTP without invoking Git. Use `--include` and `--exclude` to select repository-relative files or glob patterns, and `--model_subfolder` to expose a repository subfolder as the model root.
+Hugging Face repositories can be pinned to a branch, tag, or commit with `--source_revision`. The default remains `main`. Repositories are listed through the provider API and downloaded through HTTP without invoking Git. Use `--source_include` and `--source_exclude` to select repository-relative source files or glob patterns, and `--source_subfolder` to expose a repository subfolder as the model root.
 
 ```text
-ovms --pull --source_model OpenVINO/gemma-4-12B-it-int4-ov --source_revision main --include 'openvino_*.xml' --include 'openvino_*.bin' --model_repository_path /models --task text_generation
+ovms --pull --source_model OpenVINO/gemma-4-12B-it-int4-ov --source_revision main --source_include 'openvino_*.xml' --source_include 'openvino_*.bin' --model_repository_path /models --task text_generation
 ```
 
-Use `--download_workers` to limit concurrent file transfers. `--update_models` performs a managed update without deleting the repository; `--overwrite_models` remains the explicit destructive replacement mode. These options cannot be used together.
+Use `--download_workers` to limit concurrent file transfers. `--pull` downloads a missing destination and synchronizes differences in an existing downloaded snapshot automatically, so `--update_models` is not needed. `--overwrite_models` remains the explicit destructive replacement mode.
+
+Without `--port` or `--rest_port`, `--pull` downloads or updates the model and exits after graph configuration is created. When `--port` or `--rest_port` is set together with `--pull`, OVMS synchronizes the model and starts the server in the same invocation.
 
 ModelScope is supported through its native file-list API when `HF_ENDPOINT` points to `modelscope.ai` or `www.modelscope.cn`. The default ModelScope revision is `master`. Hugging Face repositories use `Link` headers for paginated tree listings and pin mutable revisions to the commit returned by the Hub API.
 
 OCI model references use `oci://` and currently support a single GGUF weight from OCI model manifests. Docker Hub Bearer authentication and generic registry Bearer challenges are supported. OCI manifests that are indexes select a matching `linux/amd64` or `linux/arm64` descriptor. Private registries can use `OCI_TOKEN`; `HF_TOKEN` is never used as an OCI credential. Unsupported or ambiguous media types and platform descriptors return an explicit error.
 
 ```text
-ovms --pull --source_model oci://docker.io/ai/gemma3:latest --model_repository_path /models --task text_generation --gguf_filename gemma-3-12b-it-Q4_K_M.gguf
+ovms --pull --source_model oci://docker.io/ai/gemma3:latest --model_repository_path /models --task text_generation
 ```
 
 ## Resuming an interrupted pull

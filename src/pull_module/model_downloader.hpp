@@ -14,6 +14,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //*****************************************************************************
+#include <optional>
 #include <string>
 
 namespace ovms {
@@ -23,6 +24,7 @@ public:
     IModelDownloader(const std::string& inSourceModel, const std::string& inDownloadPath, const bool inOverwriteModels);
     virtual ~IModelDownloader() = default;
     virtual Status downloadModel() = 0;
+    virtual std::optional<std::string> getDownloadedGgufFilename() const;
     static std::string getGraphDirectory(const std::string& inDownloadPath, const std::string& inSourceModel);
     std::string getGraphDirectory();
 

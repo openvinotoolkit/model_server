@@ -283,16 +283,28 @@ std::variant<bool, std::pair<int, std::string>> CLIParser::parse(int argc, const
             "Maximum number of concurrent model file downloads",
             cxxopts::value<uint32_t>()->default_value("4"),
             "DOWNLOAD_WORKERS")
+            ("source_include",
+            "Repository-relative source file or glob pattern to include; may be repeated",
+            cxxopts::value<std::vector<std::string>>(),
+            "SOURCE_INCLUDE")
+            ("source_exclude",
+            "Repository-relative source file or glob pattern to exclude; may be repeated",
+            cxxopts::value<std::vector<std::string>>(),
+            "SOURCE_EXCLUDE")
+            ("source_subfolder",
+            "Repository source subfolder to use as the model root",
+            cxxopts::value<std::string>(),
+            "SOURCE_SUBFOLDER")
             ("include",
-            "Repository-relative file or glob pattern to include; may be repeated",
+            "Deprecated compatibility alias for --source_include",
             cxxopts::value<std::vector<std::string>>(),
             "INCLUDE")
             ("exclude",
-            "Repository-relative file or glob pattern to exclude; may be repeated",
+            "Deprecated compatibility alias for --source_exclude",
             cxxopts::value<std::vector<std::string>>(),
             "EXCLUDE")
             ("model_subfolder",
-            "Repository subfolder to use as the model root",
+            "Deprecated compatibility alias for --source_subfolder",
             cxxopts::value<std::string>(),
             "MODEL_SUBFOLDER")
             ("update_models",
@@ -866,7 +878,11 @@ void CLIParser::prepareGraph(ServerSettingsImpl& serverSettings, HFSettingsImpl&
         } else if (isInMemoryGraphMode(this->result)) {
             serverSettings.serverMode = IN_MEMORY_GRAPH_MODE;
         } else if (result->count("pull")) {
-            serverSettings.serverMode = HF_PULL_MODE;
+            const uint32_t port = result->operator[]("port").as<uint32_t>();
+            const uint32_t restPort = result->operator[]("rest_port").as<uint32_t>();
+            serverSettings.serverMode = (port != 0 || restPort != 0)
+                ? HF_PULL_AND_START_MODE
+                : HF_PULL_MODE;
         } else {
             serverSettings.serverMode = HF_PULL_AND_START_MODE;
         }
@@ -880,8 +896,8 @@ void CLIParser::prepareGraph(ServerSettingsImpl& serverSettings, HFSettingsImpl&
         if (result->count("update_models")) {
             hfSettings.updateModels = result->operator[]("update_models").as<bool>();
         }
-        if (hfSettings.overwriteModels && hfSettings.updateModels) {
-            throw std::logic_error("--overwrite_models and --update_models cannot be used together");
+        if (result->count("pull") && !hfSettings.overwriteModels) {
+            hfSettings.updateModels = true;
         }
         if (result->count("source_revision")) {
             hfSettings.sourceRevision = result->operator[]("source_revision").as<std::string>();
@@ -895,32 +911,44 @@ void CLIParser::prepareGraph(ServerSettingsImpl& serverSettings, HFSettingsImpl&
                 throw std::logic_error("--download_workers must be greater than zero");
             }
         }
-        if (result->count("include")) {
-            hfSettings.includePatterns = result->operator[]("include").as<std::vector<std::string>>();
+        if (result->count("source_include") || result->count("include")) {
+            if (result->count("source_include")) {
+                hfSettings.includePatterns = result->operator[]("source_include").as<std::vector<std::string>>();
+            } else {
+                hfSettings.includePatterns = result->operator[]("include").as<std::vector<std::string>>();
+            }
         }
-        if (result->count("exclude")) {
-            hfSettings.excludePatterns = result->operator[]("exclude").as<std::vector<std::string>>();
+        if (result->count("source_exclude") || result->count("exclude")) {
+            if (result->count("source_exclude")) {
+                hfSettings.excludePatterns = result->operator[]("source_exclude").as<std::vector<std::string>>();
+            } else {
+                hfSettings.excludePatterns = result->operator[]("exclude").as<std::vector<std::string>>();
+            }
         }
-        if (result->count("model_subfolder")) {
-            hfSettings.modelSubfolder = result->operator[]("model_subfolder").as<std::string>();
+        if (result->count("source_subfolder") || result->count("model_subfolder")) {
+            if (result->count("source_subfolder")) {
+                hfSettings.modelSubfolder = result->operator[]("source_subfolder").as<std::string>();
+            } else {
+                hfSettings.modelSubfolder = result->operator[]("model_subfolder").as<std::string>();
+            }
             std::filesystem::path subfolder(*hfSettings.modelSubfolder);
             if (hfSettings.modelSubfolder->empty() || subfolder.is_absolute() || subfolder.has_root_path()) {
-                throw std::logic_error("--model_subfolder must be a safe relative repository path");
+                throw std::logic_error("--source_subfolder must be a safe relative repository path");
             }
             for (const auto& component : subfolder) {
                 if (component == "..") {
-                    throw std::logic_error("--model_subfolder must be a safe relative repository path");
+                    throw std::logic_error("--source_subfolder must be a safe relative repository path");
                 }
             }
         }
         for (const auto& pattern : hfSettings.includePatterns) {
             if (std::filesystem::path(pattern).is_absolute()) {
-                throw std::logic_error("--include patterns must be repository-relative");
+                throw std::logic_error("--source_include patterns must be repository-relative");
             }
         }
         for (const auto& pattern : hfSettings.excludePatterns) {
             if (std::filesystem::path(pattern).is_absolute()) {
-                throw std::logic_error("--exclude patterns must be repository-relative");
+                throw std::logic_error("--source_exclude patterns must be repository-relative");
             }
         }
         if (result->count("source_model")) {

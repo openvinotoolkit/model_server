@@ -370,33 +370,7 @@ Status HfSnapshotDownloader::downloadModel() {
             for (const auto& task : tasks) {
                 selectedPaths.insert(task.repositoryPath);
             }
-            for (const auto& oldFile : oldFiles) {
-                if (selectedPaths.find(oldFile.path) != selectedPaths.end()) {
-                    continue;
-                }
-                std::filesystem::path stalePath = destination / oldFile.path;
-                if (stalePath.is_absolute()) {
-                    continue;
-                }
-                bool unsafeStalePath = false;
-                for (const auto& component : stalePath) {
-                    if (component == "..") {
-                        unsafeStalePath = true;
-                        break;
-                    }
-                }
-                if (unsafeStalePath) {
-                    continue;
-                }
-                if (!stalePath.empty() && std::filesystem::exists(stalePath, error)) {
-                    bool unchanged = isManagedFileUnchanged(oldFile, stalePath.string());
-                    if (unchanged) {
-                        std::filesystem::remove(stalePath, error);
-                    } else {
-                        SPDLOG_WARN("Preserving locally modified managed file: {}", stalePath.string());
-                    }
-                }
-            }
+            removeStaleManagedFiles(destination.string(), oldFiles, selectedPaths);
         }
     }
 

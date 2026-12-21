@@ -433,13 +433,43 @@ TEST_F(OvmsConfigDeathTest, hfWrongTask) {
     EXPECT_EXIT(ovms::Config::instance().parse(arg_count, n_argv), ::testing::ExitedWithCode(OVMS_EX_USAGE), "error parsing options - --task parameter unsupported value: bad_task");
 }
 
-TEST_F(OvmsConfigDeathTest, hfRejectsOverwriteWithUpdate) {
+TEST(OvmsConfigTest, hfPullUpdatesExistingManagedSnapshot) {
     const char* n_argv[] = {
         "ovms", "--pull", "--source_model", "some/model", "--model_repository_path", "/some/path",
-        "--task", "text_generation", "--overwrite_models", "--update_models",
+        "--task", "text_generation",
+    };
+    int arg_count = 8;
+    ovms::Config::instance().parse(arg_count, n_argv);
+    const auto& hfSettings = ovms::Config::instance().getServerSettings().hfSettings;
+    EXPECT_TRUE(hfSettings.updateModels);
+    EXPECT_EQ(ovms::Config::instance().getServerSettings().serverMode, ovms::HF_PULL_MODE);
+}
+
+TEST(OvmsConfigTest, hfPullWithPortStartsServer) {
+    const char* n_argv[] = {
+        "ovms", "--pull", "--source_model", "some/model", "--model_repository_path", "/some/path",
+        "--task", "text_generation", "--port", "9000",
     };
     int arg_count = 10;
-    EXPECT_THROW(ovms::Config::instance().parse(arg_count, n_argv), std::logic_error);
+    ovms::Config::instance().parse(arg_count, n_argv);
+    EXPECT_EQ(ovms::Config::instance().getServerSettings().serverMode, ovms::HF_PULL_AND_START_MODE);
+}
+
+TEST(OvmsConfigTest, hfPullRenamedSourceSelectionOptions) {
+    const char* n_argv[] = {
+        "ovms", "--pull", "--source_model", "some/model", "--model_repository_path", "/some/path",
+        "--task", "text_generation", "--source_include", "*.xml", "--source_exclude", "*.bin",
+        "--source_subfolder", "weights",
+    };
+    int arg_count = 14;
+    ovms::Config::instance().parse(arg_count, n_argv);
+    const auto& hfSettings = ovms::Config::instance().getServerSettings().hfSettings;
+    ASSERT_EQ(hfSettings.includePatterns.size(), 1);
+    EXPECT_EQ(hfSettings.includePatterns[0], "*.xml");
+    ASSERT_EQ(hfSettings.excludePatterns.size(), 1);
+    EXPECT_EQ(hfSettings.excludePatterns[0], "*.bin");
+    ASSERT_TRUE(hfSettings.modelSubfolder.has_value());
+    EXPECT_EQ(hfSettings.modelSubfolder.value(), "weights");
 }
 
 TEST_F(OvmsConfigDeathTest, hfRejectsZeroDownloadWorkers) {
@@ -451,10 +481,10 @@ TEST_F(OvmsConfigDeathTest, hfRejectsZeroDownloadWorkers) {
     EXPECT_THROW(ovms::Config::instance().parse(arg_count, n_argv), std::logic_error);
 }
 
-TEST_F(OvmsConfigDeathTest, hfRejectsUnsafeModelSubfolder) {
+TEST_F(OvmsConfigDeathTest, hfRejectsUnsafeSourceSubfolder) {
     const char* n_argv[] = {
         "ovms", "--pull", "--source_model", "some/model", "--model_repository_path", "/some/path",
-        "--task", "text_generation", "--model_subfolder", "../weights",
+        "--task", "text_generation", "--source_subfolder", "../weights",
     };
     int arg_count = 10;
     EXPECT_THROW(ovms::Config::instance().parse(arg_count, n_argv), std::logic_error);

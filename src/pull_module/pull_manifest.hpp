@@ -14,6 +14,7 @@
 #pragma once
 
 #include <cstdint>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,9 @@ struct PullManifestFile {
 
 bool isManagedFileUnchanged(const PullManifestFile& oldFile,
     const std::string& localPath);
+void removeStaleManagedFiles(const std::string& destination,
+    const std::vector<PullManifestFile>& oldFiles,
+    const std::set<std::string>& selectedPaths);
 Status readPullManifest(const std::string& destination,
     std::string& source,
     std::string& revision,

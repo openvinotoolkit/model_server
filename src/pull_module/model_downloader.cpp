@@ -23,6 +23,10 @@
 
 namespace ovms {
 
+std::optional<std::string> IModelDownloader::getDownloadedGgufFilename() const {
+    return std::nullopt;
+}
+
 IModelDownloader::IModelDownloader(const std::string& inSourceModel, const std::string& inDownloadPath, const bool inOverwriteModels) :
     sourceModel(inSourceModel),
     downloadPath(inDownloadPath),

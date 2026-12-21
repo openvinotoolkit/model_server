@@ -9,6 +9,7 @@
 //*****************************************************************************
 #pragma once
 
+#include <optional>
 #include <string>
 
 #include "model_downloader.hpp"
@@ -19,12 +20,17 @@ class OciDownloader : public IModelDownloader {
 public:
     OciDownloader(const std::string& sourceReference,
         const std::string& downloadPath,
-        bool overwriteModels);
+        bool overwriteModels,
+        const std::optional<std::string>& ggufFilename = std::nullopt,
+        bool updateModels = false);
 
     Status downloadModel() override;
+    std::optional<std::string> getDownloadedGgufFilename() const override;
 
 private:
     std::string sourceReference;
+    std::optional<std::string> ggufFilename;
+    bool updateModels;
 };
 
 }  // namespace ovms

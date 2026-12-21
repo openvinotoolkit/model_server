@@ -2769,7 +2769,23 @@ cc_test(
         "//src/pull_module:pull_lock",
         "//src/pull_module:file_digest",
         "//src/pull_module:pull_transaction",
+        "//src/pull_module:oci_downloader",
         "@nlohmann_json//:json",
+        "@com_google_googletest//:gtest_main",
+    ],
+    local_defines = COMMON_LOCAL_DEFINES,
+    copts = COPTS_TESTS,
+)
+
+cc_test(
+    name = "live_pull_provider_test",
+    size = "medium",
+    linkstatic = 1,
+    srcs = ["test/live_pull_provider_test.cpp"],
+    deps = [
+        "//src/pull_module:hf_snapshot_downloader",
+        "//src/pull_module:oci_downloader",
+        "//src:libovmsstatus",
         "@com_google_googletest//:gtest_main",
     ],
     local_defines = COMMON_LOCAL_DEFINES,

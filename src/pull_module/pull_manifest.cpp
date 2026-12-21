@@ -40,6 +40,37 @@ bool isManagedFileUnchanged(const PullManifestFile& oldFile,
     return oldFile.size == 0 || actualSize == oldFile.size;
 }
 
+void removeStaleManagedFiles(const std::string& destination,
+    const std::vector<PullManifestFile>& oldFiles,
+    const std::set<std::string>& selectedPaths) {
+    for (const auto& oldFile : oldFiles) {
+        if (selectedPaths.find(oldFile.path) != selectedPaths.end()) {
+            continue;
+        }
+        std::filesystem::path relativePath(oldFile.path);
+        if (relativePath.is_absolute()) {
+            continue;
+        }
+        bool unsafePath = false;
+        for (const auto& component : relativePath) {
+            if (component == "..") {
+                unsafePath = true;
+                break;
+            }
+        }
+        if (unsafePath) {
+            continue;
+        }
+        std::filesystem::path stalePath = std::filesystem::path(destination) / relativePath;
+        std::error_code error;
+        if (std::filesystem::exists(stalePath, error) && isManagedFileUnchanged(oldFile, stalePath.string())) {
+            std::filesystem::remove(stalePath, error);
+        } else if (std::filesystem::exists(stalePath, error)) {
+            SPDLOG_WARN("Preserving locally modified managed file: {}", stalePath.string());
+        }
+    }
+}
+
 Status readPullManifest(const std::string& destination,
     std::string& source,
     std::string& revision,

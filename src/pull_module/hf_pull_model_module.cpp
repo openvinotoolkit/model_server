@@ -209,7 +209,7 @@ Status HfPullModelModule::clone() {
     } else if (this->hfSettings.downloadType == OPTIMUM_CLI_DOWNLOAD) {
         downloader = std::make_unique<OptimumDownloader>(this->hfSettings.exportSettings, this->hfSettings.task, this->hfSettings.sourceModel, IModelDownloader::getGraphDirectory(this->hfSettings.downloadPath, this->hfSettings.sourceModel), this->hfSettings.overwriteModels);
     } else if (this->hfSettings.downloadType == GGUF_DOWNLOAD) {
-        downloader = std::make_unique<GGUFDownloader>(this->hfSettings.sourceModel, IModelDownloader::getGraphDirectory(this->hfSettings.downloadPath, this->hfSettings.sourceModel), this->hfSettings.overwriteModels, this->hfSettings.ggufFilename, this->GetHfEndpoint(), this->hfSettings.sourceRevision);
+        downloader = std::make_unique<GGUFDownloader>(this->hfSettings.sourceModel, IModelDownloader::getGraphDirectory(this->hfSettings.downloadPath, this->hfSettings.sourceModel), this->hfSettings.overwriteModels, this->hfSettings.ggufFilename, this->GetHfEndpoint(), this->hfSettings.sourceRevision, this->hfSettings.updateModels);
     } else if (this->hfSettings.downloadType == OCI_DOWNLOAD) {
         ModelSourceReference ociReference = parseModelSourceReference(this->hfSettings.sourceModel, "");
         std::string repositoryName = ociReference.repository;
@@ -223,7 +223,9 @@ Status HfPullModelModule::clone() {
         downloader = std::make_unique<OciDownloader>(
             this->hfSettings.sourceModel,
             IModelDownloader::getGraphDirectory(this->hfSettings.downloadPath, repositoryName),
-            this->hfSettings.overwriteModels);
+            this->hfSettings.overwriteModels,
+            this->hfSettings.ggufFilename,
+            this->hfSettings.updateModels);
     } else {
         SPDLOG_ERROR("Unsupported download type");
         return StatusCode::INTERNAL_ERROR;
@@ -234,6 +236,10 @@ Status HfPullModelModule::clone() {
         return status;
     }
     graphDirectory = downloader->getGraphDirectory();
+    std::optional<std::string> downloadedGgufFilename = downloader->getDownloadedGgufFilename();
+    if (downloadedGgufFilename.has_value()) {
+        this->hfSettings.ggufFilename = downloadedGgufFilename;
+    }
     std::cout << "Model: " << this->hfSettings.sourceModel << " downloaded to: " << graphDirectory << std::endl;
 
     // Text gen with draft source model case - downloads second model

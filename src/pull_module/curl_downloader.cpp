@@ -294,7 +294,7 @@ static size_t resumable_write_callback(void* buffer, size_t size, size_t nmemb, 
     ResumableCurlDownload* download = static_cast<ResumableCurlDownload*>(userdata);
     if (!download->stream) {
         if (download->httpCode == 206) {
-            if (download->hasContentRange && download->contentRangeStart != download->offset) {
+            if (!download->hasContentRange || download->contentRangeStart != download->offset) {
                 return 0;
             }
             download->stream = fopen(download->partPath.c_str(), "ab");
