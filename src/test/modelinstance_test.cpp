@@ -493,11 +493,11 @@ TEST_F(TestLoadModelWithRemoteTensorFactoriesSucceeds, CheckIfLoadingSucceedsFor
 
 TEST_F(TestLoadModelWithRemoteTensorFactoriesSucceeds, UsesResolvedAutomaticDevice) {
     this->config.setTargetDevice("");
-    this->config.setResolvedTargetDevice("CPU");
+    this->config.setResolvedTargetDevice("NONEXISTENT_DEVICE");
     ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
     const auto status = modelInstance.loadModel(config);
-    ASSERT_EQ(status, ovms::StatusCode::OK) << status.string();
-    EXPECT_EQ(modelInstance.getTargetDevice(), "CPU");
+    EXPECT_EQ(status, ovms::StatusCode::CANNOT_COMPILE_MODEL_INTO_TARGET_DEVICE) << status.string();
+    EXPECT_EQ(modelInstance.getTargetDevice(), "NONEXISTENT_DEVICE");
 }
 
 TEST_F(TestLoadModel, CheckIfNonExistingBinFileReturnsFileInvalid) {

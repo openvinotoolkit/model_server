@@ -828,7 +828,13 @@ Status MediapipeGraphDefinition::initializeNodes() {
         }
         for (const auto& initializer : registry.all()) {
             if (initializer->matches(node.calculator())) {
-                Status status = initializer->initialize(node, getName(), mgconfig.getBasePath(), *sidePacketMaps, graphMetadata, pythonBackend, metricsProvider);
+                Status status;
+                try {
+                    status = initializer->initialize(node, getName(), mgconfig.getBasePath(), *sidePacketMaps, graphMetadata, pythonBackend, metricsProvider);
+                } catch (const std::exception& e) {
+                    SPDLOG_LOGGER_ERROR(modelmanager_logger, "Failed to initialize node {} of mediapipe: {} error: {}", node.name(), getName(), e.what());
+                    return StatusCode::MEDIAPIPE_GRAPH_INITIALIZATION_ERROR;
+                }
                 if (!status.ok()) {
                     return status;
                 }
