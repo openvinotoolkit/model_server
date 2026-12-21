@@ -40,12 +40,12 @@ class MediapipeFactory {
     std::map<std::string, std::shared_ptr<MediapipeGraphDefinition>> definitions;
     std::map<std::string, std::string> loraAliases;  // alias -> real graph definition name
     mutable std::shared_mutex definitionsMtx;
-    ExecutionEngine* executionEngine{nullptr};
+    ExecutionEngine& executionEngine;
     void registerLoraAliasesForUnlocked(const std::string& graphName);
 
 public:
     MediapipeFactory() = delete;
-    MediapipeFactory(ExecutionEngine* executionEngine = nullptr);
+    explicit MediapipeFactory(ExecutionEngine& executionEngine);
     // metrics must outlive the resulting graph definition, including lazy loads.
     Status createDefinition(const std::string& pipelineName,
         const MediapipeGraphConfig& config,

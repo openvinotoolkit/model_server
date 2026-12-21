@@ -108,13 +108,13 @@ protected:
      */
     std::string customLoaderName;
 
-    ExecutionEngine* executionEngine;
+    ExecutionEngine& executionEngine;
 
 public:
     /**
      * @brief Constructor
      */
-    Model(const std::string& name, ExecutionEngine* executionEngine = nullptr) :
+    Model(const std::string& name, ExecutionEngine& executionEngine) :
         name(name),
         defaultVersion(0),
         subscriptionManager(std::string("model: ") + name),

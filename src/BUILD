@@ -3012,6 +3012,7 @@ ovms_cc_test_library(
         ":test_test_with_temp_dir",
         ":libtest_environment",
         ":libtest_gpuenvironment",
+        ":execution_engine",
         ":modelinstance",
         ":modelinstanceunloadguard",
         "//third_party:openvino",

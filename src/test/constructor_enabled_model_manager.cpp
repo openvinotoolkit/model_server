@@ -24,11 +24,11 @@
 
 ConstructorEnabledModelManager::ConstructorEnabledModelManager(const std::string& modelCacheDirectory, ovms::PythonBackend* pythonBackend) :
     ConstructorEnabledModelManagerEngineHolder(pythonBackend),
-    ovms::ModelManager(modelCacheDirectory, &registry, &testExecutionEngine) {}
+    ovms::ModelManager(testExecutionEngine, modelCacheDirectory, &registry) {}
 
 ConstructorEnabledModelManager::ConstructorEnabledModelManager(uint64_t idleTimeoutMicroseconds) :
     ConstructorEnabledModelManagerEngineHolder(nullptr),
-    ovms::ModelManager("", &registry, &testExecutionEngine) {
+    ovms::ModelManager(testExecutionEngine, "", &registry) {
     servableGroupManager = std::make_unique<ovms::ServableGroupManager>(idleTimeoutMicroseconds);
 }
 

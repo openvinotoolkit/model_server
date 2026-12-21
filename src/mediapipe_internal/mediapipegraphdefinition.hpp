@@ -58,9 +58,9 @@ class MediapipeGraphDefinition : public SingleVersionServableDefinition {
 public:
     virtual ~MediapipeGraphDefinition();
     MediapipeGraphDefinition(const std::string& name,
+        ExecutionEngine& executionEngine,
         const MediapipeGraphConfig& config = MGC,
         const MetricProvider* metricsProvider = nullptr,
-        ExecutionEngine* executionEngine = nullptr,
         bool lazyLoad = false);
 
     const PipelineDefinitionStatus& getStatus() const override {
@@ -177,8 +177,7 @@ private:
     // and since that's true we want to expose only lora aliases/composite aliases in routing, and hide base model.
     bool hideBaseModelInRouting = false;
 
-    ExecutionEngine* executionEngine;
-    PythonBackend* getPythonBackend() const;
+    ExecutionEngine& executionEngine;
 
     // The provider must outlive the graph definition.
     const MetricProvider* metricsProvider;

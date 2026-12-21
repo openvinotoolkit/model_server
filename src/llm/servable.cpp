@@ -74,9 +74,6 @@ std::shared_ptr<GenAiServableExecutionContext> createGenAiServableExecutionConte
 
 absl::Status GenAiServable::acquireExecutionAdmission(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto properties = getProperties();
-    if (properties->executionEngine == nullptr) {
-        return absl::OkStatus();
-    }
     auto cancellation = std::make_shared<DeviceExecutionRegistry::Cancellation>();
     executionContext->payload.client->registerDisconnectionCallback(
         [weakCancellation = std::weak_ptr<DeviceExecutionRegistry::Cancellation>(cancellation)]() {

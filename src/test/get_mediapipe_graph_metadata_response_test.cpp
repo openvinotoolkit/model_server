@@ -115,12 +115,12 @@ TEST_F(GetMediapipeGraphMetadataResponse, BasicResponseMetadata) {
 
 class MediapipeGraphDefinitionMetadataResponseBuild : public ::testing::Test {
 protected:
-    class MockMediapipeGraphDefinitionGetInputsOutputsInfo : public ovms::MediapipeGraphDefinition {
+    class MockMediapipeGraphDefinitionGetInputsOutputsInfo : private TestExecutionEngineHolder, public ovms::MediapipeGraphDefinition {
         ovms::Status status = ovms::StatusCode::OK;
 
     public:
         MockMediapipeGraphDefinitionGetInputsOutputsInfo() :
-            MediapipeGraphDefinition("mediaDummy", {}, {}) {
+            MediapipeGraphDefinition("mediaDummy", testExecutionEngine) {
             MediapipeGraphDefinition::status.handle(ovms::ValidationPassedEvent());
         }
 

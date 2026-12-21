@@ -31,6 +31,7 @@
 #include <openvino/runtime/intel_gpu/ocl/ocl.hpp>
 #endif
 
+#include "../execution_engine.hpp"
 #include "../itensorfactory.hpp"
 #include "../modelinstance.hpp"
 #include "../modelinstanceunloadguard.hpp"
@@ -54,16 +55,16 @@ class MockModelInstanceInState : public ovms::ModelInstance {
     static const ovms::model_version_t UNUSED_VERSION = 987789;
 
 public:
-    MockModelInstanceInState(ov::Core& ieCore, ovms::ModelVersionState state) :
-        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore) {
+    MockModelInstanceInState(ov::Core& ieCore, ovms::ExecutionEngine& executionEngine, ovms::ModelVersionState state) :
+        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore, executionEngine) {
         status = ovms::ModelVersionStatus("UNUSED_NAME", UNUSED_VERSION, state);
     }
 };
 
 class MockModelInstance : public ovms::ModelInstance {
 public:
-    MockModelInstance(ov::Core& ieCore) :
-        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore) {}
+    MockModelInstance(ov::Core& ieCore, ovms::ExecutionEngine& executionEngine) :
+        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore, executionEngine) {}
     MOCK_METHOD(bool, canUnloadInstance, (), (const));
 };
 
@@ -71,6 +72,7 @@ public:
 
 class TestUnloadModel : public ::testing::Test {
 protected:
+    ovms::ExecutionEngine executionEngine;
     std::unique_ptr<ov::Core> ieCore;
     void SetUp() {
         ieCore = std::make_unique<ov::Core>();
@@ -78,7 +80,7 @@ protected:
 };
 
 TEST_F(TestUnloadModel, SuccessfulUnload) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ASSERT_EQ(modelInstance.loadModel(DUMMY_MODEL_CONFIG), ovms::StatusCode::OK);
     ASSERT_EQ(ovms::ModelVersionState::AVAILABLE, modelInstance.getStatus().getState());
     modelInstance.retireModel();
@@ -86,7 +88,7 @@ TEST_F(TestUnloadModel, SuccessfulUnload) {
 }
 
 TEST_F(TestUnloadModel, SuccessfulUnloadSaved_Model) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ASSERT_EQ(modelInstance.loadModel(DUMMY_SAVED_MODEL_CONFIG), ovms::StatusCode::OK);
     ASSERT_EQ(ovms::ModelVersionState::AVAILABLE, modelInstance.getStatus().getState());
     EXPECT_EQ(modelInstance.getInputsInfo().count("in"), 1);
@@ -96,7 +98,7 @@ TEST_F(TestUnloadModel, SuccessfulUnloadSaved_Model) {
 }
 
 TEST_F(TestUnloadModel, SuccessfulUnloadTFLite) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ASSERT_EQ(modelInstance.loadModel(DUMMY_TFLITE_CONFIG), ovms::StatusCode::OK);
     ASSERT_EQ(ovms::ModelVersionState::AVAILABLE, modelInstance.getStatus().getState());
     EXPECT_EQ(modelInstance.getInputsInfo().count("input:0"), 1);
@@ -106,7 +108,7 @@ TEST_F(TestUnloadModel, SuccessfulUnloadTFLite) {
 }
 
 TEST_F(TestUnloadModel, CantUnloadModelWhilePredictPathAcquiredAndLockedInstance) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ovms::Status status = modelInstance.loadModel(DUMMY_MODEL_CONFIG);
     ASSERT_EQ(ovms::ModelVersionState::AVAILABLE, modelInstance.getStatus().getState());
     ASSERT_EQ(status, ovms::StatusCode::OK);
@@ -117,7 +119,7 @@ TEST_F(TestUnloadModel, CantUnloadModelWhilePredictPathAcquiredAndLockedInstance
 }
 
 TEST_F(TestUnloadModel, CanUnloadModelNotHoldingModelInstanceAtPredictPath) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ovms::Status status = modelInstance.loadModel(DUMMY_MODEL_CONFIG);
     ASSERT_EQ(status, ovms::StatusCode::OK);
     ASSERT_EQ(ovms::ModelVersionState::AVAILABLE, modelInstance.getStatus().getState());
@@ -127,7 +129,7 @@ TEST_F(TestUnloadModel, CanUnloadModelNotHoldingModelInstanceAtPredictPath) {
 }
 
 TEST_F(TestUnloadModel, NoNameOutput) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ASSERT_EQ(modelInstance.loadModel(NO_NAME_MODEL_CONFIG), ovms::StatusCode::OK);
     ASSERT_EQ(ovms::ModelVersionState::AVAILABLE, modelInstance.getStatus().getState());
     EXPECT_EQ(modelInstance.getInputsInfo().count("input_1"), 1);
@@ -139,7 +141,7 @@ TEST_F(TestUnloadModel, NoNameOutput) {
 }
 
 TEST_F(TestUnloadModel, UnloadWaitsUntilMetadataResponseIsBuilt) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ASSERT_EQ(modelInstance.loadModel(DUMMY_MODEL_CONFIG), ovms::StatusCode::OK);
     ASSERT_EQ(ovms::ModelVersionState::AVAILABLE, modelInstance.getStatus().getState());
 
@@ -163,7 +165,7 @@ TEST_F(TestUnloadModel, UnloadWaitsUntilMetadataResponseIsBuilt) {
 }
 
 TEST_F(TestUnloadModel, CheckIfCanUnload) {
-    MockModelInstance mockModelInstance(*ieCore);
+    MockModelInstance mockModelInstance(*ieCore, executionEngine);
     mockModelInstance.loadModel(DUMMY_MODEL_CONFIG);
     ASSERT_EQ(ovms::ModelVersionState::AVAILABLE, mockModelInstance.getStatus().getState());
     EXPECT_CALL(mockModelInstance, canUnloadInstance())
@@ -175,8 +177,8 @@ TEST_F(TestUnloadModel, CheckIfCanUnload) {
 
 class MockModelInstanceCheckingUnloadingState : public ovms::ModelInstance {
 public:
-    MockModelInstanceCheckingUnloadingState(ov::Core& ieCore) :
-        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore) {}
+    MockModelInstanceCheckingUnloadingState(ov::Core& ieCore, ovms::ExecutionEngine& executionEngine) :
+        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore, executionEngine) {}
     virtual bool canUnloadInstance() const {
         EXPECT_EQ(ovms::ModelVersionState::UNLOADING, getStatus().getState());
         return true;
@@ -184,7 +186,7 @@ public:
 };
 
 TEST_F(TestUnloadModel, CheckIfStateIsUnloadingDuringUnloading) {
-    MockModelInstanceCheckingUnloadingState mockModelInstance(*ieCore);
+    MockModelInstanceCheckingUnloadingState mockModelInstance(*ieCore, executionEngine);
     mockModelInstance.loadModel(DUMMY_MODEL_CONFIG);
     ASSERT_EQ(ovms::ModelVersionState::AVAILABLE, mockModelInstance.getStatus().getState());
     mockModelInstance.retireModel();
@@ -193,6 +195,7 @@ TEST_F(TestUnloadModel, CheckIfStateIsUnloadingDuringUnloading) {
 
 class TestLoadModel : public TestWithTempDir {
 protected:
+    ovms::ExecutionEngine executionEngine;
     std::unique_ptr<ov::Core> ieCore;
     void SetUp() {
         TestWithTempDir::SetUp();
@@ -206,20 +209,20 @@ using testing::_;
 namespace {
 class MockModelInstanceEmptyInputs : public ovms::ModelInstance {
 public:
-    MockModelInstanceEmptyInputs(ov::Core& ieCore) :
-        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore) {}
+    MockModelInstanceEmptyInputs(ov::Core& ieCore, ovms::ExecutionEngine& executionEngine) :
+        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore, executionEngine) {}
     MOCK_METHOD(ovms::Status, loadInputTensorsImpl, (const ovms::ModelConfig&, const ovms::DynamicModelParameter&), (override));
 };
 class MockModelInstanceEmptyOutputs : public ovms::ModelInstance {
 public:
-    MockModelInstanceEmptyOutputs(ov::Core& ieCore) :
-        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore) {}
+    MockModelInstanceEmptyOutputs(ov::Core& ieCore, ovms::ExecutionEngine& executionEngine) :
+        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore, executionEngine) {}
     MOCK_METHOD(ovms::Status, loadOutputTensorsImpl, (const ovms::ModelConfig&), (override));
 };
 }  // namespace
 
 TEST_F(TestLoadModel, ShouldFailWithEmptyInputs) {
-    MockModelInstanceEmptyInputs mockModelInstance(*ieCore);
+    MockModelInstanceEmptyInputs mockModelInstance(*ieCore, executionEngine);
     EXPECT_CALL(mockModelInstance, loadInputTensorsImpl(_, _))
         .WillOnce(Return(Status(StatusCode::OK)));
     auto status = mockModelInstance.loadModel(DUMMY_MODEL_CONFIG);
@@ -228,7 +231,7 @@ TEST_F(TestLoadModel, ShouldFailWithEmptyInputs) {
     EXPECT_EQ(ovms::ModelVersionStatusErrorCode::UNKNOWN, mockModelInstance.getStatus().getErrorCode());
 }
 TEST_F(TestLoadModel, ShouldFailWithEmptyOutputs) {
-    MockModelInstanceEmptyOutputs mockModelInstance(*ieCore);
+    MockModelInstanceEmptyOutputs mockModelInstance(*ieCore, executionEngine);
     EXPECT_CALL(mockModelInstance, loadOutputTensorsImpl(_))
         .WillOnce(Return(Status(StatusCode::OK)));
     auto status = mockModelInstance.loadModel(DUMMY_MODEL_CONFIG);
@@ -251,8 +254,8 @@ protected:
     }
 
 public:
-    MockModelInstanceWithRTMap(ov::Core& ieCore, const ov::RTMap& inputRtMap, const ov::RTMap& outputRtMap) :
-        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore),
+    MockModelInstanceWithRTMap(ov::Core& ieCore, ovms::ExecutionEngine& executionEngine, const ov::RTMap& inputRtMap, const ov::RTMap& outputRtMap) :
+        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore, executionEngine),
         inputRtMap(inputRtMap),
         outputRtMap(outputRtMap) {
     }
@@ -263,7 +266,7 @@ public:
 TEST_F(TestLoadModel, LoadModelWithEmptyRTMapLayoutSetsDefaultLayout) {
     auto inputRtMap = ov::RTMap();
     auto outputRtMap = ov::RTMap();
-    MockModelInstanceWithRTMap mockModelInstance(*ieCore, inputRtMap, outputRtMap);
+    MockModelInstanceWithRTMap mockModelInstance(*ieCore, executionEngine, inputRtMap, outputRtMap);
     auto status = mockModelInstance.loadModel(DUMMY_MODEL_CONFIG);
     ASSERT_EQ(status, ovms::StatusCode::OK) << status.string();
     ASSERT_EQ(mockModelInstance.getInputsInfo().size(), 1);
@@ -277,7 +280,7 @@ TEST_F(TestLoadModel, LoadModelWithEmptyRTMapLayoutSetsDefaultLayout) {
 TEST_F(TestLoadModel, LoadModelWithRTMapLayout) {
     auto inputRtMap = ov::RTMap({{"param", ov::LayoutAttribute(ov::Layout("NC"))}});
     auto outputRtMap = ov::RTMap({{"param", ov::LayoutAttribute(ov::Layout("CN"))}});
-    MockModelInstanceWithRTMap mockModelInstance(*ieCore, inputRtMap, outputRtMap);
+    MockModelInstanceWithRTMap mockModelInstance(*ieCore, executionEngine, inputRtMap, outputRtMap);
     auto status = mockModelInstance.loadModel(DUMMY_MODEL_CONFIG);
     ASSERT_EQ(status, ovms::StatusCode::OK) << status.string();
     ASSERT_EQ(mockModelInstance.getInputsInfo().size(), 1);
@@ -291,7 +294,7 @@ TEST_F(TestLoadModel, LoadModelWithRTMapLayout) {
 TEST_F(TestLoadModel, LoadModelWithRTMapLayoutOverwriteByParameter) {
     auto inputRtMap = ov::RTMap({{"param", ov::LayoutAttribute(ov::Layout("NC"))}});
     auto outputRtMap = ov::RTMap({{"param", ov::LayoutAttribute(ov::Layout("CN"))}});
-    MockModelInstanceWithRTMap mockModelInstance(*ieCore, inputRtMap, outputRtMap);
+    MockModelInstanceWithRTMap mockModelInstance(*ieCore, executionEngine, inputRtMap, outputRtMap);
     auto config = DUMMY_MODEL_CONFIG;
     ASSERT_EQ(config.parseLayoutParameter("{\"b\":\"CN\",\"a\":\"NC\"}"), ovms::StatusCode::OK);
     auto status = mockModelInstance.loadModel(config);
@@ -308,7 +311,7 @@ TEST_F(TestLoadModel, LoadModelWithRTMapLayoutOverwriteByParameter) {
 TEST_F(TestLoadModel, LoadModelWithRTMapParameterInputLayoutIncompatible) {
     auto inputRtMap = ov::RTMap({{"param", ov::LayoutAttribute(ov::Layout("NCHW"))}});
     auto outputRtMap = ov::RTMap();
-    MockModelInstanceWithRTMap mockModelInstance(*ieCore, inputRtMap, outputRtMap);
+    MockModelInstanceWithRTMap mockModelInstance(*ieCore, executionEngine, inputRtMap, outputRtMap);
     auto status = mockModelInstance.loadModel(DUMMY_MODEL_CONFIG);
     ASSERT_EQ(status, ovms::StatusCode::MODEL_NOT_LOADED) << status.string();
 }
@@ -316,15 +319,15 @@ TEST_F(TestLoadModel, LoadModelWithRTMapParameterInputLayoutIncompatible) {
 TEST_F(TestLoadModel, LoadModelWithRTMapParameterOutputLayoutIncompatible) {
     auto inputRtMap = ov::RTMap();
     auto outputRtMap = ov::RTMap({{"param", ov::LayoutAttribute(ov::Layout("NCHW"))}});
-    MockModelInstanceWithRTMap mockModelInstance(*ieCore, inputRtMap, outputRtMap);
+    MockModelInstanceWithRTMap mockModelInstance(*ieCore, executionEngine, inputRtMap, outputRtMap);
     auto status = mockModelInstance.loadModel(DUMMY_MODEL_CONFIG);
     ASSERT_EQ(status, ovms::StatusCode::MODEL_NOT_LOADED) << status.string();
 }
 
 class MockModelInstanceThrowingFileNotFoundForLoadingCNN : public ovms::ModelInstance {
 public:
-    MockModelInstanceThrowingFileNotFoundForLoadingCNN(ov::Core& ieCore) :
-        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore) {}
+    MockModelInstanceThrowingFileNotFoundForLoadingCNN(ov::Core& ieCore, ovms::ExecutionEngine& executionEngine) :
+        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore, executionEngine) {}
 
 protected:
     std::shared_ptr<ov::Model> loadOVModelPtr(const std::string& modelFile) override {
@@ -335,15 +338,15 @@ protected:
 
 TEST_F(TestLoadModel, CheckIfOVNonExistingXMLFileErrorIsCatched) {
     // Check if handling file removal after file existence was checked
-    MockModelInstanceThrowingFileNotFoundForLoadingCNN mockModelInstance(*ieCore);
+    MockModelInstanceThrowingFileNotFoundForLoadingCNN mockModelInstance(*ieCore, executionEngine);
     auto status = mockModelInstance.loadModel(DUMMY_MODEL_CONFIG);
     EXPECT_EQ(status, ovms::StatusCode::INTERNAL_ERROR) << status.string();
 }
 
 class MockModelInstanceThrowingFileNotFoundForLoadingCompiledModel : public ovms::ModelInstance {
 public:
-    MockModelInstanceThrowingFileNotFoundForLoadingCompiledModel(ov::Core& ieCore) :
-        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore) {}
+    MockModelInstanceThrowingFileNotFoundForLoadingCompiledModel(ov::Core& ieCore, ovms::ExecutionEngine& executionEngine) :
+        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore, executionEngine) {}
 
 protected:
     void loadCompiledModelPtr(const ovms::plugin_config_t& pluginConfig) override {
@@ -353,13 +356,13 @@ protected:
 
 TEST_F(TestLoadModel, CheckIfOVNonExistingBinFileErrorIsCatched) {
     // Check if handling file removal after file existence was checked
-    MockModelInstanceThrowingFileNotFoundForLoadingCompiledModel mockModelInstance(*ieCore);
+    MockModelInstanceThrowingFileNotFoundForLoadingCompiledModel mockModelInstance(*ieCore, executionEngine);
     auto status = mockModelInstance.loadModel(DUMMY_MODEL_CONFIG);
     EXPECT_EQ(status, ovms::StatusCode::CANNOT_COMPILE_MODEL_INTO_TARGET_DEVICE) << status.string();
 }
 
 TEST_F(TestLoadModel, CheckIfNonExistingXmlFileReturnsFileInvalid) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
 
     const std::string modelPath = directoryPath + "/test_load_model";
     std::filesystem::create_directories(modelPath);
@@ -402,6 +405,7 @@ protected:
     };
 
     ovms::ModelConfig config;
+    ovms::ExecutionEngine executionEngine;
     std::unique_ptr<ov::Core> ieCore;
     void SetUp() {
         ieCore = std::make_unique<ov::Core>();
@@ -421,7 +425,7 @@ protected:
 TEST_F(TestLoadModelWithRemoteTensorFactoriesSucceeds, OpenCL_CheckIfLoadingSucceedsForGPU) {
     SKIP_AND_EXIT_IF_NO_GPU();
     this->config.setTargetDevice("GPU");
-    ModelInstanceWithContext modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ModelInstanceWithContext modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     auto status = modelInstance.loadModel(config);
     ASSERT_EQ(status, ovms::StatusCode::OK) << status.string();
     EXPECT_EQ(modelInstance.getStatus().getState(), ovms::ModelVersionState::AVAILABLE);
@@ -459,7 +463,7 @@ TEST_F(TestLoadModelWithRemoteTensorFactoriesSucceeds, OpenCL_CheckIfLoadingSucc
 TEST_F(TestLoadModelWithRemoteTensorFactoriesSucceeds, ReloadFromGPUToCPUClearsContexts) {
     SKIP_AND_EXIT_IF_NO_GPU();
     this->config.setTargetDevice("GPU");
-    ModelInstanceWithContext modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ModelInstanceWithContext modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     auto status = modelInstance.loadModel(config);
     ASSERT_EQ(status, ovms::StatusCode::OK) << status.string();
 
@@ -480,19 +484,19 @@ TEST_F(TestLoadModelWithRemoteTensorFactoriesSucceeds, ReloadFromGPUToCPUClearsC
 TEST_F(TestLoadModelWithRemoteTensorFactoriesSucceeds, OpenCL_CheckIfLoadingSucceedsForHeteroCPUGPU) {
     SKIP_AND_EXIT_IF_NO_GPU();
     this->config.setTargetDevice("HETERO:GPU,CPU");
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     auto status = modelInstance.loadModel(config);
     EXPECT_EQ(status, ovms::StatusCode::OK) << status.string();
 }
 TEST_F(TestLoadModelWithRemoteTensorFactoriesSucceeds, CheckIfLoadingSucceedsForAutoCPUGPU) {
     this->config.setTargetDevice("AUTO");
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     auto status = modelInstance.loadModel(config);
     EXPECT_EQ(status, ovms::StatusCode::OK) << status.string();
 }
 
 TEST_F(TestLoadModel, CheckIfNonExistingBinFileReturnsFileInvalid) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
 
     const std::string modelPath = directoryPath + "/test_load_model";
     std::filesystem::create_directories(modelPath);
@@ -524,7 +528,7 @@ TEST_F(TestLoadModel, CheckIfNonExistingBinFileReturnsFileInvalid) {
 }
 
 TEST_F(TestLoadModel, CheckMultipleFormatsHandling) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
 
     const std::string modelPath = directoryPath + "/test_multiple_models";
     std::filesystem::create_directories(modelPath);
@@ -571,7 +575,7 @@ TEST_F(TestLoadModel, CheckMultipleFormatsHandling) {
 }
 
 TEST_F(TestLoadModel, CheckSavedModelHandling) {
-    ovms::ModelInstance modelInstance("saved-model", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("saved-model", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
 
     const std::string modelPath = directoryPath + "/test_saved_model";
     std::filesystem::create_directories(modelPath);
@@ -605,7 +609,7 @@ TEST_F(TestLoadModel, CheckSavedModelHandling) {
 }
 
 TEST_F(TestLoadModel, CheckTFModelHandling) {
-    ovms::ModelInstance modelInstance("tf", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("tf", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
 
     const std::string modelPath = directoryPath + "/test_tf";
     std::filesystem::create_directories(modelPath);
@@ -639,7 +643,7 @@ TEST_F(TestLoadModel, CheckTFModelHandling) {
 }
 
 TEST_F(TestLoadModel, CheckONNXModelHandling) {
-    ovms::ModelInstance modelInstance("onnx", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("onnx", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
 
     const std::string modelPath = directoryPath + "/test_onnx";
     std::filesystem::create_directories(modelPath);
@@ -674,7 +678,7 @@ TEST_F(TestLoadModel, CheckONNXModelHandling) {
 
 TEST_F(TestLoadModel, CheckTFLiteModelHandling) {
     GTEST_SKIP() << "Skipping invalid TFLite format test";
-    ovms::ModelInstance modelInstance("tflite", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("tflite", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     const std::string modelPath = directoryPath + "/test_tflite";
     std::filesystem::create_directories(modelPath);
     ovms::model_version_t version = 1;
@@ -703,7 +707,7 @@ TEST_F(TestLoadModel, CheckTFLiteModelHandling) {
 }
 
 TEST_F(TestLoadModel, StringLoad) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     EXPECT_EQ(modelInstance.loadModel(NATIVE_STRING_MODEL_CONFIG), ovms::StatusCode::OK);
     EXPECT_EQ(ovms::ModelVersionState::AVAILABLE, modelInstance.getStatus().getState());
     ASSERT_EQ(modelInstance.getInputsInfo().size(), 1);
@@ -713,13 +717,13 @@ TEST_F(TestLoadModel, StringLoad) {
 }
 
 TEST_F(TestLoadModel, SuccessfulLoad) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     EXPECT_EQ(modelInstance.loadModel(DUMMY_MODEL_CONFIG), ovms::StatusCode::OK);
     EXPECT_EQ(ovms::ModelVersionState::AVAILABLE, modelInstance.getStatus().getState());
 }
 
 TEST_F(TestLoadModel, UnSuccessfulLoadWhenNireqTooHigh) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     auto config = DUMMY_MODEL_CONFIG;
     config.setNireq(100000 + 1);
     EXPECT_EQ(modelInstance.loadModel(config), ovms::StatusCode::INVALID_NIREQ);
@@ -727,7 +731,7 @@ TEST_F(TestLoadModel, UnSuccessfulLoadWhenNireqTooHigh) {
 }
 
 TEST_F(TestLoadModel, UnSuccessfulLoadWhenLayoutIncorrect) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     auto config = DUMMY_MODEL_CONFIG;
     config.parseLayoutParameter("nchw:nc");
     EXPECT_EQ(modelInstance.loadModel(config), ovms::StatusCode::MODEL_NOT_LOADED);
@@ -735,7 +739,7 @@ TEST_F(TestLoadModel, UnSuccessfulLoadWhenLayoutIncorrect) {
 }
 
 TEST_F(TestLoadModel, UnSuccessfulLoadWhenInputLayoutIncompatible) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     auto config = DUMMY_MODEL_CONFIG;
     config.parseLayoutParameter("{\"b\":\"nchw\"}");
     EXPECT_EQ(modelInstance.loadModel(config), ovms::StatusCode::MODEL_NOT_LOADED);
@@ -743,7 +747,7 @@ TEST_F(TestLoadModel, UnSuccessfulLoadWhenInputLayoutIncompatible) {
 }
 
 TEST_F(TestLoadModel, UnSuccessfulLoadWhenOutputLayoutIncompatible) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     auto config = DUMMY_MODEL_CONFIG;
     config.parseLayoutParameter("{\"a\":\"nchw\"}");
     EXPECT_EQ(modelInstance.loadModel(config), ovms::StatusCode::MODEL_NOT_LOADED);
@@ -751,7 +755,7 @@ TEST_F(TestLoadModel, UnSuccessfulLoadWhenOutputLayoutIncompatible) {
 }
 
 TEST_F(TestLoadModel, SuccessfulLoadDummyAllDimensionsAny) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ovms::ModelConfig config = DUMMY_MODEL_CONFIG;
     config.setBatchingParams("");
     ASSERT_EQ(config.parseShapeParameter("(-1,-1)"), ovms::StatusCode::OK);
@@ -763,7 +767,7 @@ TEST_F(TestLoadModel, SuccessfulLoadDummyAllDimensionsAny) {
 }
 
 TEST_F(TestLoadModel, SuccessfulLoadDummyDimensionRanges) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ovms::ModelConfig config = DUMMY_MODEL_CONFIG;
     config.setBatchingParams("");
     ASSERT_EQ(config.parseShapeParameter("(20:30,40:50)"), ovms::StatusCode::OK);
@@ -779,7 +783,7 @@ TEST_F(TestLoadModel, CorrectNumberOfStreamsSet) {
 #if defined(_WIN32)
     GTEST_SKIP();
 #endif
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ovms::ModelConfig config = DUMMY_MODEL_CONFIG;
     config.setPluginConfig({{"NUM_STREAMS", "4"}});
     ASSERT_EQ(modelInstance.loadModel(config), ovms::StatusCode::OK);
@@ -788,7 +792,7 @@ TEST_F(TestLoadModel, CorrectNumberOfStreamsSet) {
 }
 
 TEST_F(TestLoadModel, ScalarModelWithBatchSetToFixed) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ovms::ModelConfig config = SCALAR_MODEL_CONFIG;
     config.setBatchingParams("3");
     ASSERT_EQ(modelInstance.loadModel(config), ovms::StatusCode::MODEL_NOT_LOADED);
@@ -796,7 +800,7 @@ TEST_F(TestLoadModel, ScalarModelWithBatchSetToFixed) {
 }
 
 TEST_F(TestLoadModel, ScalarModelWithBatchSetToAuto) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ovms::ModelConfig config = SCALAR_MODEL_CONFIG;
     config.setBatchingParams("auto");
     ASSERT_EQ(modelInstance.loadModel(config), ovms::StatusCode::MODEL_WITH_SCALAR_AUTO_UNSUPPORTED);
@@ -824,7 +828,7 @@ protected:
 };
 
 TEST_F(TestLoadModelWithMapping, SuccessfulLoad) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
 
     ovms::ShapeInfo inputShape{ovms::FIXED, {1, 20}};
     shapeMap["input"] = inputShape;
@@ -842,7 +846,7 @@ TEST_F(TestLoadModelWithMapping, SuccessfulLoad) {
 }
 
 TEST_F(TestLoadModelWithMapping, SuccessfulLoadBytesEncoded) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
 
     ovms::ShapeInfo inputShape{ovms::FIXED, {1, 20}};
     shapeMap["input"] = inputShape;
@@ -861,7 +865,7 @@ TEST_F(TestLoadModelWithMapping, SuccessfulLoadBytesEncoded) {
 }
 
 TEST_F(TestLoadModelWithMapping, SuccessfulLoadChangingModelLayout) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
 
     layouts["input"] = ovms::LayoutConfiguration{"CN", "NC"};
     layouts["output"] = ovms::LayoutConfiguration{"CN", "NC"};
@@ -874,7 +878,7 @@ TEST_F(TestLoadModelWithMapping, SuccessfulLoadChangingModelLayout) {
 }
 
 TEST_F(TestLoadModelWithMapping, UnSuccessfulLoadOldInputShapeName) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
 
     ovms::ShapeInfo inputShape{ovms::FIXED, {1, 20}};
     shapeMap["b"] = inputShape;
@@ -889,7 +893,7 @@ TEST_F(TestLoadModelWithMapping, UnSuccessfulLoadOldInputShapeName) {
 }
 
 TEST_F(TestLoadModelWithMapping, UnSuccessfulLoadOldInputLayoutName) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
 
     ovms::ShapeInfo inputShape{ovms::FIXED, {1, 20}};
     shapeMap["input"] = inputShape;
@@ -904,7 +908,7 @@ TEST_F(TestLoadModelWithMapping, UnSuccessfulLoadOldInputLayoutName) {
 }
 
 TEST_F(TestLoadModelWithMapping, UnSuccessfulLoadOldOutputLayoutName) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
 
     ovms::ShapeInfo inputShape{ovms::FIXED, {1, 20}};
     shapeMap["input"] = inputShape;
@@ -920,6 +924,7 @@ TEST_F(TestLoadModelWithMapping, UnSuccessfulLoadOldOutputLayoutName) {
 
 class TestReloadModel : public ::testing::Test {
 protected:
+    ovms::ExecutionEngine executionEngine;
     std::unique_ptr<ov::Core> ieCore;
     void SetUp() {
         ieCore = std::make_unique<ov::Core>();
@@ -927,14 +932,14 @@ protected:
 };
 
 TEST_F(TestReloadModel, SuccessfulReloadFromAlreadyLoaded) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ASSERT_TRUE(modelInstance.loadModel(DUMMY_MODEL_CONFIG).ok());
     EXPECT_TRUE(modelInstance.reloadModel(DUMMY_MODEL_CONFIG).ok());
     EXPECT_EQ(ovms::ModelVersionState::AVAILABLE, modelInstance.getStatus().getState());
 }
 
 TEST_F(TestReloadModel, SuccessfulReloadFromAlreadyLoadedWithChangedModelMapping) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ovms::ModelConfig config = DUMMY_MODEL_CONFIG;
     ASSERT_TRUE(modelInstance.loadModel(config).ok());
     ovms::mapping_config_t mappingOutputs{{"a", "output"}};
@@ -958,7 +963,7 @@ TEST_F(TestReloadModel, SuccessfulReloadFromAlreadyLoadedWithChangedModelMapping
 }
 
 TEST_F(TestReloadModel, SuccessfulReloadFromAlreadyUnloaded) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ASSERT_TRUE(modelInstance.loadModel(DUMMY_MODEL_CONFIG).ok());
     modelInstance.retireModel();
     ASSERT_EQ(ovms::ModelVersionState::END, modelInstance.getStatus().getState());
@@ -967,7 +972,7 @@ TEST_F(TestReloadModel, SuccessfulReloadFromAlreadyUnloaded) {
 }
 
 TEST_F(TestReloadModel, SuccessfulReloadFromAlreadyLoadedWithNewBatchSize) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ovms::ModelConfig config = DUMMY_MODEL_CONFIG;
     config.setBatchSize(1);
     ASSERT_EQ(modelInstance.loadModel(config), ovms::StatusCode::OK);
@@ -979,7 +984,7 @@ TEST_F(TestReloadModel, SuccessfulReloadFromAlreadyLoadedWithNewBatchSize) {
 }
 
 TEST_F(TestReloadModel, ReloadWithIncorrectLayoutAndThenFix) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ovms::ModelConfig config = DUMMY_MODEL_CONFIG;
     ASSERT_EQ(config.parseLayoutParameter("nchw:nc"), ovms::StatusCode::OK);
     ASSERT_EQ(modelInstance.loadModel(config), ovms::StatusCode::MODEL_NOT_LOADED);
@@ -990,7 +995,7 @@ TEST_F(TestReloadModel, ReloadWithIncorrectLayoutAndThenFix) {
 }
 
 TEST_F(TestReloadModel, SuccessfulReloadFromAlreadyLoadedWithNewShape) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ovms::ModelConfig config = DUMMY_MODEL_CONFIG;
     config.parseShapeParameter("{\"b\": \"auto\"}");
     std::map<std::string, ovms::shape_t> requestShapes = {{"b", {2, 10}}};
@@ -1002,7 +1007,7 @@ TEST_F(TestReloadModel, SuccessfulReloadFromAlreadyLoadedWithNewShape) {
 }
 
 TEST_F(TestReloadModel, SuccessfulReloadFromAlreadyUnloadedWithNewBatchSize) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ovms::ModelConfig config = DUMMY_MODEL_CONFIG;
     config.setBatchSize(1);
     ASSERT_EQ(modelInstance.loadModel(config), ovms::StatusCode::OK);
@@ -1016,7 +1021,7 @@ TEST_F(TestReloadModel, SuccessfulReloadFromAlreadyUnloadedWithNewBatchSize) {
 }
 
 TEST_F(TestReloadModel, SuccessfulReloadFromAlreadyUnloadedWithNewShape) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     ovms::ModelConfig config = DUMMY_MODEL_CONFIG;
     config.parseShapeParameter("auto");
     std::map<std::string, ovms::shape_t> requestShapes = {{"b", {2, 10}}};
@@ -1050,7 +1055,7 @@ protected:
 };
 
 TEST_F(TestReloadModelWithMapping, SuccessfulReload) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
 
     EXPECT_EQ(modelInstance.loadModel(config), ovms::StatusCode::OK);
     EXPECT_EQ(ovms::ModelVersionState::AVAILABLE, modelInstance.getStatus().getState());
@@ -1068,7 +1073,7 @@ TEST_F(TestReloadModelWithMapping, SuccessfulReload) {
 }
 
 TEST_F(TestReloadModelWithMapping, UnSuccessfulReloadOldInputShapeName) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
 
     EXPECT_EQ(modelInstance.loadModel(config), ovms::StatusCode::OK);
     EXPECT_EQ(ovms::ModelVersionState::AVAILABLE, modelInstance.getStatus().getState());
@@ -1086,7 +1091,7 @@ TEST_F(TestReloadModelWithMapping, UnSuccessfulReloadOldInputShapeName) {
 }
 
 TEST_F(TestReloadModelWithMapping, UnSuccessfulReloadOldInputLayoutName) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
 
     EXPECT_EQ(modelInstance.loadModel(config), ovms::StatusCode::OK);
     EXPECT_EQ(ovms::ModelVersionState::AVAILABLE, modelInstance.getStatus().getState());
@@ -1104,7 +1109,7 @@ TEST_F(TestReloadModelWithMapping, UnSuccessfulReloadOldInputLayoutName) {
 }
 
 TEST_F(TestReloadModelWithMapping, UnSuccessfulReloadOldOutputLayoutName) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
 
     EXPECT_EQ(modelInstance.loadModel(config), ovms::StatusCode::OK);
     EXPECT_EQ(ovms::ModelVersionState::AVAILABLE, modelInstance.getStatus().getState());
@@ -1122,7 +1127,7 @@ TEST_F(TestReloadModelWithMapping, UnSuccessfulReloadOldOutputLayoutName) {
 }
 
 TEST_F(TestReloadModelWithMapping, ReloadMultipleTimes) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
 
     // initial load
     EXPECT_EQ(modelInstance.loadModel(config), ovms::StatusCode::OK);

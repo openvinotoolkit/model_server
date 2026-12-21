@@ -78,7 +78,7 @@ const std::string DEFAULT_MODEL_CACHE_DIRECTORY = "c:\\Intel\\openvino_cache";
 #elif __linux__
 const std::string DEFAULT_MODEL_CACHE_DIRECTORY = "/opt/cache";
 #endif
-ModelManager::ModelManager(const std::string& modelCacheDirectory, MetricRegistry* registry, ExecutionEngine* executionEngine) :
+ModelManager::ModelManager(ExecutionEngine& executionEngine, const std::string& modelCacheDirectory, MetricRegistry* registry) :
     loadingQueue(std::make_unique<ServableLoadingQueue>()),
 #if (MEDIAPIPE_DISABLE == 0)
     mediapipeFactory(std::make_unique<MediapipeRuntimeApi>(executionEngine)),

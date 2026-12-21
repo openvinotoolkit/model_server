@@ -50,11 +50,7 @@ enum : unsigned int {
     TIMER_END
 };
 inline DeviceExecutionRegistry::AdmissionGuard acquireExecutionAdmission(ModelInstance& instance) {
-    ExecutionEngine* engine = instance.getExecutionEngine();
-    if (engine == nullptr) {
-        return {};
-    }
-    return engine->deviceExecutionRegistry.acquire(instance.getTargetDevice(), instance.getModelConfig().getExecutionPriority());
+    return instance.getExecutionEngine().deviceExecutionRegistry.acquire(instance.getTargetDevice(), instance.getModelConfig().getExecutionPriority());
 }
 template <typename RequestType, typename ResponseType>
 Status modelInferAsync(ModelInstance& instance, const RequestType* request,

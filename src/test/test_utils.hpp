@@ -467,10 +467,18 @@ inline ovms::ModelConfig createValidationModelConfig(std::string name = "dummy",
     return modelConfig;
 }
 
+// Base-from-member: inherit first so the engine is constructed before and destroyed after the class using it.
+struct TestExecutionEngineHolder {
+    ovms::ExecutionEngine testExecutionEngine;
+    explicit TestExecutionEngineHolder(ovms::PythonBackend* pythonBackend = nullptr) {
+        testExecutionEngine.pythonBackend = pythonBackend;
+    }
+};
+
 class MockedMetadataModelIns : public ovms::ModelInstance {
 public:
-    MockedMetadataModelIns(ov::Core& ieCore) :
-        ModelInstance("UNUSED_NAME", 42, ieCore) {}
+    MockedMetadataModelIns(ov::Core& ieCore, ovms::ExecutionEngine& executionEngine) :
+        ModelInstance("UNUSED_NAME", 42, ieCore, executionEngine) {}
     MOCK_METHOD(const ovms::tensor_map_t&, getInputsInfo, (), (const, override));
     MOCK_METHOD(const ovms::tensor_map_t&, getOutputsInfo, (), (const, override));
     MOCK_METHOD(std::optional<ovms::Dimension>, getBatchSize, (), (const, override));
@@ -766,15 +774,7 @@ void checkBuffers(const T* expected, const T* actual, size_t bufferSize) {
 }
 
 #if (MEDIAPIPE_DISABLE == 0)
-// Base-from-member: the engine must be constructed before and destroyed after the graph definition.
-struct DummyMediapipeGraphDefinitionEngineHolder {
-    ovms::ExecutionEngine testExecutionEngine;
-    explicit DummyMediapipeGraphDefinitionEngineHolder(ovms::PythonBackend* pythonBackend) {
-        testExecutionEngine.pythonBackend = pythonBackend;
-    }
-};
-
-class DummyMediapipeGraphDefinition : private DummyMediapipeGraphDefinitionEngineHolder, public ovms::MediapipeGraphDefinition {
+class DummyMediapipeGraphDefinition : private TestExecutionEngineHolder, public ovms::MediapipeGraphDefinition {
 public:
     std::string inputConfig;
     ovms::PythonNodeResources* getPythonNodeResources(const std::string& nodeName) {
@@ -826,8 +826,8 @@ public:
         ovms::PythonBackend* pythonBackend = nullptr,
         bool lazyLoad = false,
         const ovms::MetricProvider* metrics = nullptr) :
-        DummyMediapipeGraphDefinitionEngineHolder(pythonBackend),
-        ovms::MediapipeGraphDefinition(name, config, metrics, &testExecutionEngine, lazyLoad) {
+        TestExecutionEngineHolder(pythonBackend),
+        ovms::MediapipeGraphDefinition(name, testExecutionEngine, config, metrics, lazyLoad) {
         this->inputConfig = inputConfig;
     }
 

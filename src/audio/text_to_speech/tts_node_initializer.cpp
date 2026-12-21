@@ -41,8 +41,8 @@ public:
         const std::string& basePath,
         GraphSidePackets& sidePackets,
         GraphMetadata& /*metadata*/,
-        ExecutionEngine* /*executionEngine*/,
         const MetricProvider* /*metrics*/,
+        ExecutionEngine& /*executionEngine*/,
         int32_t /*executionPriority*/) override {
         auto& ttsServableMap = sidePackets.ttsServableMap;
         if (!nodeConfig.node_options().size()) {

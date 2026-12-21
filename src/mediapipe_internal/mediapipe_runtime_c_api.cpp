@@ -66,7 +66,11 @@ ovms::Status processConfigInternal(ovms::MediapipeFactory* factory,
 
 extern "C" MEDIAPIPE_RUNTIME_EXPORT void* OVMS_MPFactoryCreate(void* executionEngine) {
     ovms::initialize_named_loggers_from_default();
-    auto* factory = new ovms::MediapipeFactory(static_cast<ovms::ExecutionEngine*>(executionEngine));
+    if (executionEngine == nullptr) {
+        gLastError = "Invalid arguments for OVMS_MPFactoryCreate";
+        return nullptr;
+    }
+    auto* factory = new ovms::MediapipeFactory(*static_cast<ovms::ExecutionEngine*>(executionEngine));
     return static_cast<void*>(factory);
 }
 

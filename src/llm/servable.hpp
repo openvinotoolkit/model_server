@@ -229,7 +229,7 @@ struct GenAiServableProperties {
     std::optional<bool> reasoningTagsAreSpecialTokens;
     std::string device;
     int32_t executionPriority = DEFAULT_EXECUTION_PRIORITY;
-    // nullptr disables device execution priority scheduling.
+    // Always set by initializeGenAiServable().
     ExecutionEngine* executionEngine = nullptr;
     ov::AnyMap pluginConfig;
     ov::AnyMap tokenizerPluginConfig;

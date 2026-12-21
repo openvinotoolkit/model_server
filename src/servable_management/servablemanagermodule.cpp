@@ -29,7 +29,7 @@ namespace ovms {
 
 ServableManagerModule::ServableManagerModule(ovms::Server& ovmsServer) {
     if (auto metricsModule = dynamic_cast<const MetricModule*>(ovmsServer.getModule(METRICS_MODULE_NAME))) {
-        this->servableManager = std::make_unique<ModelManager>("", &metricsModule->getRegistry(), &ovmsServer.getExecutionEngine());
+        this->servableManager = std::make_unique<ModelManager>(ovmsServer.getExecutionEngine(), "", &metricsModule->getRegistry());
     } else {
         const char* message = "Tried to create servable manager module without metrics module";
         SPDLOG_ERROR(message);

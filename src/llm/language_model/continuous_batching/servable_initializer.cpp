@@ -329,8 +329,8 @@ Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiSe
         properties->schedulerConfig.cache_size == 0,
         properties->metricReporter,
         properties->device,
-        properties->executionPriority,
-        properties->executionEngine);
+        *properties->executionEngine,
+        properties->executionPriority);
 
     return StatusCode::OK;
 }

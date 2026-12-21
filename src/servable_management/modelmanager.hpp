@@ -73,7 +73,7 @@ public:
     /**
      * @brief A default constructor is private
      */
-    ModelManager(const std::string& modelCacheDirectory = "", MetricRegistry* registry = nullptr, ExecutionEngine* executionEngine = nullptr);
+    ModelManager(ExecutionEngine& executionEngine, const std::string& modelCacheDirectory = "", MetricRegistry* registry = nullptr);
 
 protected:
     void logPluginConfiguration();
@@ -199,6 +199,7 @@ protected:
 
 protected:
     std::unique_ptr<ServableGroupManager> servableGroupManager;
+    ExecutionEngine& getExecutionEngine() { return executionEngine; }
 
 private:
     const std::vector<std::string> getNamesOfAvailableModels() const;
@@ -218,7 +219,7 @@ private:
 
     MetricRegistry* metricRegistry;
 
-    ExecutionEngine* executionEngine;
+    ExecutionEngine& executionEngine;
     /**
      * @brief Mutex for blocking concurrent add & find of model
      */

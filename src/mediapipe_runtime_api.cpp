@@ -156,7 +156,7 @@ static void* resolveSymbol(HMODULE handle, const char* name) {
 }
 #endif
 
-MediapipeRuntimeApi::MediapipeRuntimeApi(ExecutionEngine* executionEngine) :
+MediapipeRuntimeApi::MediapipeRuntimeApi(ExecutionEngine& executionEngine) :
     api(std::make_unique<ApiSymbols>()) {
 #ifdef __linux__
     api->handle = loadMediapipeRuntimeLibrary();
@@ -211,7 +211,7 @@ MediapipeRuntimeApi::MediapipeRuntimeApi(ExecutionEngine* executionEngine) :
         api->configureLogging(config.logLevel().c_str(), config.logPath().c_str());
     }
 
-    api->factoryHandle = api->create(static_cast<void*>(executionEngine));
+    api->factoryHandle = api->create(static_cast<void*>(&executionEngine));
     if (api->factoryHandle == nullptr) {
         SPDLOG_ERROR("MediaPipe runtime API factory creation failed");
         return;

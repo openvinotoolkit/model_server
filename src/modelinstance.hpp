@@ -115,8 +115,7 @@ protected:
      */
     ov::Core& ieCore;
 
-    // nullptr disables device execution priority scheduling.
-    ExecutionEngine* executionEngine;
+    ExecutionEngine& executionEngine;
 
     /**
      * @brief OpenVINO Runtime Model object
@@ -398,14 +397,14 @@ public:
     /**
      * @brief A default constructor
      */
-    ModelInstance(const std::string& name, model_version_t version, ov::Core& ieCore, MetricRegistry* registry = nullptr, const MetricConfig* metricConfig = nullptr, ExecutionEngine* executionEngine = nullptr);
+    ModelInstance(const std::string& name, model_version_t version, ov::Core& ieCore, ExecutionEngine& executionEngine, MetricRegistry* registry = nullptr, const MetricConfig* metricConfig = nullptr);
 
     /**
      * @brief Destroy the Model Instance object
      */
     virtual ~ModelInstance();
 
-    ExecutionEngine* getExecutionEngine() const { return executionEngine; }
+    ExecutionEngine& getExecutionEngine() const { return executionEngine; }
 
     /**
      * @brief Increases predict requests usage count

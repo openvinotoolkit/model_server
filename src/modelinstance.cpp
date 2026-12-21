@@ -203,7 +203,7 @@ const uint32_t UNLOAD_AVAILABILITY_CHECKING_INTERVAL_MILLISECONDS = 10;
 ModelInstance::~ModelInstance() {
     retireModel();
 }
-ModelInstance::ModelInstance(const std::string& name, model_version_t version, ov::Core& ieCore, MetricRegistry* registry, const MetricConfig* metricConfig, ExecutionEngine* executionEngine) :
+ModelInstance::ModelInstance(const std::string& name, model_version_t version, ov::Core& ieCore, ExecutionEngine& executionEngine, MetricRegistry* registry, const MetricConfig* metricConfig) :
     Servable(name, version),
     ieCore(ieCore),
     executionEngine(executionEngine),

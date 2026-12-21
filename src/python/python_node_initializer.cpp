@@ -89,8 +89,8 @@ public:
         const std::string& basePath,
         GraphSidePackets& sidePackets,
         GraphMetadata& /*metadata*/,
-        ExecutionEngine* executionEngine,
         const MetricProvider* /*metrics*/,
+        ExecutionEngine& executionEngine,
         int32_t /*executionPriority*/) override {
         auto& pythonNodeResourcesMap = sidePackets.pythonNodeResourcesMap;
         if (!nodeConfig.node_options().size()) {
@@ -112,8 +112,7 @@ public:
             return StatusCode::PYTHON_NODE_FILE_STATE_INITIALIZATION_FAILED;
         }
         std::shared_ptr<PythonNodeResources> nodeResources = nullptr;
-        PythonBackend* pythonBackend = executionEngine ? executionEngine->pythonBackend : nullptr;
-        Status status = static_cast<StatusCode>(api->createNodeResources(toPythonNodeConfig(nodeConfig, basePath), pythonBackend, nodeResources));
+        Status status = static_cast<StatusCode>(api->createNodeResources(toPythonNodeConfig(nodeConfig, basePath), executionEngine.pythonBackend, nodeResources));
         if (nodeResources == nullptr || !status.ok()) {
             SPDLOG_ERROR("Failed to process python node graph {}", graphName);
             return status;

@@ -52,8 +52,8 @@ class HttpAsyncWriter;
 
 class MediapipeRuntimeApi {
 public:
-    // executionEngine must outlive this object; nullptr when no graphs are served.
-    explicit MediapipeRuntimeApi(ExecutionEngine* executionEngine);
+    // executionEngine must outlive this object.
+    explicit MediapipeRuntimeApi(ExecutionEngine& executionEngine);
     ~MediapipeRuntimeApi();
 
     MediapipeRuntimeApi(const MediapipeRuntimeApi&) = delete;

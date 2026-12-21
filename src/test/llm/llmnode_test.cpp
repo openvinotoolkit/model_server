@@ -372,6 +372,8 @@ public:
     rapidjson::Document parsedResponse;
     ovms::HttpResponseComponents responseComponents;
     static std::shared_ptr<ov::genai::ContinuousBatchingPipeline> cbPipe;
+    // Declared before llmExecutorWrapper so it outlives it.
+    static inline ExecutionEngine executionEngine;
     static std::shared_ptr<LLMExecutorWrapper> llmExecutorWrapper;
     ov::genai::GenerationConfig config;
     std::vector<std::string> expectedMessages;
@@ -393,7 +395,7 @@ public:
             // Setting precision to f32 fails on SPR hosts - to be investigated
             // JsonParser::parsePluginConfig("{\"INFERENCE_PRECISION_HINT\":\"f32\"}", pluginConfig);
             cbPipe = std::make_shared<ov::genai::ContinuousBatchingPipeline>(getGenericFullPathForSrcTest("/ovms/src/test/llm_testing/mzeglars/dummy-cyclic-gpt2-ov"), schedulerConfig, device, pluginConfig, tokenizerPluginConfig);
-            llmExecutorWrapper = std::make_shared<LLMExecutorWrapper>(cbPipe);
+            llmExecutorWrapper = std::make_shared<LLMExecutorWrapper>(cbPipe, false, nullptr, "", executionEngine);
         } catch (const std::exception& e) {
             SPDLOG_ERROR("Error during llm node initialization for models_path exception: {}", e.what());
         } catch (...) {
@@ -5181,8 +5183,9 @@ void TestLLMNodeOptionsCheckDefault(std::string& modelsPath) {
     MetricConfig metricConfig;
     ASSERT_EQ(metricConfig.loadFromCLIString(true, METRIC_NAME_LLM_GENERATED_TOKENS), StatusCode::OK);
     auto metricReporter = std::make_shared<LLMMetricReporter>(&metricConfig, &registry, "model", "llm");
+    ExecutionEngine executionEngine;
     std::shared_ptr<GenAiServable> servable;
-    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), "", [&metricReporter]() { return metricReporter; }), StatusCode::OK);
+    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), "", [&metricReporter]() { return metricReporter; }, executionEngine), StatusCode::OK);
     auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
     ASSERT_EQ(properties->metricReporter, metricReporter);
     ASSERT_EQ(properties->schedulerConfig.max_num_batched_tokens, 256);
@@ -5244,8 +5247,9 @@ void LLMNodeOptionsCheckHalfDefault(std::string& modelsPath) {
     adjustConfigForTargetPlatform(testPbtxt);
     ::mediapipe::CalculatorGraphConfig config;
     ASSERT_TRUE(::google::protobuf::TextFormat::ParseFromString(testPbtxt, &config));
+    ExecutionEngine executionEngine;
     std::shared_ptr<GenAiServable> servable;
-    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), ""), StatusCode::OK);
+    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), "", std::nullopt, executionEngine), StatusCode::OK);
     auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
 
     ASSERT_EQ(properties->schedulerConfig.max_num_batched_tokens, 98);
@@ -5300,8 +5304,9 @@ void LLMNodeOptionsWrongPluginFormat(std::string& modelsPath) {
     adjustConfigForTargetPlatform(testPbtxt);
     ::mediapipe::CalculatorGraphConfig config;
     ASSERT_TRUE(::google::protobuf::TextFormat::ParseFromString(testPbtxt, &config));
+    ExecutionEngine executionEngine;
     std::shared_ptr<GenAiServable> servable;
-    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), ""), StatusCode::PLUGIN_CONFIG_WRONG_FORMAT);
+    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), "", std::nullopt, executionEngine), StatusCode::PLUGIN_CONFIG_WRONG_FORMAT);
 }
 TEST_F(LLMOptionsHttpTest, LLMNodeOptionsWrongPluginFormat) {
     LLMNodeOptionsWrongPluginFormat(modelsPath);
@@ -5349,8 +5354,9 @@ void LLMNodeOptionsCheckPluginConfig(std::string& modelsPath) {
     adjustConfigForTargetPlatform(testPbtxt);
     ::mediapipe::CalculatorGraphConfig config;
     ASSERT_TRUE(::google::protobuf::TextFormat::ParseFromString(testPbtxt, &config));
+    ExecutionEngine executionEngine;
     std::shared_ptr<GenAiServable> servable;
-    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), ""), StatusCode::OK);
+    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), "", std::nullopt, executionEngine), StatusCode::OK);
     auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
 
     // CPU default properties are added automatically; check only the user-specified entries.
@@ -5518,8 +5524,9 @@ void LLMNodeOptionsCacheDirPropagation(std::string& modelsPath) {
         adjustConfigForTargetPlatform(testPbtxt);
         ::mediapipe::CalculatorGraphConfig config;
         ASSERT_TRUE(::google::protobuf::TextFormat::ParseFromString(testPbtxt, &config));
+        ExecutionEngine executionEngine;
         std::shared_ptr<GenAiServable> servable;
-        ASSERT_EQ(initializeGenAiServable(servable, config.node(0), ""), StatusCode::OK);
+        ASSERT_EQ(initializeGenAiServable(servable, config.node(0), "", std::nullopt, executionEngine), StatusCode::OK);
         auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
         ASSERT_EQ(properties->pluginConfig.count("CACHE_DIR"), 1);
         ASSERT_EQ(properties->pluginConfig["CACHE_DIR"].as<std::string>(), globalCacheDir);
@@ -5565,8 +5572,9 @@ void LLMNodeOptionsCacheDirPropagation(std::string& modelsPath) {
         adjustConfigForTargetPlatform(testPbtxt);
         ::mediapipe::CalculatorGraphConfig config;
         ASSERT_TRUE(::google::protobuf::TextFormat::ParseFromString(testPbtxt, &config));
+        ExecutionEngine executionEngine;
         std::shared_ptr<GenAiServable> servable;
-        ASSERT_EQ(initializeGenAiServable(servable, config.node(0), ""), StatusCode::OK);
+        ASSERT_EQ(initializeGenAiServable(servable, config.node(0), "", std::nullopt, executionEngine), StatusCode::OK);
         auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
         ASSERT_EQ(properties->pluginConfig.count("CACHE_DIR"), 1);
         // The test harness may rewrite the path for the target platform, so match
@@ -5643,8 +5651,9 @@ TEST_F(LLMOptionsHttpTest, LLMNodeOptionsCacheDirWritesCacheArtifacts) {
     adjustConfigForTargetPlatform(testPbtxt);
     ::mediapipe::CalculatorGraphConfig config;
     ASSERT_TRUE(::google::protobuf::TextFormat::ParseFromString(testPbtxt, &config));
+    ExecutionEngine executionEngine;
     std::shared_ptr<GenAiServable> servable;
-    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), ""), StatusCode::OK);
+    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), "", std::nullopt, executionEngine), StatusCode::OK);
 
     bool foundCacheArtifact = false;
     for (const auto& entry : std::filesystem::recursive_directory_iterator(cacheDir)) {
@@ -5961,8 +5970,9 @@ void LLMModelsFromConfigJsonMultipleCacheDirPrecedence(std::string& modelsPath) 
         ASSERT_GT(config1.node_size(), 0) << "Model1 should have at least one node";
 
         // Initialize the servable and check its properties
+        ExecutionEngine executionEngine;
         std::shared_ptr<GenAiServable> servable1;
-        auto initStatus1 = initializeGenAiServable(servable1, config1.node(0), "model1_with_cache_dir");
+        auto initStatus1 = initializeGenAiServable(servable1, config1.node(0), "model1_with_cache_dir", std::nullopt, executionEngine);
         ASSERT_EQ(initStatus1, StatusCode::OK) << "Failed to initialize model1: " << initStatus1.string();
 
         auto properties1 = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable1->getProperties());
@@ -5984,8 +5994,9 @@ void LLMModelsFromConfigJsonMultipleCacheDirPrecedence(std::string& modelsPath) 
         ASSERT_GT(config2.node_size(), 0) << "Model2 should have at least one node";
 
         // Initialize the servable and check its properties
+        ExecutionEngine executionEngine;
         std::shared_ptr<GenAiServable> servable2;
-        auto initStatus2 = initializeGenAiServable(servable2, config2.node(0), "model2_without_cache_dir");
+        auto initStatus2 = initializeGenAiServable(servable2, config2.node(0), "model2_without_cache_dir", std::nullopt, executionEngine);
         ASSERT_EQ(initStatus2, StatusCode::OK) << "Failed to initialize model2: " << initStatus2.string();
 
         auto properties2 = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable2->getProperties());
@@ -6049,8 +6060,9 @@ void LLMNodeOptionsCheckNonDefault(std::string& modelsPath) {
     adjustConfigForTargetPlatform(testPbtxt);
     ::mediapipe::CalculatorGraphConfig config;
     ASSERT_TRUE(::google::protobuf::TextFormat::ParseFromString(testPbtxt, &config));
+    ExecutionEngine executionEngine;
     std::shared_ptr<GenAiServable> servable;
-    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), ""), StatusCode::OK);
+    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), "", std::nullopt, executionEngine), StatusCode::OK);
     auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
 
     ASSERT_EQ(properties->schedulerConfig.max_num_batched_tokens, 1024);
@@ -6114,8 +6126,9 @@ void LLMNodeOptionsCheckDefaultSparseAttentionConfig(std::string& modelsPath) {
     adjustConfigForTargetPlatform(testPbtxt);
     ::mediapipe::CalculatorGraphConfig config;
     ASSERT_TRUE(::google::protobuf::TextFormat::ParseFromString(testPbtxt, &config));
+    ExecutionEngine executionEngine;
     std::shared_ptr<GenAiServable> servable;
-    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), ""), StatusCode::OK);
+    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), "", std::nullopt, executionEngine), StatusCode::OK);
     auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
 
     ASSERT_EQ(properties->schedulerConfig.sparse_attention_config.mode, ov::genai::SparseAttentionMode::TRISHAPE);
@@ -6182,8 +6195,9 @@ void LLMNodeOptionsCheckNonDefaultSparseAttentionConfig(std::string& modelsPath)
     adjustConfigForTargetPlatform(testPbtxt);
     ::mediapipe::CalculatorGraphConfig config;
     ASSERT_TRUE(::google::protobuf::TextFormat::ParseFromString(testPbtxt, &config));
+    ExecutionEngine executionEngine;
     std::shared_ptr<GenAiServable> servable;
-    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), ""), StatusCode::OK);
+    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), "", std::nullopt, executionEngine), StatusCode::OK);
     auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
 
     ASSERT_EQ(properties->schedulerConfig.sparse_attention_config.mode, ov::genai::SparseAttentionMode::XATTENTION);
@@ -6246,8 +6260,9 @@ void LLMNodeOptionsCheckDefaultCacheEvictionConfig(std::string& modelsPath) {
     adjustConfigForTargetPlatform(testPbtxt);
     ::mediapipe::CalculatorGraphConfig config;
     ASSERT_TRUE(::google::protobuf::TextFormat::ParseFromString(testPbtxt, &config));
+    ExecutionEngine executionEngine;
     std::shared_ptr<GenAiServable> servable;
-    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), ""), StatusCode::OK);
+    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), "", std::nullopt, executionEngine), StatusCode::OK);
     auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
 
     ASSERT_EQ(properties->schedulerConfig.cache_eviction_config.aggregation_mode, ov::genai::AggregationMode::NORM_SUM);
@@ -6320,8 +6335,9 @@ void LLMNodeOptionsCheckNonDefaultCacheEvictionConfig(std::string& modelsPath) {
     adjustConfigForTargetPlatform(testPbtxt);
     ::mediapipe::CalculatorGraphConfig config;
     ASSERT_TRUE(::google::protobuf::TextFormat::ParseFromString(testPbtxt, &config));
+    ExecutionEngine executionEngine;
     std::shared_ptr<GenAiServable> servable;
-    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), ""), StatusCode::OK);
+    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), "", std::nullopt, executionEngine), StatusCode::OK);
     auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable->getProperties());
 
     ASSERT_EQ(properties->schedulerConfig.cache_eviction_config.aggregation_mode, ov::genai::AggregationMode::SUM);
@@ -6382,8 +6398,9 @@ TEST_F(LLMOptionsHttpTest, LLMNodeOptionsSpeculativeDecodingSanityCheck) {
     adjustConfigForTargetPlatform(testPbtxt);
     ::mediapipe::CalculatorGraphConfig config;
     ASSERT_TRUE(::google::protobuf::TextFormat::ParseFromString(testPbtxt, &config));
+    ExecutionEngine executionEngine;
     std::shared_ptr<GenAiServable> servable;
-    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), ""), StatusCode::OK);
+    ASSERT_EQ(initializeGenAiServable(servable, config.node(0), "", std::nullopt, executionEngine), StatusCode::OK);
 }
 
 TEST_F(LLMOptionsHttpTest, LegacyServableDraftModelsPathIsProcessedNotIgnored) {
@@ -6415,9 +6432,10 @@ TEST_F(LLMOptionsHttpTest, LegacyServableDraftModelsPathIsProcessedNotIgnored) {
     adjustConfigForTargetPlatform(testPbtxt);
     ::mediapipe::CalculatorGraphConfig config;
     ASSERT_TRUE(::google::protobuf::TextFormat::ParseFromString(testPbtxt, &config));
+    ExecutionEngine executionEngine;
     std::shared_ptr<GenAiServable> servable;
     // draft_models_path is now processed; a bad path must fail rather than be silently ignored
-    EXPECT_EQ(initializeGenAiServable(servable, config.node(0), ""), StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
+    EXPECT_EQ(initializeGenAiServable(servable, config.node(0), "", std::nullopt, executionEngine), StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
 }
 
 class GetPromptTokensString : public ::testing::Test {

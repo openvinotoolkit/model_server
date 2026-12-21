@@ -372,7 +372,7 @@ std::unique_ptr<Module> Server::createModule(const std::string& name) {
     if (name == CAPI_MODULE_NAME)
         return std::make_unique<CAPIModule>(*this);
     if (name == HF_MODEL_PULL_MODULE_NAME)
-        return std::make_unique<HfPullModelModule>();
+        return std::make_unique<HfPullModelModule>(*executionEngine);
     if (name == SERVABLES_CONFIG_MANAGER_MODULE_NAME)
         return std::make_unique<ServablesConfigManagerModule>();
     return nullptr;
@@ -434,7 +434,7 @@ Status Server::startModules(ovms::Config& config) {
         return status;
     }
     if (config.getServerSettings().serverMode == CONFIGURE_MODE) {
-        MediapipeRuntimeApi runtimeApi(nullptr);
+        MediapipeRuntimeApi runtimeApi(*executionEngine);
         HFSettingsImpl hfSettings = config.getServerSettings().hfSettings;
         std::string modelPath = config.modelPath();
         hfSettings.exportSettings.modelPath = ".";
@@ -497,7 +497,7 @@ Status Server::startModules(ovms::Config& config) {
     }
     if (config.getServerSettings().serverMode == IN_MEMORY_GRAPH_MODE) {
         // --task with --model_path: create graph in memory without HF download
-        MediapipeRuntimeApi runtimeApi(nullptr);
+        MediapipeRuntimeApi runtimeApi(*executionEngine);
         const auto& hfSettings = config.getServerSettings().hfSettings;
         std::string pbtxt;
         status = runtimeApi.createServableConfigInMemory(config.modelPath(), hfSettings, pbtxt);

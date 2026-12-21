@@ -41,8 +41,8 @@ public:
         const std::string& basePath,
         GraphSidePackets& sidePackets,
         GraphMetadata& metadata,
-        ExecutionEngine* executionEngine,
         const MetricProvider* metrics,
+        ExecutionEngine& executionEngine,
         int32_t executionPriority) = 0;
 };
 
