@@ -14,6 +14,10 @@
 // limitations under the License.
 //*****************************************************************************
 #include <fstream>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <functional>
 
 #pragma warning(push)
 #pragma warning(disable : 4005 4309 6001 6385 6386 6326 6011 6246 4456 6246)
@@ -90,24 +94,52 @@ static absl::Status checkClientDisconnected(const ovms::HttpPayload& payload, co
 class T2sCalculator : public CalculatorBase {
     static const std::string INPUT_TAG_NAME;
     static const std::string OUTPUT_TAG_NAME;
+    static const std::string LOOPBACK_TAG_NAME;
+
+    struct StreamState {
+        std::mutex mutex;
+        std::condition_variable changed;
+        std::deque<std::string> chunks;
+        std::shared_ptr<ovms::ClientConnection> client;
+        std::string error;
+        bool cancelled = false;
+        bool done = false;
+        bool producedAudio = false;
+    };
+
+    bool hasLoopback = false;
+    std::shared_ptr<StreamState> streamState;
+    std::thread streamThread;
 
 public:
+    ~T2sCalculator() override {
+        stopStreaming();
+    }
+
     static absl::Status GetContract(CalculatorContract* cc) {
         RET_CHECK(!cc->Inputs().GetTags().empty());
         RET_CHECK(!cc->Outputs().GetTags().empty());
         cc->Inputs().Tag(INPUT_TAG_NAME).Set<ovms::HttpPayload>();
+        if (cc->Inputs().HasTag(LOOPBACK_TAG_NAME)) {
+            cc->Inputs().Tag(LOOPBACK_TAG_NAME).Set<bool>();
+        }
         cc->InputSidePackets().Tag(TTS_SESSION_SIDE_PACKET_TAG).Set<TtsServableMap>();  // TODO: template?
         cc->Outputs().Tag(OUTPUT_TAG_NAME).Set<std::string>();
+        if (cc->Outputs().HasTag(LOOPBACK_TAG_NAME)) {
+            cc->Outputs().Tag(LOOPBACK_TAG_NAME).Set<bool>();
+        }
         return absl::OkStatus();
     }
 
     absl::Status Close(CalculatorContext* cc) final {
         SPDLOG_LOGGER_DEBUG(t2s_calculator_logger, "T2sCalculator [Node: {} ] Close", cc->NodeName());
+        stopStreaming();
         return absl::OkStatus();
     }
 
     absl::Status Open(CalculatorContext* cc) final {
         SPDLOG_LOGGER_DEBUG(t2s_calculator_logger, "T2sCalculator  [Node: {}] Open start", cc->NodeName());
+        hasLoopback = cc->Inputs().HasTag(LOOPBACK_TAG_NAME) && cc->Outputs().HasTag(LOOPBACK_TAG_NAME);
         const auto& calcOptions = cc->Options<T2sCalculatorOptions>();
         const float speedMin = calcOptions.speed_min();
         const float speedMax = calcOptions.speed_max();
@@ -121,6 +153,13 @@ public:
 
     absl::Status Process(CalculatorContext* cc) final {
         SPDLOG_LOGGER_DEBUG(t2s_calculator_logger, "T2sCalculator  [Node: {}] Process start", cc->NodeName());
+
+        if (hasLoopback && !cc->Inputs().Tag(LOOPBACK_TAG_NAME).IsEmpty()) {
+            return processStreamIteration(cc);
+        }
+        if (cc->Inputs().Tag(INPUT_TAG_NAME).IsEmpty()) {
+            return absl::OkStatus();
+        }
 
         TtsServableMap pipelinesMap = cc->InputSidePackets().Tag(TTS_SESSION_SIDE_PACKET_TAG).Get<TtsServableMap>();
         auto it = pipelinesMap.find(cc->NodeName());
@@ -145,8 +184,12 @@ public:
                     return absl::InvalidArgumentError("input field is not a string");
                 }
                 auto streamIt = payload.parsedJson->FindMember("stream_format");
-                if (streamIt != payload.parsedJson->MemberEnd()) {
-                    return absl::InvalidArgumentError("streaming is not supported");
+                const bool requestStreaming = streamIt != payload.parsedJson->MemberEnd();
+                if (requestStreaming && (!streamIt->value.IsString() || std::string_view(streamIt->value.GetString(), streamIt->value.GetStringLength()) != "audio")) {
+                    return absl::InvalidArgumentError("stream_format must be audio");
+                }
+                if (requestStreaming && !hasLoopback) {
+                    return absl::InvalidArgumentError("streaming is not supported for this graph configuration (LOOPBACK not configured)");
                 }
                 std::optional<std::string> voiceName;
                 auto voiceIt = payload.parsedJson->FindMember("voice");
@@ -164,7 +207,7 @@ public:
                     }
                     instructions = instructionsIt->value.GetString();
                 }
-                std::string language = "en-us";
+                std::string language = pipe->isQwen3 ? "" : "en-us";
                 auto languageIt = payload.parsedJson->FindMember("language");
                 if (languageIt != payload.parsedJson->MemberEnd()) {
                     if (!languageIt->value.IsString()) {
@@ -203,13 +246,18 @@ public:
                     }
                     responseFormat = requestedFormat.value();
                 }
+                if (requestStreaming && responseFormat != ovms::audio_utils::TextToSpeechResponseFormat::PCM) {
+                    return absl::InvalidArgumentError("streaming requires response_format pcm");
+                }
                 ov::genai::Text2SpeechDecodedResults generatedSpeech;
-                std::unique_lock lock(pipe->ttsPipelineMutex);
                 auto disconnectStatus = checkClientDisconnected(payload, cc->NodeName(), "before generation");
                 if (!disconnectStatus.ok())
                     return disconnectStatus;
                 const ov::Tensor* speakerEmbedding = nullptr;
-                ov::AnyMap properties{{"language", language}, {"speed", speed}};
+                ov::AnyMap properties{{"speed", speed}};
+                if (!language.empty()) {
+                    properties["language"] = language;
+                }
                 if (instructions.has_value()) {
                     properties["instruct"] = instructions.value();
                 }
@@ -224,6 +272,15 @@ public:
                         properties["speaker"] = resolveBuiltinSpeakerName(*pipe, voiceName.value());
                     }
                 }
+                if (requestStreaming) {
+                    startStreaming(pipe, payload, inputIt->value.GetString(), speakerEmbedding ? *speakerEmbedding : ov::Tensor(), std::move(properties));
+                    cc->Outputs().Tag(LOOPBACK_TAG_NAME).Add(new bool{true}, cc->InputTimestamp());
+                    return absl::OkStatus();
+                }
+                std::unique_lock lock(pipe->ttsPipelineMutex);
+                disconnectStatus = checkClientDisconnected(payload, cc->NodeName(), "before generation");
+                if (!disconnectStatus.ok())
+                    return disconnectStatus;
                 if (speakerEmbedding != nullptr) {
                     generatedSpeech = pipe->ttsPipeline->generate(inputIt->value.GetString(), *speakerEmbedding, properties);
                 } else {
@@ -263,10 +320,121 @@ public:
 
         return absl::OkStatus();
     }
+
+private:
+    void stopStreaming() {
+        if (streamState) {
+            {
+                std::lock_guard lock(streamState->mutex);
+                streamState->cancelled = true;
+            }
+            streamState->changed.notify_all();
+        }
+        if (streamThread.joinable()) {
+            streamThread.join();
+        }
+        streamState.reset();
+    }
+
+    void startStreaming(std::shared_ptr<ovms::TtsServable> pipe, const ovms::HttpPayload& payload,
+        std::string input, ov::Tensor speakerEmbedding, ov::AnyMap properties) {
+        stopStreaming();
+        streamState = std::make_shared<StreamState>();
+        streamState->client = payload.client;
+        auto state = streamState;
+        if (state->client) {
+            state->client->registerDisconnectionCallback([weakState = std::weak_ptr<StreamState>(state)]() {
+                if (auto state = weakState.lock()) {
+                    {
+                        std::lock_guard lock(state->mutex);
+                        state->cancelled = true;
+                    }
+                    state->changed.notify_all();
+                }
+            });
+        }
+        properties["speech_streamer"] = std::function<ov::genai::StreamingStatus(const ov::Tensor&)>([state](const ov::Tensor& audio) {
+            if (audio.get_size() == 0) {
+                std::lock_guard lock(state->mutex);
+                return state->cancelled || (state->client && state->client->isDisconnected()) ? ov::genai::StreamingStatus::CANCEL : ov::genai::StreamingStatus::RUNNING;
+            }
+            auto pcm = ovms::audio_utils::convertWaveformToPcm16(audio.get_size(), audio.data<const float>());
+            std::string chunk(reinterpret_cast<const char*>(pcm.data()), pcm.size() * sizeof(int16_t));
+            std::unique_lock lock(state->mutex);
+            state->changed.wait(lock, [&state] { return state->cancelled || state->chunks.size() < 2; });
+            if (state->cancelled || (state->client && state->client->isDisconnected())) {
+                return ov::genai::StreamingStatus::CANCEL;
+            }
+            if (!chunk.empty()) {
+                state->chunks.push_back(std::move(chunk));
+                state->producedAudio = true;
+                state->changed.notify_all();
+            }
+            return ov::genai::StreamingStatus::RUNNING;
+        });
+        streamThread = std::thread([state, pipe = std::move(pipe), input = std::move(input), speakerEmbedding = std::move(speakerEmbedding), properties = std::move(properties)]() {
+            std::string error;
+            try {
+                std::unique_lock pipelineLock(pipe->ttsPipelineMutex, std::defer_lock);
+                while (!pipelineLock.try_lock()) {
+                    std::unique_lock stateLock(state->mutex);
+                    if (state->changed.wait_for(stateLock, std::chrono::milliseconds(100), [&state] { return state->cancelled; })) {
+                        break;
+                    }
+                }
+                bool cancelled;
+                {
+                    std::lock_guard stateLock(state->mutex);
+                    cancelled = state->cancelled || (state->client && state->client->isDisconnected());
+                }
+                if (pipelineLock.owns_lock() && !cancelled) {
+                    pipe->ttsPipeline->generate(input, speakerEmbedding, properties);
+                }
+            } catch (const std::exception& exception) {
+                error = exception.what();
+            } catch (...) {
+                error = "Response generation failed";
+            }
+            {
+                std::lock_guard lock(state->mutex);
+                state->error = std::move(error);
+                state->done = true;
+            }
+            state->changed.notify_all();
+        });
+    }
+
+    absl::Status processStreamIteration(CalculatorContext* cc) {
+        if (!streamState) {
+            return absl::InternalError("TTS stream was not initialized");
+        }
+        std::unique_lock lock(streamState->mutex);
+        streamState->changed.wait(lock, [this] { return streamState->cancelled || streamState->done || !streamState->chunks.empty(); });
+        if (streamState->cancelled) {
+            return absl::CancelledError("Client disconnected");
+        }
+        if (!streamState->chunks.empty()) {
+            auto chunk = std::make_unique<std::string>(std::move(streamState->chunks.front()));
+            streamState->chunks.pop_front();
+            lock.unlock();
+            streamState->changed.notify_all();
+            cc->Outputs().Tag(OUTPUT_TAG_NAME).Add(chunk.release(), cc->InputTimestamp());
+            cc->Outputs().Tag(LOOPBACK_TAG_NAME).Add(new bool{true}, cc->InputTimestamp().NextAllowedInStream());
+            return absl::OkStatus();
+        }
+        if (!streamState->error.empty()) {
+            return absl::InvalidArgumentError(streamState->error);
+        }
+        if (!streamState->producedAudio) {
+            return absl::InvalidArgumentError("The TTS backend did not produce streaming audio");
+        }
+        return absl::OkStatus();
+    }
 };
 
 const std::string T2sCalculator::INPUT_TAG_NAME{"HTTP_REQUEST_PAYLOAD"};
 const std::string T2sCalculator::OUTPUT_TAG_NAME{"HTTP_RESPONSE_PAYLOAD"};
+const std::string T2sCalculator::LOOPBACK_TAG_NAME{"LOOPBACK"};
 
 REGISTER_CALCULATOR(T2sCalculator);
 
