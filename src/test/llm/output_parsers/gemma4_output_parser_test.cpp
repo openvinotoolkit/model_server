@@ -60,7 +60,7 @@ protected:
 
     void SetUp() override {
         // For Gemma4 model there is only tool parser available
-        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*gemma4Tokenizer, "gemma4", "gemma4", EMPTY_TOOLS_SCHEMA, ovms::test::detectedSpecialTagsContext(*gemma4Tokenizer, "gemma4", "gemma4"));
+        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*gemma4Tokenizer, ovms::test::detectedOutputParserSettings(*gemma4Tokenizer, "gemma4", "gemma4"), EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
     }
 
     void assertChunkEqual(const std::optional<ovms::Delta>& doc, const std::optional<std::string>& expectedDelta, const std::string& chunk) {
@@ -124,11 +124,10 @@ protected:
 };
 
 TEST_F(Gemma4OutputParserTest, ReasoningParserDetectedConfigUnchanged) {
-    ovms::ModelGenerationContext context;
-    context.reasoning.tagsAreSpecialTokens = hasSingleSpecialTokenTags(*gemma4Tokenizer, Gemma4ReasoningParser::getDefaultReasoningParsingConfig());
-    EXPECT_TRUE(*context.reasoning.tagsAreSpecialTokens);
-    Gemma4ReasoningParser parser(*gemma4Tokenizer, std::nullopt, context);
-    EXPECT_EQ(parser.getParsingConfig().tokenIdStartTags, (std::vector<std::string>{"<|channel>", "<|channel>thought"}));
+    OutputParserSettings settings;
+    settings.reasoningTagsAreSpecialTokens = hasSingleSpecialTokenTags(*gemma4Tokenizer, Gemma4ReasoningParser::getDefaultReasoningParsingConfig());
+    EXPECT_TRUE(*settings.reasoningTagsAreSpecialTokens);
+    Gemma4ReasoningParser parser(*gemma4Tokenizer, std::nullopt, ovms::ModelGenerationContext{}, settings);
     EXPECT_TRUE(parser.getParsingConfig().needsSpecialTokens);
     EXPECT_FALSE(parser.getParsingConfig().defaultDecodingWithSpecialTokens);
     EXPECT_EQ(parser.getResolvedStartTokenToTag().size(), 1u);
@@ -311,7 +310,7 @@ TEST_F(Gemma4OutputParserTest, PromptWithCompleteChannelHeaderStartsReasoningBod
     ASSERT_TRUE(context.reasoning.implicitStart);
     EXPECT_EQ(context.reasoning.begin, "<|channel>thought");
 
-    OutputParser parser(*gemma4Tokenizer, "gemma4", "gemma4", EMPTY_TOOLS_SCHEMA, context);
+    OutputParser parser(*gemma4Tokenizer, OutputParserSettings{"gemma4", "gemma4"}, EMPTY_TOOLS_SCHEMA, context);
     const auto delta = parser.parseChunk("The model is reasoning", {}, true, ov::genai::GenerationFinishReason::NONE);
     assertChunkEqual(delta, R"({"delta":{"reasoning_content":"The model is reasoning"}})", "The model is reasoning");
 }

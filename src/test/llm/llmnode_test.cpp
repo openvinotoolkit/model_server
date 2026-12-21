@@ -2029,7 +2029,7 @@ TEST_P(LLMFlowHttpTestParameterized, continuousBatchingParserFailureStopsGenerat
     std::optional<uint32_t> maxTokensLimit;
     ASSERT_EQ(apiHandler->parseRequest(maxTokensLimit, 0, std::nullopt), absl::OkStatus());
 
-    auto outputParser = std::make_shared<OutputParser>(tokenizer, "mistral", "", ToolsSchemas_t{}, ovms::ModelGenerationContext{});
+    auto outputParser = std::make_shared<OutputParser>(tokenizer, OutputParserSettings{"mistral", ""}, ToolsSchemas_t{}, ovms::ModelGenerationContext{});
     auto executionContext = std::make_shared<ContinuousBatchingServableExecutionContext>();
     executionContext->apiHandler = std::move(apiHandler);
     executionContext->generationHandle = generationHandle;

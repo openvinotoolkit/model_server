@@ -35,19 +35,18 @@
 namespace ovms {
 namespace test {
 
-// Mirrors the pipeline-initialization detection of special start tags for the given parsers.
-inline ModelGenerationContext detectedSpecialTagsContext(ov::genai::Tokenizer& tokenizer, const std::string& toolParserName, const std::string& reasoningParserName) {
-    ModelGenerationContext context;
+// Mirrors GenAiServableInitializer::selectOutputParsers detection of special tags for the given parsers.
+inline OutputParserSettings detectedOutputParserSettings(ov::genai::Tokenizer& tokenizer, const std::string& toolParserName, const std::string& reasoningParserName) {
+    OutputParserSettings settings;
+    settings.toolParserName = toolParserName;
+    settings.reasoningParserName = reasoningParserName;
     if (!toolParserName.empty()) {
-        context.tool.tagsAreSpecialTokens = hasSingleSpecialTokenTags(tokenizer, getDefaultToolParsingConfig(toolParserName));
+        settings.toolTagsAreSpecialTokens = hasSingleSpecialTokenTags(tokenizer, getDefaultToolParsingConfig(toolParserName));
     }
     if (!reasoningParserName.empty()) {
-        const bool toolParserNeedsSpecialTokens = !toolParserName.empty() &&
-                                                  (context.tool.tagsAreSpecialTokens.value_or(false) || getDefaultToolParsingConfig(toolParserName).needsSpecialTokens);
-        context.reasoning.tagsAreSpecialTokens = toolParserNeedsSpecialTokens ||
-                                                 hasSingleSpecialTokenTags(tokenizer, getDefaultReasoningParsingConfig(reasoningParserName));
+        settings.reasoningTagsAreSpecialTokens = hasSingleSpecialTokenTags(tokenizer, getDefaultReasoningParsingConfig(reasoningParserName));
     }
-    return context;
+    return settings;
 }
 
 // Serialize a Delta to a rapidjson::Document for use in test assertions that compare

@@ -185,7 +185,7 @@ public:
     absl::StatusOr<InputRequest> extractInputRequest();
 
     /** Constructs output parsers after generation setup and applies the detected prompt state. */
-    void initOutputParser(const ModelGenerationContext& generationContext, std::string contentParserName = {});
+    void initOutputParser(const ModelGenerationContext& generationContext, const OutputParserSettings& settings);
 
     // Verbose response configuration
     void enableVerboseResponse(const std::string& promptAfterTemplate) {

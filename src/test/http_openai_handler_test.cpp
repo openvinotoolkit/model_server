@@ -616,7 +616,7 @@ TEST_P(HttpOpenAIHandlerCommonParsingValidationTest, UserSpecialTokensPreference
     std::optional<uint32_t> maxModelLength;
     auto apiHandler = createHandler(endpoint(), "llama3");
     ASSERT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength), absl::OkStatus());
-    apiHandler->initOutputParser({});
+    apiHandler->initOutputParser({}, ovms::OutputParserSettings{"llama3", ""});
     auto outputParser = apiHandler->getOutputParser();
     ASSERT_NE(outputParser, nullptr);
 
@@ -643,7 +643,7 @@ TEST_P(HttpOpenAIHandlerCommonParsingValidationTest, ReasoningParserSpecialToken
     std::optional<uint32_t> maxModelLength;
     auto apiHandler = createHandler(endpoint(), "", "gemma4");
     ASSERT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength), absl::OkStatus());
-    apiHandler->initOutputParser({});
+    apiHandler->initOutputParser({}, ovms::OutputParserSettings{"", "gemma4"});
     auto outputParser = apiHandler->getOutputParser();
     ASSERT_NE(outputParser, nullptr);
 
@@ -898,7 +898,7 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ResponseFormatContinuesImpl
     EXPECT_TRUE(answer["json_schema"].HasMember("properties"));
     EXPECT_FALSE(answer["json_schema"].HasMember("schema"));
     EXPECT_EQ(apiHandler->getOutputParser(), nullptr);
-    apiHandler->initOutputParser(reasoningContext);
+    apiHandler->initOutputParser(reasoningContext, ovms::OutputParserSettings{"qwen3coder", "qwen3"});
     ASSERT_NE(apiHandler->getOutputParser(), nullptr);
     const auto delta = apiHandler->getOutputParser()->parseChunk("thinking", {}, false, ov::genai::GenerationFinishReason::NONE);
     ASSERT_TRUE(delta.has_value());
@@ -1048,7 +1048,7 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ResponseFormatWithoutParser
     result->promptText = "<|im_start|>assistant\n<think>\n";
     builder.build(apiHandler->getRequest(), {}, "", *tokenizer);
     result->generationConfig = builder.getConfig();
-    apiHandler->initOutputParser({});
+    apiHandler->initOutputParser({}, ovms::OutputParserSettings{});
     EXPECT_EQ(apiHandler->getOutputParser(), nullptr);
     ASSERT_TRUE(result->generationConfig.structured_output_config.has_value());
     using SOC = ov::genai::StructuredOutputConfig;
@@ -1398,7 +1398,7 @@ TEST_F(HttpOpenAIHandlerParsingTest, serializeStreamingChunkReturnsIntermediateN
     uint32_t bestOfLimit = 0;
     std::optional<uint32_t> maxModelLength;
     ASSERT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength), absl::OkStatus());
-    apiHandler->initOutputParser({});
+    apiHandler->initOutputParser({}, ovms::OutputParserSettings{"hermes3", ""});
 
     std::vector<std::pair<std::string, ov::genai::GenerationFinishReason>> stream = {
         {"<tool_call>", ov::genai::GenerationFinishReason::NONE},
@@ -1456,7 +1456,7 @@ TEST_F(HttpOpenAIHandlerParsingTest, serializeStreamingChunkReturnsToolCallsFini
     uint32_t bestOfLimit = 0;
     std::optional<uint32_t> maxModelLength;
     ASSERT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength), absl::OkStatus());
-    apiHandler->initOutputParser({});
+    apiHandler->initOutputParser({}, ovms::OutputParserSettings{"hermes3", ""});
 
     // Simulate scenario where tool call completes with NONE finish reason, then an empty chunk arrives with STOP
     std::vector<std::pair<std::string, ov::genai::GenerationFinishReason>> stream = {
@@ -1712,7 +1712,7 @@ TEST_F(HttpOpenAIHandlerParsingTest, transcriptionOutputParserSuppressesSplitQwe
     ovms::OpenAITranscriptionsHandler apiHandler(
         doc, ovms::Endpoint::TRANSCRIPTIONS, std::chrono::system_clock::now(), *tokenizer);
     ASSERT_TRUE(apiHandler.parseRequest(100, 0, std::nullopt).ok());
-    apiHandler.initOutputParser(ovms::ModelGenerationContext{}, "qwen3asr");
+    apiHandler.initOutputParser(ovms::ModelGenerationContext{}, ovms::OutputParserSettings{"", "", "qwen3asr"});
     const auto& outputParser = apiHandler.getOutputParser();
     ASSERT_NE(outputParser, nullptr);
     EXPECT_FALSE(outputParser->isToolParserAvailable());
@@ -2425,7 +2425,7 @@ TEST_F(HttpOpenAIHandlerParsingTest, serializeStreamingChunkForResponsesWithReas
     uint32_t bestOfLimit = 0;
     std::optional<uint32_t> maxModelLength;
     ASSERT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength), absl::OkStatus());
-    apiHandler->initOutputParser({});
+    apiHandler->initOutputParser({}, ovms::OutputParserSettings{"", "qwen3"});
 
     // Phase 1: Created event
     std::string createdChunk = apiHandler->serializeStreamingCreatedEvent();
@@ -2501,7 +2501,7 @@ TEST_F(HttpOpenAIHandlerParsingTest, serializeStreamingChunkEmptyPrimingDoesNotP
     uint32_t bestOfLimit = 0;
     std::optional<uint32_t> maxModelLength;
     ASSERT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength), absl::OkStatus());
-    apiHandler->initOutputParser({});
+    apiHandler->initOutputParser({}, ovms::OutputParserSettings{"", "qwen3"});
 
     // Empty priming call: should emit only lifecycle events, never output_text.delta,
     // and must not move the parser past the reasoning start tag.
@@ -2537,7 +2537,7 @@ TEST_F(HttpOpenAIHandlerParsingTest, serializeStreamingChunkForResponsesWithoutR
     uint32_t bestOfLimit = 0;
     std::optional<uint32_t> maxModelLength;
     ASSERT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength), absl::OkStatus());
-    apiHandler->initOutputParser({});
+    apiHandler->initOutputParser({}, ovms::OutputParserSettings{"", "qwen3"});
 
     // Created and in-progress events
     std::string createdChunk = apiHandler->serializeStreamingCreatedEvent();
@@ -4058,14 +4058,14 @@ TEST_F(HttpOpenAIHandlerParsingTest, OutputParserInitializationDependsOnParserNa
 
     auto withoutParserNames = std::make_shared<ovms::OpenAIChatCompletionsHandler>(
         doc, ovms::Endpoint::CHAT_COMPLETIONS, std::chrono::system_clock::now(), *tokenizer);
-    withoutParserNames->initOutputParser({});
+    withoutParserNames->initOutputParser({}, ovms::OutputParserSettings{});
     EXPECT_EQ(withoutParserNames->getOutputParser(), nullptr);
 
     auto withParserNames = std::make_shared<ovms::OpenAIChatCompletionsHandler>(
         doc, ovms::Endpoint::CHAT_COMPLETIONS, std::chrono::system_clock::now(), *tokenizer, "llama3", "");
     ASSERT_EQ(withParserNames->parseRequest(/*maxTokensLimit=*/std::nullopt, /*bestOfLimit=*/0, /*maxModelLength=*/std::nullopt), absl::OkStatus());
     EXPECT_EQ(withParserNames->getOutputParser(), nullptr);
-    withParserNames->initOutputParser({});
+    withParserNames->initOutputParser({}, ovms::OutputParserSettings{"llama3", ""});
     EXPECT_NE(withParserNames->getOutputParser(), nullptr);
 }
 
@@ -6054,7 +6054,7 @@ TEST_F(HttpOpenAIHandlerParsingTest, legacyServablePreparePartialResponseRespons
 
 TEST_F(HttpOpenAIHandlerParsingTest, legacyServableParserExceptionCancelsGenerationAndReportsFailure) {
     ovms::ToolsSchemas_t emptyToolsSchema{};
-    auto outputParser = std::make_shared<ovms::OutputParser>(*tokenizer, "mistral", "", emptyToolsSchema, ovms::ModelGenerationContext{});
+    auto outputParser = std::make_shared<ovms::OutputParser>(*tokenizer, ovms::OutputParserSettings{"mistral", ""}, emptyToolsSchema, ovms::ModelGenerationContext{});
 
     int finalCallbackCount = 0;
     auto callback = [&](ovms::Delta /*delta*/, bool isLast) -> ov::genai::StreamingStatus {
@@ -6274,7 +6274,7 @@ TEST_F(HttpOpenAIHandlerParsingTest, OmniUnaryStreamerSeparatesReasoningAndPrese
     ASSERT_NE(ctx, nullptr);
     const auto reasoningContext = ovms::determineModelGenerationContext(
         ovms::getDefaultReasoningParsingConfig("qwen3"), "<think>\n");
-    ctx->apiHandler->initOutputParser(reasoningContext);
+    ctx->apiHandler->initOutputParser(reasoningContext, ovms::OutputParserSettings{"", "qwen3"});
     ctx->audioOutputRequested = true;
     ctx->audioFormat = ovms::OpenAIRequest::AudioFormat::PCM16;
     ov::Tensor waveform(ov::element::f32, {2});
@@ -6335,7 +6335,7 @@ TEST_F(HttpOpenAIHandlerParsingTest, OmniUnaryStreamerParsesToolCalls) {
     auto ctx = makeOmniChatContext(tokenizer,
         R"({"model":"llama","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"weather"}}],"tool_choice":"required"})", "hermes3", "");
     ASSERT_NE(ctx, nullptr);
-    ctx->apiHandler->initOutputParser({});
+    ctx->apiHandler->initOutputParser({}, ovms::OutputParserSettings{"hermes3", ""});
     std::shared_ptr<ovms::GenAiServableExecutionContext> ctxBase = ctx;
     TestableOmniModelLegacyServable servable;
     servable.getProperties()->tokenizer = *tokenizer;

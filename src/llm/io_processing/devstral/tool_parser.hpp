@@ -64,9 +64,9 @@ public:
     }
 
     DevstralToolParser(ov::genai::Tokenizer& tokenizer, const ToolsSchemas_t& toolSchemas,
-        std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
+        std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context, const OutputParserSettings& settings = {}) :
         BaseOutputParser(tokenizer,
-            configOverride.has_value() ? std::move(*configOverride) : defaultParsingConfig(), context, context.tool.tagsAreSpecialTokens),
+            configOverride.has_value() ? std::move(*configOverride) : defaultParsingConfig(), context, settings.toolTagsAreSpecialTokens),
         toolSchemas(toolSchemas) {}
 
     void resetState() override {

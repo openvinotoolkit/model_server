@@ -87,15 +87,15 @@ absl::Status OmniModelLegacyServable::parseRequest(std::shared_ptr<GenAiServable
                 omniExecutionContext->endpoint,
                 std::chrono::system_clock::now(),
                 getProperties()->tokenizer,
-                getProperties()->toolParserName,
-                getProperties()->reasoningParserName);
+                getProperties()->outputParserSettings.toolParserName,
+                getProperties()->outputParserSettings.reasoningParserName);
         } else {
             omniExecutionContext->apiHandler = std::make_shared<OpenAIChatCompletionsHandler>(*omniExecutionContext->payload.parsedJson,
                 omniExecutionContext->endpoint,
                 std::chrono::system_clock::now(),
                 getProperties()->tokenizer,
-                getProperties()->toolParserName,
-                getProperties()->reasoningParserName);
+                getProperties()->outputParserSettings.toolParserName,
+                getProperties()->outputParserSettings.reasoningParserName);
         }
     } catch (const std::exception& e) {
         SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Failed to create API handler: {}", e.what());

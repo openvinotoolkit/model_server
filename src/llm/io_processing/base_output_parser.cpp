@@ -15,7 +15,6 @@
 //*****************************************************************************
 
 #include <openvino/genai/tokenizer.hpp>
-#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -49,8 +48,11 @@ bool hasSingleSpecialTokenTags(ov::genai::Tokenizer& tokenizer, const OutputPars
 void BaseOutputParser::applySpecialTokenTags() {
     parsingConfig.needsSpecialTokens = true;
     for (const auto& tag : parsingConfig.startTags) {
-        if (std::find(parsingConfig.tokenIdStartTags.begin(), parsingConfig.tokenIdStartTags.end(), tag) == parsingConfig.tokenIdStartTags.end()) {
-            parsingConfig.tokenIdStartTags.push_back(tag);
+        if (tag.empty())
+            continue;
+        const auto tensor = tokenizer.encode(tag, ov::genai::add_special_tokens(false)).input_ids;
+        if (tensor.get_size() == 1) {
+            resolvedStartTokenToTag[tensor.data<int64_t>()[0]] = tag;
         }
     }
 }

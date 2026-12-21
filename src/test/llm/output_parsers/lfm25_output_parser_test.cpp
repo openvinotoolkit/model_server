@@ -59,7 +59,7 @@ protected:
 
     void SetUp() override {
         // For LFM2 model there is only tool parser available
-        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*lfm25Tokenizer, "lfm2", "lfm2", EMPTY_TOOLS_SCHEMA, ovms::test::detectedSpecialTagsContext(*lfm25Tokenizer, "lfm2", "lfm2"));
+        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*lfm25Tokenizer, ovms::test::detectedOutputParserSettings(*lfm25Tokenizer, "lfm2", "lfm2"), EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
     }
 
     void assertChunkEqual(const std::optional<ovms::Delta>& doc, const std::optional<std::string>& expectedDelta, const std::string& chunk) {
@@ -134,14 +134,12 @@ protected:
     }
 };
 
-TEST_F(LFM25OutputParserTest, ToolParserNeedingSpecialTokensEnablesThemForReasoning) {
+TEST_F(LFM25OutputParserTest, PlainTextTagsAreNotDetectedAsSpecial) {
     EXPECT_FALSE(isSingleSpecialToken(*lfm25Tokenizer, "<think>"));
     EXPECT_FALSE(isSingleSpecialToken(*lfm25Tokenizer, "<|tool_call_start|>"));
-    const auto reasoningOnly = ovms::test::detectedSpecialTagsContext(*lfm25Tokenizer, "", "lfm2");
-    EXPECT_FALSE(reasoningOnly.reasoning.tagsAreSpecialTokens.value_or(true));
-    const auto withTools = ovms::test::detectedSpecialTagsContext(*lfm25Tokenizer, "lfm2", "lfm2");
-    EXPECT_FALSE(withTools.tool.tagsAreSpecialTokens.value_or(true));
-    EXPECT_TRUE(withTools.reasoning.tagsAreSpecialTokens.value_or(false));
+    const auto settings = ovms::test::detectedOutputParserSettings(*lfm25Tokenizer, "lfm2", "lfm2");
+    EXPECT_FALSE(settings.toolTagsAreSpecialTokens.value_or(true));
+    EXPECT_FALSE(settings.reasoningTagsAreSpecialTokens.value_or(true));
 }
 
 TEST_F(LFM25OutputParserTest, ParseToolCallOutputWithSingleToolCall) {

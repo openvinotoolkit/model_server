@@ -100,7 +100,7 @@ protected:
     }
 
     void SetUp() override {
-        outputParser = std::make_unique<OutputParser>(*qwen3Tokenizer, "qwen3coder", "", toolsSchemas, ovms::ModelGenerationContext{});
+        outputParser = std::make_unique<OutputParser>(*qwen3Tokenizer, OutputParserSettings{"qwen3coder", ""}, toolsSchemas, ovms::ModelGenerationContext{});
     }
     std::tuple<ov::Tensor, std::vector<int64_t>, ParsedOutput> generateParsedOutput(const std::string& input) {
         auto generatedTensor = qwen3Tokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
@@ -140,7 +140,7 @@ TEST_F(Qwen3CoderOutputParserTest, ToolGuidanceValidatesAndParsesWithReasoning) 
         builder.build(request, context, "qwen3", *qwen3Tokenizer);
         ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
 
-        OutputParser parser(*qwen3Tokenizer, "qwen3coder", "qwen3", request.toolNameSchemaMap, context);
+        OutputParser parser(*qwen3Tokenizer, OutputParserSettings{"qwen3coder", "qwen3"}, request.toolNameSchemaMap, context);
         const std::string call = "<tool_call>\n<function=string_tool>\n<parameter=arg1>value1</parameter>\n</function>\n</tool_call>";
         const std::string calls = choice == ToolChoiceMode::Required ? call + "\n" + call : call;
         const auto encoded = qwen3Tokenizer->encode("thinking</think>" + calls, ov::genai::add_special_tokens(false)).input_ids;

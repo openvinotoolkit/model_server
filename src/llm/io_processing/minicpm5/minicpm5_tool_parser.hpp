@@ -167,7 +167,7 @@ public:
         return cfg;
     }
 
-    explicit Minicpm5ToolParser(ov::genai::Tokenizer& tokenizer, const ToolsSchemas_t& toolSchemas, const ModelGenerationContext& context);
+    explicit Minicpm5ToolParser(ov::genai::Tokenizer& tokenizer, const ToolsSchemas_t& toolSchemas, const ModelGenerationContext& context, const OutputParserSettings& settings = {});
 
     void resetState() override {
         streamParser.reset();

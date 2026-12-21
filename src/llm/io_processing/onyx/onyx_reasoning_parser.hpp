@@ -51,9 +51,9 @@ public:
     }
 
     explicit OnyxReasoningParser(ov::genai::Tokenizer& tokenizer,
-        std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
+        std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context, const OutputParserSettings& settings = {}) :
         BaseOutputParser(tokenizer,
-            configOverride.has_value() ? std::move(*configOverride) : getDefaultReasoningParsingConfig(), context, context.reasoning.tagsAreSpecialTokens) {}
+            configOverride.has_value() ? std::move(*configOverride) : getDefaultReasoningParsingConfig(), context, settings.reasoningTagsAreSpecialTokens) {}
 
     void resetState() override {
         headerConsumed = false;

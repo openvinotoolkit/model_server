@@ -47,12 +47,12 @@ public:
     }
 
     explicit Gemma4ReasoningParser(ov::genai::Tokenizer& tokenizer,
-        std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
+        std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context, const OutputParserSettings& settings = {}) :
         Qwen3ReasoningParser(tokenizer,
-            configOverride.has_value() ? std::move(*configOverride) : getDefaultReasoningParsingConfig(), context) {
+            configOverride.has_value() ? std::move(*configOverride) : getDefaultReasoningParsingConfig(), context, settings) {
         promptHeaderComplete = context.reasoning.begin == "<|channel>thought";
         phase = promptHeaderComplete ? Phase::Body : Phase::AwaitingOpener;
-        resolveSpecialTokenIds();
+        applySpecialTokenTags();
     }
 
     void resetState() override {

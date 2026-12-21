@@ -355,11 +355,10 @@ absl::Status OpenAIApiHandler::parseRequest(std::optional<uint32_t> maxTokensLim
     return parseRequestImpl(maxTokensLimit, bestOfLimit, maxModelLength, allowedLocalMediaPath, allowedMediaDomains);
 }
 
-void OpenAIApiHandler::initOutputParser(const ModelGenerationContext& generationContext, std::string contentParserName) {
-    if (toolParserName.empty() && reasoningParserName.empty() && contentParserName.empty())
+void OpenAIApiHandler::initOutputParser(const ModelGenerationContext& generationContext, const OutputParserSettings& settings) {
+    if (settings.toolParserName.empty() && settings.reasoningParserName.empty() && settings.contentParserName.empty())
         return;
-    outputParser = std::make_shared<OutputParser>(tokenizer, toolParserName, reasoningParserName,
-        request.toolNameSchemaMap, generationContext, std::move(contentParserName));
+    outputParser = std::make_shared<OutputParser>(tokenizer, settings, request.toolNameSchemaMap, generationContext);
 }
 
 absl::StatusOr<std::optional<ov::genai::JsonContainer>> OpenAIApiHandler::parseToolsToJsonContainer() {

@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "delta.hpp"
+#include "output_parser_settings.hpp"
 #include "output_parsing_config.hpp"
 #include "src/port/rapidjson_document.hpp"
 
@@ -76,7 +77,7 @@ protected:
     // Parsing configuration set by sub-class constructors.
     OutputParsingConfig parsingConfig;
 
-    // Token IDs resolved from parsingConfig.tokenIdStartTags on construction.
+    // Token IDs of single-token startTags, resolved on construction when start tags are special tokens.
     // Maps token_id -> tag_string so the OutputParser can synthesise the boundary
     // text when a token-ID-based phase transition fires.
     std::unordered_map<int64_t, std::string> resolvedStartTokenToTag;
@@ -86,20 +87,7 @@ protected:
     // inside the parsed segment (e.g. reasoning) without producing the start tag itself.
     bool implicitStart = false;
 
-    // Called once from the constructor.
-    void resolveSpecialTokenIds() {
-        for (const auto& tag : parsingConfig.tokenIdStartTags) {
-            if (tag.empty())
-                continue;
-            const auto tensor = tokenizer.encode(tag, ov::genai::add_special_tokens(false)).input_ids;
-            if (tensor.get_size() == 1) {
-                resolvedStartTokenToTag[tensor.data<int64_t>()[0]] = tag;
-            }
-        }
-    }
-
     void applySpecialTokenTags();
-
 public:
     BaseOutputParser() = delete;
     explicit BaseOutputParser(ov::genai::Tokenizer& tokenizer, const ModelGenerationContext&) :
@@ -113,7 +101,6 @@ public:
         if (startTagsAreSpecialTokens.value_or(false) && !alreadyDecodedWithSpecialTokens) {
             applySpecialTokenTags();
         }
-        resolveSpecialTokenIds();
     }
 
     virtual ~BaseOutputParser() = default;

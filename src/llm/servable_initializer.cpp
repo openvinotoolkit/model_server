@@ -201,7 +201,7 @@ static void probeServableChatTemplateCaps(std::shared_ptr<GenAiServablePropertie
         SPDLOG_LOGGER_WARN(llm_calculator_logger, "Minja cannot render this template's tool calls correctly");
     }
 
-    if (!properties->reasoningParserName.empty() && !probeChatTemplateReasoning(properties->tokenizer, properties->chatTemplateCaps)) {
+    if (!properties->outputParserSettings.reasoningParserName.empty() && !probeChatTemplateReasoning(properties->tokenizer, properties->chatTemplateCaps)) {
         SPDLOG_LOGGER_WARN(llm_calculator_logger, "Chat template does not support reasoning_content field");
     }
 
@@ -359,8 +359,8 @@ static void detectDefaultContentParser(const std::shared_ptr<GenAiServableProper
     }
     for (const auto& architecture : modelConfig["architectures"].GetArray()) {
         if (architecture.IsString() && std::string_view(architecture.GetString(), architecture.GetStringLength()) == "Qwen3ASRForConditionalGeneration") {
-            properties->contentParserName = "qwen3asr";
-            SPDLOG_LOGGER_INFO(llm_calculator_logger, "Auto-detected content_parser: {}", properties->contentParserName);
+            properties->outputParserSettings.contentParserName = "qwen3asr";
+            SPDLOG_LOGGER_INFO(llm_calculator_logger, "Auto-detected content_parser: {}", properties->outputParserSettings.contentParserName);
             break;
         }
     }
@@ -369,44 +369,41 @@ static void detectDefaultContentParser(const std::shared_ptr<GenAiServableProper
 void GenAiServableInitializer::selectOutputParsers(
     const std::shared_ptr<GenAiServableProperties>& properties,
     const std::optional<ChatTemplateAnalysisResult>& analysisResult) {
-    if (!isParserDisabled(properties->toolParserName)) {
-        if (!properties->toolParserName.empty()) {
-            SPDLOG_LOGGER_INFO(llm_calculator_logger, "Using manually configured tool_parser: {}", properties->toolParserName);
+    auto& settings = properties->outputParserSettings;
+    if (!isParserDisabled(settings.toolParserName)) {
+        if (!settings.toolParserName.empty()) {
+            SPDLOG_LOGGER_INFO(llm_calculator_logger, "Using manually configured tool_parser: {}", settings.toolParserName);
         } else if (analysisResult.has_value() && analysisResult->detectedToolParser.has_value()) {
-            properties->toolParserName = analysisResult->detectedToolParser.value();
-            SPDLOG_LOGGER_INFO(llm_calculator_logger, "Auto-detected tool_parser: {}", properties->toolParserName);
+            settings.toolParserName = analysisResult->detectedToolParser.value();
+            SPDLOG_LOGGER_INFO(llm_calculator_logger, "Auto-detected tool_parser: {}", settings.toolParserName);
         }
     } else {
         SPDLOG_LOGGER_INFO(llm_calculator_logger, "Tool parser explicitly disabled");
-        properties->toolParserName.clear();
+        settings.toolParserName.clear();
     }
 
-    if (!isParserDisabled(properties->reasoningParserName)) {
-        if (!properties->reasoningParserName.empty()) {
-            SPDLOG_LOGGER_INFO(llm_calculator_logger, "Using manually configured reasoning_parser: {}", properties->reasoningParserName);
+    if (!isParserDisabled(settings.reasoningParserName)) {
+        if (!settings.reasoningParserName.empty()) {
+            SPDLOG_LOGGER_INFO(llm_calculator_logger, "Using manually configured reasoning_parser: {}", settings.reasoningParserName);
         } else if (analysisResult.has_value() && analysisResult->detectedReasoningParser.has_value()) {
-            properties->reasoningParserName = analysisResult->detectedReasoningParser.value();
-            SPDLOG_LOGGER_INFO(llm_calculator_logger, "Auto-detected reasoning_parser: {}", properties->reasoningParserName);
+            settings.reasoningParserName = analysisResult->detectedReasoningParser.value();
+            SPDLOG_LOGGER_INFO(llm_calculator_logger, "Auto-detected reasoning_parser: {}", settings.reasoningParserName);
         }
     } else {
         SPDLOG_LOGGER_INFO(llm_calculator_logger, "Reasoning parser explicitly disabled");
-        properties->reasoningParserName.clear();
+        settings.reasoningParserName.clear();
     }
 
-    if (!properties->toolParserName.empty()) {
-        properties->toolTagsAreSpecialTokens = hasSingleSpecialTokenTags(properties->tokenizer, getDefaultToolParsingConfig(properties->toolParserName));
-        SPDLOG_LOGGER_INFO(llm_calculator_logger, "Tool parser {} tags are {}special tokens", properties->toolParserName,
-            *properties->toolTagsAreSpecialTokens ? "" : "not ");
+    if (!settings.toolParserName.empty()) {
+        settings.toolTagsAreSpecialTokens = hasSingleSpecialTokenTags(properties->tokenizer, getDefaultToolParsingConfig(settings.toolParserName));
+        SPDLOG_LOGGER_INFO(llm_calculator_logger, "Tool parser {} tags are {}special tokens", settings.toolParserName,
+            *settings.toolTagsAreSpecialTokens ? "" : "not ");
     }
 
-    if (!properties->reasoningParserName.empty()) {
-        // A special tool start tag may be decoded in the same chunk as the reasoning end tag.
-        const bool toolParserNeedsSpecialTokens = !properties->toolParserName.empty() &&
-                                                  (properties->toolTagsAreSpecialTokens.value_or(false) || getDefaultToolParsingConfig(properties->toolParserName).needsSpecialTokens);
-        properties->reasoningTagsAreSpecialTokens = toolParserNeedsSpecialTokens ||
-                                                    hasSingleSpecialTokenTags(properties->tokenizer, getDefaultReasoningParsingConfig(properties->reasoningParserName));
-        SPDLOG_LOGGER_INFO(llm_calculator_logger, "Reasoning parser {} uses {}special tokens", properties->reasoningParserName,
-            *properties->reasoningTagsAreSpecialTokens ? "" : "no ");
+    if (!settings.reasoningParserName.empty()) {
+        settings.reasoningTagsAreSpecialTokens = hasSingleSpecialTokenTags(properties->tokenizer, getDefaultReasoningParsingConfig(settings.reasoningParserName));
+        SPDLOG_LOGGER_INFO(llm_calculator_logger, "Reasoning parser {} uses {}special tokens", settings.reasoningParserName,
+            *settings.reasoningTagsAreSpecialTokens ? "" : "no ");
     }
 
     detectDefaultContentParser(properties);

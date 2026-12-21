@@ -156,10 +156,10 @@ protected:
 };
 
 TEST_F(GptOssOutputUnaryParserTest, ReasoningParserDetectedConfigUnchanged) {
-    ovms::ModelGenerationContext context;
-    context.reasoning.tagsAreSpecialTokens = hasSingleSpecialTokenTags(*gptOssTokenizer, GptOssReasoningParser::getDefaultReasoningParsingConfig());
-    EXPECT_TRUE(*context.reasoning.tagsAreSpecialTokens);  // <|end|>, <|return|>
-    GptOssReasoningParser parser(*gptOssTokenizer, std::nullopt, context);
+    OutputParserSettings settings;
+    settings.reasoningTagsAreSpecialTokens = hasSingleSpecialTokenTags(*gptOssTokenizer, GptOssReasoningParser::getDefaultReasoningParsingConfig());
+    EXPECT_TRUE(*settings.reasoningTagsAreSpecialTokens);  // <|end|>, <|return|>
+    GptOssReasoningParser parser(*gptOssTokenizer, std::nullopt, ModelGenerationContext{}, settings);
     EXPECT_TRUE(parser.getParsingConfig().needsSpecialTokens);
     EXPECT_TRUE(parser.getParsingConfig().defaultDecodingWithSpecialTokens);
     EXPECT_TRUE(parser.getResolvedStartTokenToTag().empty());  // start tag is multi-token
@@ -274,7 +274,7 @@ TEST_F(GptOssOutputUnaryParserTest, ToolGuidanceHandlesPrefilledHeadersAndReason
             GenerationConfigBuilder configBuilder{{}, "gptoss", choice == ToolChoiceMode::Auto, DecodingMethod::STANDARD};
             configBuilder.build(handler.getRequest(), context, "gptoss", *gptOssTokenizer);
             ASSERT_TRUE(configBuilder.getConfig().structured_output_config.has_value());
-            handler.initOutputParser(context);
+            handler.initOutputParser(context, OutputParserSettings{"gptoss", "gptoss"});
             handler.getOutputParser()->resetStreamingState();
             const std::string fullCall = "<|start|>assistant to=functions.echo <|channel|>commentary json<|message|>{\"value\":1}<|call|>";
             const bool toolHeader = gptOssContext.header == GptOssGenerationContext::Header::ToolRecipient;
@@ -666,12 +666,12 @@ protected:
 
     void SetUp() override {
         GptOssOutputUnaryParserTest::SetUp();
-        outputParser = std::make_unique<OutputParser>(*gptOssTokenizer, "gptoss", "gptoss", EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
+        outputParser = std::make_unique<OutputParser>(*gptOssTokenizer, OutputParserSettings{"gptoss", "gptoss"}, EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
     }
 
     void test(const std::vector<std::tuple<std::string, ov::genai::GenerationFinishReason, std::optional<std::string>>>& chunkToDeltaVec) {
         // Need to have new output parser per case to simulate separate request processing
-        outputParser = std::make_unique<OutputParser>(*gptOssTokenizer, "gptoss", "gptoss", EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
+        outputParser = std::make_unique<OutputParser>(*gptOssTokenizer, OutputParserSettings{"gptoss", "gptoss"}, EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
         auto chunkToDeltaVecCopy = chunkToDeltaVec;
         int64_t chunkIteration = -1;
         for (const auto& [chunk, finishReason, expectedDelta] : chunkToDeltaVecCopy) {
