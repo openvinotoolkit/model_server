@@ -28,6 +28,7 @@
 
 #include "../config.hpp"
 #include "src/metrics/metric_config.hpp"
+#include "src/metrics/metric_module.hpp"
 #include "../http_rest_api_handler.hpp"
 #include "../filesystem/filesystem.hpp"
 #include "../llm/apis/openai_completions.hpp"
@@ -4106,6 +4107,13 @@ protected:
     ovms::Server& server = ovms::Server::instance();
     std::unique_ptr<ovms::HttpRestApiHandler> handler;
 
+    // The metrics scrape of the running server, the same way the /metrics
+    // endpoint collects it (http_rest_api_handler.cpp getMetrics()).
+    std::string collect() {
+        auto metricModule = dynamic_cast<const MetricModule*>(server.getModule(METRICS_MODULE_NAME));
+        return metricModule->getRegistry().collect();
+    }
+
     std::unique_ptr<std::thread> t;
     std::string port = "9173";
 
@@ -4183,7 +4191,7 @@ TEST_F(HttpOpenAIHandlerWithQueueTest, UnaryWithQueueMetrics) {
         handler->dispatchToProcessor("/v1/something", requestBody, &response, comp, responseComponents, writer, multiPartParser),
         ovms::StatusCode::OK);
 
-    const std::string collected = server.collect();
+    const std::string collected = collect();
     EXPECT_THAT(collected, HasSubstr(std::string(METRIC_NAME_RESPONSES) + "{api=\"V3\",interface=\"REST\",method=\"Unary\",name=\"gpt\"} 1\n"));
     EXPECT_THAT(collected, HasSubstr(std::string(METRIC_NAME_PROCESSING_TIME) + "_count{method=\"Unary\",name=\"gpt\"} 1\n"));
 }
