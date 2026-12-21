@@ -22,7 +22,6 @@
 #include "model_source.hpp"
 #include "pull_lock.hpp"
 #include "file_digest.hpp"
-#include "model_source.hpp"
 #include "src/logging.hpp"
 
 namespace ovms {
