@@ -253,12 +253,34 @@ try {
     try {
         Write-SetupLog -Message "[INFO] Running ovms.exe install step." -LogPath $SetupLogPath
         $installOutput = & $ovmsExe install 2>&1
+        $installExitCode = $LASTEXITCODE
         foreach ($line in $installOutput) {
             Write-SetupLog -Message $line.ToString() -LogPath $SetupLogPath
         }
+        Write-SetupLog -Message "[INFO] ovms.exe install exited with code $installExitCode." -LogPath $SetupLogPath
     } catch {
         Write-SetupLog -Message "[WARN] ovms.exe install returned an error: $($_.Exception.Message)" -LogPath $SetupLogPath
     }
+
+    $environmentValues = @("OVMS_DIR=$env:OVMS_DIR")
+    if (Test-Path -LiteralPath (Join-Path $InstallDir "python\python.exe")) {
+        $environmentValues += "PYTHONHOME=$env:PYTHONHOME"
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$env:PATH)) {
+        $environmentValues += "PATH=$env:PATH"
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$env:ESPEAK_DATA_PATH)) {
+        $environmentValues += "ESPEAK_DATA_PATH=$env:ESPEAK_DATA_PATH"
+    }
+
+    $serviceRegistryPath = "SYSTEM\CurrentControlSet\Services\$ServiceName"
+    $serviceRegistryKey = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($serviceRegistryPath)
+    if ($null -eq $serviceRegistryKey) {
+        throw "Failed to open OVMS service registry key: HKLM\\$serviceRegistryPath"
+    }
+    $serviceRegistryKey.SetValue("Environment", [string[]]$environmentValues, [Microsoft.Win32.RegistryValueKind]::MultiString)
+    $serviceRegistryKey.Close()
+    Write-SetupLog -Message "[INFO] Configured OVMS service-specific environment; PYTHONHOME is not stored as a machine environment variable." -LogPath $SetupLogPath
 
     $settings.runMode = "service"
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -280,26 +302,6 @@ try {
     }
 
     Write-SetupLog -Message "[INFO] OVMS service installed and started." -LogPath $SetupLogPath
-
-    $environmentValues = @("OVMS_DIR=$env:OVMS_DIR")
-    if (Test-Path -LiteralPath (Join-Path $InstallDir "python\python.exe")) {
-        $environmentValues += "PYTHONHOME=$env:PYTHONHOME"
-    }
-    if (-not [string]::IsNullOrWhiteSpace([string]$env:PATH)) {
-        $environmentValues += "PATH=$env:PATH"
-    }
-    if (-not [string]::IsNullOrWhiteSpace([string]$env:ESPEAK_DATA_PATH)) {
-        $environmentValues += "ESPEAK_DATA_PATH=$env:ESPEAK_DATA_PATH"
-    }
-
-    $serviceRegistryPath = "SYSTEM\CurrentControlSet\Services\$ServiceName"
-    $serviceRegistryKey = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($serviceRegistryPath)
-    if ($null -eq $serviceRegistryKey) {
-        throw "Failed to open OVMS service registry key: HKLM\\$serviceRegistryPath"
-    }
-    $serviceRegistryKey.SetValue("Environment", [string[]]$environmentValues, [Microsoft.Win32.RegistryValueKind]::MultiString)
-    $serviceRegistryKey.Close()
-    Write-SetupLog -Message "[INFO] Configured OVMS service-specific environment; PYTHONHOME is not stored as a machine environment variable." -LogPath $SetupLogPath
 } catch {
     Write-SetupLog -Message "[ERROR] OVMS service installation failed: $($_.Exception.Message)" -LogPath $SetupLogPath
     try {
