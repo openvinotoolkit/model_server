@@ -320,7 +320,6 @@ struct HasCacheRetention<T, std::void_t<decltype(std::declval<T&>().cache_retent
 void BaseGenerationConfigBuilder::applyGenerationOptions(const TokenGenerationOptions& requestOptions, bool echo) {
     // Generic
     config.apply_chat_template = false;  // template is applied on the serving side
-    config.priority = requestOptions.priority;
     if constexpr (HasCacheRetention<ov::genai::GenerationConfig>::value) {
         if (requestOptions.cacheRetentionSet) {
             typename decltype(config.cache_retention)::value_type cacheRetention;
