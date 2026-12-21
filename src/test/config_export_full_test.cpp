@@ -37,7 +37,8 @@ const std::string expectedConfigContents = R"({
         {
             "config": {
                 "name": "model1",
-                "base_path": "/model1/Path"
+                "base_path": "/model1/Path",
+                "execution_priority": 7
             }
         }
     ]
@@ -86,9 +87,11 @@ TEST_F(ConfigCreationFullTest, positiveEndToEndEnableDisable) {
         (char*)this->modelsSettings.modelName.c_str(),
         (char*)"--model_path",
         (char*)this->modelsSettings.modelPath.c_str(),
+        (char*)"--execution_priority",
+        (char*)"7",
     };
 
-    int argc = 8;
+    int argc = 10;
     t.reset(new std::thread([&argc, &argv, &server]() {
         ASSERT_EQ(EXIT_SUCCESS, server.start(argc, argv));
     }));

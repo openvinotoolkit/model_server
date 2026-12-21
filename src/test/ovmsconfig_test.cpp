@@ -126,6 +126,18 @@ TEST_F(OvmsConfigDeathTest, badInput) {
     EXPECT_EXIT(ovms::Config::instance().parse(arg_count, n_argv), ::testing::ExitedWithCode(OVMS_EX_USAGE), "error parsing options");
 }
 
+TEST_F(OvmsConfigDeathTest, executionPriorityRejectedWithPull) {
+    const char* n_argv[] = {"ovms", "--pull", "--source_model", "model", "--model_repository_path", "/tmp/models", "--task", "text_generation", "--execution_priority", "0"};
+    int arg_count = 10;
+    EXPECT_EXIT(ovms::Config::instance().parse(arg_count, n_argv), ::testing::ExitedWithCode(OVMS_EX_USAGE), "--execution_priority is not supported with --pull or --configure");
+}
+
+TEST_F(OvmsConfigDeathTest, executionPriorityRejectedWithConfigure) {
+    const char* n_argv[] = {"ovms", "--configure", "--model_path", "/tmp/model", "--task", "text_generation", "--execution_priority", "7"};
+    int arg_count = 8;
+    EXPECT_EXIT(ovms::Config::instance().parse(arg_count, n_argv), ::testing::ExitedWithCode(OVMS_EX_USAGE), "--execution_priority is not supported with --pull or --configure");
+}
+
 TEST_F(OvmsConfigDeathTest, negativeTwoParams) {
     const char* n_argv[] = {"ovms", "--config_path", "/path1", "--model_name", "some_name"};
     int arg_count = 5;

@@ -91,6 +91,7 @@ std::optional<DeviceExecutionRegistry::AdmissionGuard> DeviceExecutionRegistry::
 
 std::optional<DeviceExecutionRegistry::AdmissionGuard> DeviceExecutionRegistry::admit(const std::string& device, int32_t priority, Cancellation* cancellation) {
     auto state = getOrCreateDevice(device);
+    auto canonicalDevice = canonicalExecutionDevice(device);
     if (cancellation) {
         cancellation->attach(state);
     }
@@ -108,7 +109,7 @@ std::optional<DeviceExecutionRegistry::AdmissionGuard> DeviceExecutionRegistry::
         }
         ++state->active[priority];
     }
-    return AdmissionGuard(std::move(state), canonicalExecutionDevice(device), priority);
+    return AdmissionGuard(std::move(state), std::move(canonicalDevice), priority);
 }
 
 size_t DeviceExecutionRegistry::getQueuedCount(const std::string& device, int32_t priority) const {

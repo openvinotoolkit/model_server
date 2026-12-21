@@ -176,6 +176,10 @@ absl::Status ContinuousBatchingServable::scheduleExecution(std::shared_ptr<GenAi
     cbExecutionContext->payload.client->registerDisconnectionCallback([genHandle = cbExecutionContext->generationHandle]() {
         genHandle->stop();
     });
+    // The callback is not invoked for a connection that closed before registration.
+    if (cbExecutionContext->payload.client->isDisconnected()) {
+        cbExecutionContext->generationHandle->stop();
+    }
     notifyExecutorThread();
 
     return absl::OkStatus();

@@ -189,6 +189,10 @@ bool Config::validateUserSettingsInConfigAddRemoveModel(const ModelsSettingsImpl
 }
 
 bool Config::validate() {
+    if ((this->serverSettings.serverMode == HF_PULL_MODE || this->serverSettings.serverMode == CONFIGURE_MODE) && this->modelsSettings.executionPriority.has_value()) {
+        std::cerr << "--execution_priority is not supported with --pull or --configure; set it in config.json or on the serving command" << std::endl;
+        return false;
+    }
     if (!this->serverSettings.hfSettings.sourceModel.empty() && this->serverSettings.hfSettings.task == UNKNOWN_GRAPH) {
         std::cerr << "--source_model should be used combined with --task" << std::endl;
         return false;
