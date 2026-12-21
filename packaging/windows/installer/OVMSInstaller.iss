@@ -41,6 +41,7 @@ LicenseFile={#SourceRoot}\packaging\windows\installer\assets\EULA.rtf
 DefaultDirName=C:\intel\ovms
 DefaultGroupName=OpenVINO Model Server
 DisableProgramGroupPage=yes
+UsePreviousGroup=no
 OutputDir={#OutputDir}
 OutputBaseFilename=OVMS-Setup
 Compression=lzma
@@ -142,11 +143,10 @@ Root: HKCU; Subkey: "Software\OpenVINO\OVMS"; ValueType: string; ValueName: "Dat
 Root: HKCU; Subkey: "Software\OpenVINO\OVMS"; ValueType: string; ValueName: "Version"; ValueData: "{#OvmsVersion}"; Flags: uninsdeletekey; Check: NotMultiInstanceMode
 
 [UninstallRun]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\uninstall-ovms.ps1"" -InstallDir ""{app}"" -DataDir ""{localappdata}\OVMS"" -DataMode ""{code:GetDataMode}"""; Flags: runhidden waituntilterminated; RunOnceId: "OVMSCleanup"
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\uninstall-ovms.ps1"" -InstallDir ""{app}"" -DataDir ""{localappdata}\OVMS""{code:GetRemoveSettingsSwitch}{code:GetRemoveLogsSwitch}{code:GetRemoveModelsSwitch} -SetupLogPath ""{code:GetSetupLogPathForCode}"""; Flags: runhidden waituntilterminated; RunOnceId: "OVMSCleanup"
 
 [Code]
 var
-  DataModeChoice: String;
   // Existing-install detection state, populated in InitializeSetup and
   // consumed by InitializeWizard/NextButtonClick to drive the custom page.
   ExistingInstallDetected: Boolean;
@@ -176,6 +176,12 @@ var
   LegacyUninstallStringToMigrate: String;
   AllowUserWritableServiceLocationCheck: TNewCheckBox;
   CachedSetupAppId: String;
+  // Controls for the uninstall-options custom form (ShowUninstallOptionsForm); kept as
+  // globals only for consistency with the rest of the file's control-variable pattern (no
+  // click handler needs cross-control access anymore now that the 3 choices are independent).
+  UninstallRemoveSettingsCheck: TNewCheckBox;
+  UninstallRemoveLogsCheck: TNewCheckBox;
+  UninstallRemoveModelsCheck: TNewCheckBox;
 
 procedure StopOvmsProcessButtonClick(Sender: TObject); forward;
 procedure UpdateOvmsProcessStatus; forward;
@@ -183,6 +189,7 @@ function RunExistingUninstaller(UninstallString: String): Boolean; forward;
 procedure UpdateUserWritableServiceLocationControl; forward;
 procedure AllowUserWritableServiceLocationCheckClick(Sender: TObject); forward;
 procedure UpdateRuntimePageControls; forward;
+function GetDefaultModelRepositoryPath: String; forward;
 
 function BoolToJson(Value: Boolean): String;
 begin
@@ -193,8 +200,26 @@ begin
 end;
 
 function GetSetupLogPath: String;
+var
+  LogDir: String;
 begin
-  Result := AddBackslash(ExtractFileDir(ExpandConstant('{srcexe}'))) + 'OVMSSetup.log';
+  // Deliberately kept outside {app}: writing the log inside the install directory
+  // left a stray OVMSSetup.log behind after uninstall (not tracked by Inno Setup's
+  // uninstall log), which then prevented RemoveDir from deleting the now-empty {app}
+  // folder. Using a stable per-machine location also means the log survives uninstall
+  // for diagnostics instead of disappearing with the install directory.
+  LogDir := ExpandConstant('{localappdata}\Intel');
+  if not DirExists(LogDir) then
+    ForceDirectories(LogDir);
+  Result := AddBackslash(LogDir) + 'OVMSSetup.log';
+end;
+
+// {code:} constant expansions (such as the [UninstallRun] Parameters above) require a
+// function taking a single String parameter; GetSetupLogPath itself takes none since all
+// of its other call sites invoke it directly as a plain function.
+function GetSetupLogPathForCode(Param: String): String;
+begin
+  Result := GetSetupLogPath;
 end;
 
 function OvmsMsgBox(MessageText: String; Kind: TMsgBoxType; Buttons: Integer): Integer;
@@ -353,21 +378,304 @@ begin
   WizardSelectComponents(Components);
 end;
 
-function GetDataMode(Param: String): String;
+function GetDataModeMarkerDir: String;
 begin
-  // Inno Setup 7's generated uninstaller runs in two phases: the first phase calls
-  // InitializeUninstall (which sets DataModeChoice), but [UninstallRun] - including this
-  // {code:GetDataMode} expansion - is evaluated by the second phase, a separate process that
-  // does not inherit the first phase's global Pascal variable state. DataModeChoice is
-  // therefore always '' here in practice, which previously caused uninstall-ovms.ps1 to be
-  // invoked with -DataMode "" and abort immediately on parameter validation (ValidateSet),
-  // before ever reaching the PATH-removal step - see installer_test_gap_analysis.md section
-  // 2.5. Fall back to the documented silent default so the uninstall cleanup script always
-  // receives a valid value.
-  if DataModeChoice = '' then
-    Result := 'PreserveAll'
+  Result := ExpandConstant('{localappdata}\Intel');
+end;
+
+function GetRemoveSettingsMarkerPath: String;
+begin
+  Result := AddBackslash(GetDataModeMarkerDir) + 'ovms-uninstall-remove-settings.tmp';
+end;
+
+function GetRemoveLogsMarkerPath: String;
+begin
+  Result := AddBackslash(GetDataModeMarkerDir) + 'ovms-uninstall-remove-logs.tmp';
+end;
+
+function GetRemoveModelsMarkerPath: String;
+begin
+  Result := AddBackslash(GetDataModeMarkerDir) + 'ovms-uninstall-remove-models.tmp';
+end;
+
+// {code:} constant expansions (used by [UninstallRun]'s Parameters below) require a function
+// taking a single String parameter, and must each return the literal switch text to splice
+// into the command line. Inno Setup 7's generated uninstaller runs in two phases: the first
+// phase calls InitializeUninstall (where the user's choices are known as local booleans), but
+// [UninstallRun] is evaluated by the second phase, a separate re-exec that does not inherit the
+// first phase's global Pascal variable state. InitializeUninstall persists each choice as a
+// marker file's mere existence so it survives that phase boundary; these functions read it back.
+function GetRemoveSettingsSwitch(Param: String): String;
+begin
+  if FileExists(GetRemoveSettingsMarkerPath) then
+    Result := ' -RemoveSettings'
   else
-    Result := DataModeChoice;
+    Result := '';
+end;
+
+function GetRemoveLogsSwitch(Param: String): String;
+begin
+  if FileExists(GetRemoveLogsMarkerPath) then
+    Result := ' -RemoveLogs'
+  else
+    Result := '';
+end;
+
+function GetRemoveModelsSwitch(Param: String): String;
+begin
+  if FileExists(GetRemoveModelsMarkerPath) then
+    Result := ' -RemoveModels'
+  else
+    Result := '';
+end;
+
+// Crude JSON string-value extractor: settings.json is a small, flat, machine-generated file
+// (see configure-ovms.ps1), so a full JSON parser is unnecessary - Inno Setup's Pascal has none
+// built in. Finds "KeyName": "value" and returns value; returns '' if not found.
+function ExtractJsonStringValue(JsonText: String; KeyName: String): String;
+var
+  Scanned: String;
+  ColonPos: Integer;
+  QuoteStart: Integer;
+  QuoteEnd: Integer;
+begin
+  Result := '';
+  ColonPos := Pos('"' + KeyName + '"', JsonText);
+  if ColonPos = 0 then
+    Exit;
+
+  Scanned := Copy(JsonText, ColonPos + Length(KeyName) + 2, Length(JsonText));
+  ColonPos := Pos(':', Scanned);
+  if ColonPos = 0 then
+    Exit;
+
+  Scanned := Copy(Scanned, ColonPos + 1, Length(Scanned));
+  QuoteStart := Pos('"', Scanned);
+  if QuoteStart = 0 then
+    Exit;
+
+  Scanned := Copy(Scanned, QuoteStart + 1, Length(Scanned));
+  QuoteEnd := Pos('"', Scanned);
+  if QuoteEnd = 0 then
+    Exit;
+
+  Result := Copy(Scanned, 1, QuoteEnd - 1);
+  // Undo JSON string escaping (configure-ovms.ps1 writes this file via ConvertTo-Json, which
+  // escapes backslashes as \\, so e.g. "C:\models" is stored on disk as "C:\\models"). Without
+  // this, Windows paths would display with doubled backslashes. Order matters: unescape \\
+  // before \" so a literal \" is not mistaken for an escaped backslash followed by a quote.
+  StringChangeEx(Result, '\\', '\', True);
+  StringChangeEx(Result, '\"', '"', True);
+end;
+
+// Reads the actual configured model repository directory back from settings.json. This is the
+// real on-disk location (independent of DataDir - see GetDefaultModelRepositoryPath/-DIR=
+// handling in configure-ovms.ps1), so the uninstall-options page can show the user exactly what
+// "Remove models" would delete instead of a generic placeholder.
+function ReadModelRepositoryPath(DataDir: String): String;
+var
+  SettingsPath: String;
+  Raw: AnsiString;
+begin
+  Result := '';
+  SettingsPath := AddBackslash(DataDir) + 'settings.json';
+  if not FileExists(SettingsPath) then
+    Exit;
+  if not LoadStringFromFile(SettingsPath, Raw) then
+    Exit;
+  Result := ExtractJsonStringValue(String(Raw), 'modelRepositoryPath');
+end;
+
+// Replaces the previous sequential MsgBox (Yes/No) prompts with a single non-modal-feeling
+// wizard-style page, built via CreateCustomForm since Inno Setup's uninstaller does not
+// support CreateCustomPage/multi-page wizards. Presents 3 independent removal choices (any
+// combination may be selected), each labeled with the exact files/directories it affects.
+function ShowUninstallOptionsForm(DataDir: String): Boolean;
+var
+  Form: TSetupForm;
+  TitleLbl: TNewStaticText;
+  DescLbl: TNewStaticText;
+  DataDirLbl: TNewStaticText;
+  SettingsDetailLbl: TNewStaticText;
+  LogsDetailLbl: TNewStaticText;
+  ModelsDetailLbl: TNewStaticText;
+  ModelRepoPath: String;
+  UninstallButton: TNewButton;
+  CancelBtn: TNewButton;
+  ButtonWidth: Integer;
+  ContentWidth: Integer;
+begin
+  ModelRepoPath := ReadModelRepositoryPath(DataDir);
+  if ModelRepoPath = '' then
+    ModelRepoPath := GetDefaultModelRepositoryPath;
+
+  Form := CreateCustomForm(460, 330, False, False);
+  try
+    Form.Caption := 'Setup - OpenVINO Model Server';
+    Form.CenterOnShow := True;
+    ContentWidth := Form.ClientWidth - ScaleX(36);
+
+    TitleLbl := TNewStaticText.Create(Form);
+    TitleLbl.Parent := Form;
+    TitleLbl.Left := ScaleX(18);
+    TitleLbl.Top := ScaleY(16);
+    TitleLbl.Width := ContentWidth;
+    TitleLbl.AutoSize := False;
+    TitleLbl.Height := ScaleY(20);
+    TitleLbl.Font.Style := [fsBold];
+    TitleLbl.Caption := 'Uninstall Options';
+
+    DescLbl := TNewStaticText.Create(Form);
+    DescLbl.Parent := Form;
+    DescLbl.Left := TitleLbl.Left;
+    DescLbl.Top := TitleLbl.Top + TitleLbl.Height + ScaleY(4);
+    DescLbl.Width := ContentWidth;
+    DescLbl.AutoSize := False;
+    DescLbl.WordWrap := True;
+    DescLbl.Height := ScaleY(32);
+    DescLbl.Caption := 'The application will be removed. Additionally select any data you wish to remove below; unselected data is left on disk.';
+
+    DataDirLbl := TNewStaticText.Create(Form);
+    DataDirLbl.Parent := Form;
+    DataDirLbl.Left := TitleLbl.Left;
+    DataDirLbl.Top := DescLbl.Top + DescLbl.Height + ScaleY(4);
+    DataDirLbl.Width := ContentWidth;
+    DataDirLbl.AutoSize := False;
+    DataDirLbl.WordWrap := True;
+    DataDirLbl.Height := ScaleY(16);
+    DataDirLbl.Caption := 'Data directory: ' + DataDir;
+
+    UninstallRemoveSettingsCheck := TNewCheckBox.Create(Form);
+    UninstallRemoveSettingsCheck.Parent := Form;
+    UninstallRemoveSettingsCheck.Left := TitleLbl.Left;
+    UninstallRemoveSettingsCheck.Top := DataDirLbl.Top + DataDirLbl.Height + ScaleY(14);
+    UninstallRemoveSettingsCheck.Width := ContentWidth;
+    UninstallRemoveSettingsCheck.Height := ScaleY(17);
+    UninstallRemoveSettingsCheck.Caption := 'Remove settings';
+    UninstallRemoveSettingsCheck.Checked := False;
+
+    SettingsDetailLbl := TNewStaticText.Create(Form);
+    SettingsDetailLbl.Parent := Form;
+    SettingsDetailLbl.Left := UninstallRemoveSettingsCheck.Left + ScaleX(18);
+    SettingsDetailLbl.Top := UninstallRemoveSettingsCheck.Top + UninstallRemoveSettingsCheck.Height + ScaleY(2);
+    SettingsDetailLbl.Width := ContentWidth - ScaleX(18);
+    SettingsDetailLbl.AutoSize := False;
+    SettingsDetailLbl.WordWrap := True;
+    SettingsDetailLbl.Height := ScaleY(16);
+    SettingsDetailLbl.Caption := '(settings.json, install.json, runtime.json)';
+
+    UninstallRemoveLogsCheck := TNewCheckBox.Create(Form);
+    UninstallRemoveLogsCheck.Parent := Form;
+    UninstallRemoveLogsCheck.Left := UninstallRemoveSettingsCheck.Left;
+    UninstallRemoveLogsCheck.Top := SettingsDetailLbl.Top + SettingsDetailLbl.Height + ScaleY(10);
+    UninstallRemoveLogsCheck.Width := ContentWidth;
+    UninstallRemoveLogsCheck.Height := ScaleY(17);
+    UninstallRemoveLogsCheck.Caption := 'Remove logs';
+    UninstallRemoveLogsCheck.Checked := False;
+
+    LogsDetailLbl := TNewStaticText.Create(Form);
+    LogsDetailLbl.Parent := Form;
+    LogsDetailLbl.Left := SettingsDetailLbl.Left;
+    LogsDetailLbl.Top := UninstallRemoveLogsCheck.Top + UninstallRemoveLogsCheck.Height + ScaleY(2);
+    LogsDetailLbl.Width := ContentWidth - ScaleX(18);
+    LogsDetailLbl.AutoSize := False;
+    LogsDetailLbl.WordWrap := True;
+    LogsDetailLbl.Height := ScaleY(16);
+    LogsDetailLbl.Caption := '(logs\, diagnostics\, packages\, downloads\)';
+
+    UninstallRemoveModelsCheck := TNewCheckBox.Create(Form);
+    UninstallRemoveModelsCheck.Parent := Form;
+    UninstallRemoveModelsCheck.Left := UninstallRemoveSettingsCheck.Left;
+    UninstallRemoveModelsCheck.Top := LogsDetailLbl.Top + LogsDetailLbl.Height + ScaleY(10);
+    UninstallRemoveModelsCheck.Width := ContentWidth;
+    UninstallRemoveModelsCheck.Height := ScaleY(17);
+    UninstallRemoveModelsCheck.Caption := 'Remove downloaded models';
+    UninstallRemoveModelsCheck.Checked := False;
+
+    ModelsDetailLbl := TNewStaticText.Create(Form);
+    ModelsDetailLbl.Parent := Form;
+    ModelsDetailLbl.Left := SettingsDetailLbl.Left;
+    ModelsDetailLbl.Top := UninstallRemoveModelsCheck.Top + UninstallRemoveModelsCheck.Height + ScaleY(2);
+    ModelsDetailLbl.Width := ContentWidth - ScaleX(18);
+    ModelsDetailLbl.AutoSize := False;
+    ModelsDetailLbl.WordWrap := True;
+    ModelsDetailLbl.Height := ScaleY(32);
+    ModelsDetailLbl.Caption := '(' + ModelRepoPath + ')';
+
+    CancelBtn := TNewButton.Create(Form);
+    CancelBtn.Parent := Form;
+    CancelBtn.Caption := 'Cancel';
+    CancelBtn.Height := ScaleY(23);
+    CancelBtn.Top := Form.ClientHeight - ScaleY(23) - ScaleY(14);
+    CancelBtn.ModalResult := mrCancel;
+    CancelBtn.Cancel := True;
+
+    UninstallButton := TNewButton.Create(Form);
+    UninstallButton.Parent := Form;
+    UninstallButton.Caption := 'Uninstall';
+    UninstallButton.Height := ScaleY(23);
+    UninstallButton.Top := CancelBtn.Top;
+    UninstallButton.ModalResult := mrOk;
+    UninstallButton.Default := True;
+
+    ButtonWidth := Form.CalculateButtonWidth([UninstallButton.Caption, CancelBtn.Caption]);
+    UninstallButton.Width := ButtonWidth;
+    CancelBtn.Width := ButtonWidth;
+    CancelBtn.Left := Form.ClientWidth - ScaleX(14) - ButtonWidth;
+    UninstallButton.Left := CancelBtn.Left - ScaleX(6) - ButtonWidth;
+
+    Result := Form.ShowModal() = mrOk;
+  finally
+    Form.Free();
+  end;
+end;
+
+function InitializeUninstall: Boolean;
+var
+  DataDir: String;
+  MarkerDir: String;
+  RemoveSettingsChoice: Boolean;
+  RemoveLogsChoice: Boolean;
+  RemoveModelsChoice: Boolean;
+begin
+  DataDir := ExpandConstant('{localappdata}\OVMS');
+  RemoveSettingsChoice := False;
+  RemoveLogsChoice := False;
+  RemoveModelsChoice := False;
+
+  if UninstallSilent() then
+    Result := True
+  else
+  begin
+    Result := ShowUninstallOptionsForm(DataDir);
+    if Result then
+    begin
+      RemoveSettingsChoice := UninstallRemoveSettingsCheck.Checked;
+      RemoveLogsChoice := UninstallRemoveLogsCheck.Checked;
+      RemoveModelsChoice := UninstallRemoveModelsCheck.Checked;
+    end;
+  end;
+
+  if Result then
+  begin
+    // Persist each choice to disk as a marker file's mere existence: [UninstallRun]'s
+    // {code:GetRemove*Switch} expansions run in a separate re-exec of the uninstaller that
+    // does not inherit this process's Pascal global variable state (see GetRemoveSettingsSwitch
+    // et al.'s comment). Always delete all 3 markers first so a prior run's leftovers never
+    // leak into this one.
+    MarkerDir := GetDataModeMarkerDir;
+    if not DirExists(MarkerDir) then
+      ForceDirectories(MarkerDir);
+    DeleteFile(GetRemoveSettingsMarkerPath);
+    DeleteFile(GetRemoveLogsMarkerPath);
+    DeleteFile(GetRemoveModelsMarkerPath);
+    if RemoveSettingsChoice then
+      SaveStringToFile(GetRemoveSettingsMarkerPath, '1', False);
+    if RemoveLogsChoice then
+      SaveStringToFile(GetRemoveLogsMarkerPath, '1', False);
+    if RemoveModelsChoice then
+      SaveStringToFile(GetRemoveModelsMarkerPath, '1', False);
+  end;
 end;
 
 function NormalizeVersionText(Value: String): String;
@@ -1267,50 +1575,6 @@ begin
     Confirm := False;
 end;
 
-function InitializeUninstall: Boolean;
-var
-  DataDir: String;
-  KeepEverything: Integer;
-  RemoveModelsToo: Integer;
-begin
-  Result := True;
-  DataDir := ExpandConstant('{localappdata}\OVMS');
-  DataModeChoice := 'PreserveAll';
-
-  if UninstallSilent() then
-  begin
-    exit;
-  end;
-
-  KeepEverything := MsgBox(
-    'Keep your downloaded models and data under:' + #13#10 +
-    DataDir + #13#10#13#10 +
-    'Yes = keep everything (models, settings, and logs)' + #13#10 +
-    'No = choose what to remove',
-    mbConfirmation, MB_YESNO);
-
-  if KeepEverything = IDYES then
-  begin
-    DataModeChoice := 'PreserveAll';
-    exit;
-  end;
-
-  RemoveModelsToo := MsgBox(
-    'Also delete your downloaded MODELS?' + #13#10#13#10 +
-    'Yes = remove everything, including models' + #13#10 +
-    'No = keep models, but remove settings and logs',
-    mbConfirmation, MB_YESNO);
-
-  if RemoveModelsToo = IDYES then
-  begin
-    DataModeChoice := 'RemoveAll';
-  end
-  else
-  begin
-    DataModeChoice := 'RemoveSettingsKeepModels';
-  end;
-end;
-
 function RunExistingUninstaller(UninstallString: String): Boolean;
 var
   ResultCode: Integer;
@@ -1337,15 +1601,40 @@ end;
 
 procedure StopOvmsProcessButtonClick(Sender: TObject);
 var
-  ResultCode: Integer;
   DestinationPath: String;
+  Locator: Variant;
+  WmiService: Variant;
+  Processes: Variant;
+  Process: Variant;
+  ProcessPath: String;
+  ProcessIndex: Integer;
+  StoppedAny: Boolean;
 begin
-  DestinationPath := ExpandConstant('{app}') + '\ovms.exe';
-  Exec('powershell.exe',
-    '-NoProfile -ExecutionPolicy Bypass -Command "$dest=[IO.Path]::GetFullPath(''' + DestinationPath + ''').TrimEnd(''\\''); Get-Process ovms -ErrorAction SilentlyContinue | Where-Object { try { [IO.Path]::GetFullPath($_.Path).TrimEnd(''\\'').Equals($dest,[StringComparison]::OrdinalIgnoreCase) } catch { $false } } | Stop-Process -Force -ErrorAction SilentlyContinue"',
-    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  DestinationPath := ExpandFileName(ExpandConstant('{app}') + '\ovms.exe');
+  StoppedAny := False;
+
+  Locator := CreateOleObject('WbemScripting.SWbemLocator');
+  WmiService := Locator.ConnectServer('.', 'root\CIMV2');
+  Processes := WmiService.ExecQuery('SELECT ExecutablePath FROM Win32_Process WHERE Name = ''ovms.exe''');
+  for ProcessIndex := 0 to Processes.Count - 1 do
+  begin
+    Process := Processes.ItemIndex(ProcessIndex);
+    if not VarIsNull(Process.ExecutablePath) then
+    begin
+      ProcessPath := Process.ExecutablePath;
+      if (ProcessPath <> '') and (CompareText(ExpandFileName(ProcessPath), DestinationPath) = 0) then
+      begin
+        Process.Terminate(0);
+        StoppedAny := True;
+      end;
+    end;
+  end;
+
   UpdateRuntimePageControls;
-  OvmsMsgBox('Matching OVMS processes were stopped.', mbInformation, MB_OK);
+  if StoppedAny then
+    OvmsMsgBox('Matching OVMS processes were stopped.', mbInformation, MB_OK)
+  else
+    OvmsMsgBox('No matching OVMS processes were found running.', mbInformation, MB_OK);
 end;
 
 procedure UpdateOvmsProcessStatus;

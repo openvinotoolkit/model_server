@@ -17,16 +17,19 @@
 # Top-level uninstall cleanup script, run automatically by OVMSInstaller.iss's generated
 # uninstaller (see the [UninstallRun] section) right before it removes the program files
 # themselves. Stops/removes the OVMS Windows service, removes the install directory from PATH,
-# and -- depending on -DataMode (chosen interactively via InitializeUninstall's prompts, or
-# defaulted for silent uninstalls) -- optionally deletes the per-user data directory
-# (settings/logs/downloads/diagnostics caches, and/or the model repository). Each cleanup step
-# runs independently so one failure does not block the others.
+# and -- depending on -RemoveSettings/-RemoveLogs/-RemoveModels (chosen interactively via
+# InitializeUninstall's uninstall-options page, or left off entirely for silent uninstalls) --
+# optionally deletes settings/state files, the logs/cache directories, and/or the configured
+# model repository directory. Each switch is independent and may be combined freely. Each
+# cleanup step runs independently so one failure does not block the others.
 
 param(
     [Parameter(Mandatory = $true)][string]$InstallDir,
     [Parameter(Mandatory = $true)][string]$DataDir,
-    [ValidateSet("PreserveAll", "RemoveSettingsKeepModels", "RemoveAll")][string]$DataMode = "PreserveAll",
-    [string]$SetupLogPath = (Join-Path $InstallDir "OVMSSetup.log")
+    [switch]$RemoveSettings,
+    [switch]$RemoveLogs,
+    [switch]$RemoveModels,
+    [string]$SetupLogPath = (Join-Path $env:LOCALAPPDATA "Intel\OVMSSetup.log")
 )
 
 $ErrorActionPreference = "Stop"
@@ -100,6 +103,23 @@ function Remove-EnvironmentVariableIfMatches {
     }
 }
 
+# Read the configured model repository directory (independent of $DataDir - OVMSInstaller.iss
+# always passes an explicit -ModelRepositoryPath to configure-ovms.ps1) before any removal step
+# runs, so "Remove downloaded models" below can still find it even after "Remove settings and
+# state files" deletes settings.json.
+$script:ModelRepositoryPath = $null
+$settingsPath = Join-Path $DataDir "settings.json"
+if (Test-Path $settingsPath) {
+    try {
+        $existingSettings = Get-Content $settingsPath -Raw | ConvertFrom-Json
+        if (-not [string]::IsNullOrWhiteSpace([string]$existingSettings.modelRepositoryPath)) {
+            $script:ModelRepositoryPath = [string]$existingSettings.modelRepositoryPath
+        }
+    } catch {
+        Write-SetupLog -Message "[WARN] Failed to read modelRepositoryPath from settings.json: $($_.Exception.Message)" -LogPath $SetupLogPath
+    }
+}
+
 Invoke-CleanupStep -Name "Stop running OVMS process" -Action {
     $runtimePath = Join-Path $DataDir "runtime.json"
     if (Test-Path $runtimePath) {
@@ -134,41 +154,45 @@ Invoke-CleanupStep -Name "Clear OVMS environment variables" -Action {
     }
 }
 
-Invoke-CleanupStep -Name "Apply data mode '$DataMode'" -Action {
-    switch ($DataMode) {
-        "PreserveAll" {
-            # Keep everything under $DataDir.
-        }
-        "RemoveSettingsKeepModels" {
-            Remove-Item -Force -Path (Join-Path $DataDir "settings.json") -ErrorAction SilentlyContinue
-            Remove-Item -Force -Path (Join-Path $DataDir "install.json") -ErrorAction SilentlyContinue
-            Remove-Item -Force -Path (Join-Path $DataDir "runtime.json") -ErrorAction SilentlyContinue
+Invoke-CleanupStep -Name "Remove settings and state files" -Action {
+    if ($RemoveSettings) {
+        Remove-Item -Force -Path (Join-Path $DataDir "settings.json") -ErrorAction SilentlyContinue
+        Remove-Item -Force -Path (Join-Path $DataDir "install.json") -ErrorAction SilentlyContinue
+        Remove-Item -Force -Path (Join-Path $DataDir "runtime.json") -ErrorAction SilentlyContinue
+    }
+}
 
-            $logsDir = Join-Path $DataDir "logs"
-            if (Test-Path $logsDir) {
-                Remove-Item -LiteralPath $logsDir -Recurse -Force -ErrorAction SilentlyContinue
-            }
-
-            $packagesDir = Join-Path $DataDir "packages"
-            if (Test-Path $packagesDir) {
-                Remove-Item -LiteralPath $packagesDir -Recurse -Force -ErrorAction SilentlyContinue
-            }
-
-            $downloadsDir = Join-Path $DataDir "downloads"
-            if (Test-Path $downloadsDir) {
-                Remove-Item -LiteralPath $downloadsDir -Recurse -Force -ErrorAction SilentlyContinue
-            }
-
-            $diagnosticsDir = Join-Path $DataDir "diagnostics"
-            if (Test-Path $diagnosticsDir) {
-                Remove-Item -LiteralPath $diagnosticsDir -Recurse -Force -ErrorAction SilentlyContinue
+Invoke-CleanupStep -Name "Remove logs and cache directories" -Action {
+    if ($RemoveLogs) {
+        foreach ($subdir in @("logs", "diagnostics", "packages", "downloads")) {
+            $dir = Join-Path $DataDir $subdir
+            if (Test-Path $dir) {
+                Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
             }
         }
-        "RemoveAll" {
-            if (Test-Path $DataDir) {
-                Remove-Item -LiteralPath $DataDir -Recurse -Force
-            }
+    }
+}
+
+Invoke-CleanupStep -Name "Remove downloaded models" -Action {
+    if ($RemoveModels -and -not [string]::IsNullOrWhiteSpace($script:ModelRepositoryPath)) {
+        $fullModelsPath = [System.IO.Path]::GetFullPath($script:ModelRepositoryPath).TrimEnd('\')
+        # Safety guard: refuse to delete drive roots (e.g. "C:\" from a misconfigured or
+        # corrupted settings.json). A real model repository path always has at least one
+        # directory segment below the drive root.
+        $isDriveRoot = $fullModelsPath -match '^[A-Za-z]:\\?$'
+        if ($isDriveRoot) {
+            Write-SetupLog -Message "[WARN] Refusing to remove model repository: '$fullModelsPath' looks like a drive root." -LogPath $SetupLogPath
+        } elseif (Test-Path -LiteralPath $fullModelsPath) {
+            Remove-Item -LiteralPath $fullModelsPath -Recurse -Force
         }
+    }
+}
+
+Invoke-CleanupStep -Name "Remove now-empty data directory" -Action {
+    # If every applicable switch was passed and nothing remains under $DataDir, remove the
+    # (by-then-empty) folder itself too instead of leaving a stray empty "OVMS" directory behind.
+    if ((Test-Path $DataDir) -and -not (Get-ChildItem -LiteralPath $DataDir -Force -ErrorAction SilentlyContinue)) {
+        Remove-Item -LiteralPath $DataDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 

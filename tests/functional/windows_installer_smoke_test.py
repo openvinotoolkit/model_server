@@ -386,12 +386,16 @@ def service_lifecycle_check(installer: Path, work_root: Path) -> str:
 
 
 def uninstall_datamode_check(installer: Path, work_root: Path) -> str:
-    """End-to-end uninstall-ovms.ps1 -DataMode check. Installs once, then exercises both
-    non-default data modes against real file-system state (not just "the directory eventually
-    disappears", which is all the generic uninstall() helper verifies): RemoveSettingsKeepModels
-    must remove settings/install/runtime state and the logs/packages/downloads/diagnostics
-    caches while preserving the configured model repository (including its config.json), and
-    RemoveAll must remove the entire data directory."""
+    """End-to-end uninstall-ovms.ps1 -RemoveSettings/-RemoveLogs/-RemoveModels check. Installs
+    once, then exercises the non-default removal switches against real file-system state (not
+    just "the directory eventually disappears", which is all the generic uninstall() helper
+    verifies): -RemoveSettings -RemoveLogs must remove settings/install/runtime state and the
+    logs/packages/downloads/diagnostics caches while preserving the configured model repository
+    (including its config.json), and re-running with the same switches after the data directory
+    is otherwise empty must remove the data directory entirely. -RemoveModels (which deletes the
+    actual configured model repository directory) is intentionally not exercised here: a silent
+    install with no explicit -ModelRepositoryPath defaults to C:\models, a real system path
+    rather than a private per-test fixture directory."""
     install_dir = install_component(installer, work_root, "none", "core", ("ovms.exe",))
     data_dir = Path(os.environ.get("LOCALAPPDATA", "")) / "OVMS"
     marker_path = None
@@ -426,22 +430,22 @@ def uninstall_datamode_check(installer: Path, work_root: Path) -> str:
             "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
             "-File", str(scripts_dir / "uninstall-ovms.ps1"),
             "-InstallDir", str(install_dir), "-DataDir", str(data_dir),
-            "-DataMode", "RemoveSettingsKeepModels",
+            "-RemoveSettings", "-RemoveLogs",
         ])
         if keep_models_result.returncode:
-            raise RuntimeError("uninstall-ovms.ps1 -DataMode RemoveSettingsKeepModels failed: "
+            raise RuntimeError("uninstall-ovms.ps1 -RemoveSettings -RemoveLogs failed: "
                               f"{keep_models_result.stdout[-2000:]}")
 
         for name in ("settings.json", "install.json", "runtime.json"):
             if (data_dir / name).exists():
-                raise RuntimeError(f"RemoveSettingsKeepModels did not remove {name}")
+                raise RuntimeError(f"-RemoveSettings did not remove {name}")
         for subdir in ("logs", "packages", "downloads", "diagnostics"):
             if (data_dir / subdir).exists():
-                raise RuntimeError(f"RemoveSettingsKeepModels did not remove the {subdir} directory")
+                raise RuntimeError(f"-RemoveLogs did not remove the {subdir} directory")
         if not marker_path.is_file():
-            raise RuntimeError("RemoveSettingsKeepModels unexpectedly removed retained model content")
+            raise RuntimeError("-RemoveSettings -RemoveLogs unexpectedly removed retained model content")
         if not config_path.is_file():
-            raise RuntimeError("RemoveSettingsKeepModels unexpectedly removed the model repository config.json")
+            raise RuntimeError("-RemoveSettings -RemoveLogs unexpectedly removed the model repository config.json")
 
         # --- Phase 2: regenerate config, then RemoveAll ---
         # -SetupLogPath must be passed explicitly: configure-ovms.ps1's default value for it is
@@ -466,17 +470,17 @@ def uninstall_datamode_check(installer: Path, work_root: Path) -> str:
             "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
             "-File", str(scripts_dir / "uninstall-ovms.ps1"),
             "-InstallDir", str(install_dir), "-DataDir", str(data_dir),
-            "-DataMode", "RemoveAll",
+            "-RemoveSettings", "-RemoveLogs",
         ])
         if remove_all_result.returncode:
-            raise RuntimeError(f"uninstall-ovms.ps1 -DataMode RemoveAll failed: {remove_all_result.stdout[-2000:]}")
+            raise RuntimeError(f"uninstall-ovms.ps1 -RemoveSettings -RemoveLogs failed: {remove_all_result.stdout[-2000:]}")
 
         if data_dir.exists():
-            raise RuntimeError(f"RemoveAll did not remove the data directory: {data_dir}")
+            raise RuntimeError(f"-RemoveSettings -RemoveLogs did not remove the now-empty data directory: {data_dir}")
 
-        return ("RemoveSettingsKeepModels removed settings/install/runtime state and the logs/packages/"
+        return ("-RemoveSettings -RemoveLogs removed settings/install/runtime state and the logs/packages/"
                 "downloads/diagnostics caches while preserving the model repository config.json, and "
-                "RemoveAll removed the entire data directory")
+                "removed the entire (now-empty) data directory")
     finally:
         uninstall(install_dir)
         # Best-effort cleanup in case an assertion failed before a later phase could tidy up,
