@@ -220,6 +220,7 @@ Status modelInferAsync(ModelInstance& instance, const RequestType* request,
         SPDLOG_DEBUG("caught exception in ov::InferRequest.start_async");
     }
     if (!started) {
+        executionAdmission->release();
         // The callback is never invoked when startup fails; drop it so the local guards are the last owners.
         try {
             inferRequest.set_callback([](std::exception_ptr) {});

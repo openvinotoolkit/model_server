@@ -59,6 +59,20 @@ TEST(SchemaTest, PipelineConfigRejected) {
     EXPECT_EQ(result, ovms::StatusCode::JSON_INVALID);
 }
 
+TEST(SchemaTest, ModelExecutionPriorityRange) {
+    for (const auto& [priority, expected] : std::array<std::pair<const char*, ovms::StatusCode>, 5>{{{"-2147483649", ovms::StatusCode::JSON_INVALID},
+             {"-2147483648", ovms::StatusCode::OK},
+             {"5", ovms::StatusCode::OK},
+             {"2147483647", ovms::StatusCode::OK},
+             {"2147483648", ovms::StatusCode::JSON_INVALID}}}) {
+        std::string config = R"({"model_config_list": [{"config": {"name": "model", "execution_priority": )" + std::string(priority) + R"(}}]})";
+        rapidjson::Document configDoc;
+        configDoc.Parse(config.c_str());
+        ASSERT_FALSE(configDoc.HasParseError());
+        EXPECT_EQ(ovms::validateJsonAgainstSchema(configDoc, ovms::MODELS_CONFIG_SCHEMA.c_str()), expected) << priority;
+    }
+}
+
 TEST(SchemaTest, parseModelMappingWhenJsonMatchSchema) {
     const char* mappingConfigMatchSchema = R"({
        "inputs":{
@@ -725,6 +739,20 @@ TEST(SchemaTest, CustomNodeLibraryConfigRejected) {
 }
 
 #if (MEDIAPIPE_DISABLE == 0)
+TEST(SchemaTest, MediapipeExecutionPriorityRange) {
+    for (const auto& [priority, expected] : std::array<std::pair<const char*, ovms::StatusCode>, 5>{{{"-2147483649", ovms::StatusCode::JSON_INVALID},
+             {"-2147483648", ovms::StatusCode::OK},
+             {"5", ovms::StatusCode::OK},
+             {"2147483647", ovms::StatusCode::OK},
+             {"2147483648", ovms::StatusCode::JSON_INVALID}}}) {
+        std::string config = R"({"model_config_list": [], "mediapipe_config_list": [{"name": "graph", "execution_priority": )" + std::string(priority) + R"(}]})";
+        rapidjson::Document configDoc;
+        configDoc.Parse(config.c_str());
+        ASSERT_FALSE(configDoc.HasParseError());
+        EXPECT_EQ(ovms::validateJsonAgainstSchema(configDoc, ovms::MODELS_CONFIG_SCHEMA.c_str()), expected) << priority;
+    }
+}
+
 TEST(SchemaTest, MediapipeConfigPositive) {
     const char* mediapipeConfigPositive = R"(
     {
