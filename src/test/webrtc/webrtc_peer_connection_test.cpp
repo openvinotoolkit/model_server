@@ -203,6 +203,39 @@ TEST(WebRtcPeerConnectionTest, OfferContainsOpusAudioTrack) {
     EXPECT_NE(localSdp.find("opus"), std::string::npos);
 }
 
+TEST(WebRtcPeerConnectionTest, RejectsOfferWithoutSupportedAudioCodec) {
+    auto offerer = std::make_shared<rtc::PeerConnection>(rtc::Configuration{});
+    WebRtcPeerConnection answerer(rtc::Configuration{});
+    std::mutex mutex;
+    std::condition_variable condition;
+    std::string offerSdp;
+    std::string offerType;
+    CallbackScope callbacks;
+
+    offerer->onLocalDescription(callbacks.wrap([&](rtc::Description description) {
+        std::lock_guard<std::mutex> lock(mutex);
+        offerSdp = std::string(description);
+        offerType = description.typeString();
+        condition.notify_all();
+    }));
+    rtc::Description::Audio audio("audio", rtc::Description::Direction::SendOnly);
+    audio.addPCMUCodec(0);
+    audio.addSSRC(1, "client-audio", "client-audio", "client-audio");
+    auto offerTrack = offerer->addTrack(audio);
+    ASSERT_NE(offerTrack, nullptr);
+    auto packetizationConfig = std::make_shared<rtc::RtpPacketizationConfig>(1, "client", 0, 8000);
+    offerTrack->setMediaHandler(std::make_shared<rtc::PCMURtpPacketizer>(std::move(packetizationConfig)));
+    offerer->setLocalDescription();
+
+    {
+        std::unique_lock<std::mutex> lock(mutex);
+        ASSERT_TRUE(condition.wait_for(lock, std::chrono::seconds(5), [&] { return !offerSdp.empty(); }));
+    }
+    EXPECT_NE(offerSdp.find("m=audio"), std::string::npos);
+    EXPECT_EQ(offerSdp.find("opus"), std::string::npos);
+    EXPECT_THROW(answerer.setRemoteDescription(offerSdp, offerType), std::invalid_argument);
+}
+
 TEST(WebRtcPeerConnectionTest, DirectLibDataChannelPeersOpenAudioTracks) {
     auto offerer = std::make_shared<rtc::PeerConnection>(rtc::Configuration{});
     auto answerer = std::make_shared<rtc::PeerConnection>(rtc::Configuration{});

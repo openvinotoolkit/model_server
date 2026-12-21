@@ -21,6 +21,7 @@
 
 #include <chrono>
 #include <atomic>
+#include <array>
 #include <cstddef>
 #include <ctime>
 #include <iomanip>
@@ -29,7 +30,9 @@
 #include <algorithm>
 #include <cctype>
 #include <optional>
+#include <string_view>
 #include <utility>
+#include <variant>
 
 #include <rtc/rtpdepacketizer.hpp>
 #include <rtc/rtppacketizer.hpp>
@@ -38,6 +41,7 @@ namespace ovms {
 
 namespace {
 constexpr uint32_t kOutboundAudioSsrc = 1;
+constexpr std::array<std::string_view, 1> kSupportedAudioCodecs{"opus"};
 enum class AudioPayloadType : uint8_t {
     Opus = 111,
 };
@@ -61,7 +65,6 @@ struct NegotiatedAudioCodec {
 };
 
 std::optional<NegotiatedAudioCodec> findNegotiatedAudioCodec(const rtc::Description::Media& description) {
-    std::optional<NegotiatedAudioCodec> fallback;
     for (const int payloadType : description.payloadTypes()) {
         const auto* rtpMap = description.rtpMap(payloadType);
         if (rtpMap == nullptr) {
@@ -71,43 +74,44 @@ std::optional<NegotiatedAudioCodec> findNegotiatedAudioCodec(const rtc::Descript
         std::transform(codecName.begin(), codecName.end(), codecName.begin(), [](unsigned char character) {
             return static_cast<char>(std::tolower(character));
         });
-        if (codecName != "opus" && codecName != "pcmu" && codecName != "pcma" && codecName != "g722") {
+        if (std::find(kSupportedAudioCodecs.begin(), kSupportedAudioCodecs.end(), codecName) ==
+            kSupportedAudioCodecs.end()) {
             continue;
         }
         uint8_t channels = 1;
-        if (codecName == "opus" && !rtpMap->encParams.empty()) {
+        if (!rtpMap->encParams.empty()) {
             channels = static_cast<uint8_t>(std::stoi(rtpMap->encParams));
         }
-        const NegotiatedAudioCodec codec{codecName, static_cast<uint8_t>(payloadType),
+        return NegotiatedAudioCodec{codecName, static_cast<uint8_t>(payloadType),
             static_cast<uint32_t>(rtpMap->clockRate), channels};
-        if (codecName == "opus") {
-            return codec;
-        }
-        fallback = codec;
     }
-    return fallback;
+    return std::nullopt;
 }
 
-std::shared_ptr<rtc::RtpPacketizer> createAudioPacketizer(
-    const NegotiatedAudioCodec& codec,
+void validateRemoteAudioCodecs(const rtc::Description& description) {
+    for (size_t index = 0; index < description.mediaCount(); ++index) {
+        const auto media = description.media(index);
+        const auto* mediaDescription = std::get_if<const rtc::Description::Media*>(&media);
+        if (mediaDescription == nullptr)
+            continue;
+        const auto& audio = **mediaDescription;
+        if (audio.type() != "audio" || audio.isRemoved() ||
+            audio.direction() == rtc::Description::Direction::Inactive) {
+            continue;
+        }
+        if (!findNegotiatedAudioCodec(audio)) {
+            throw std::invalid_argument("No supported audio codec in remote SDP; only Opus is supported");
+        }
+    }
+}
+
+std::shared_ptr<rtc::RtpPacketizer> createOpusPacketizer(
     const std::shared_ptr<rtc::RtpPacketizationConfig>& packetizationConfig) {
-    if (codec.name == "opus")
-        return std::make_shared<rtc::OpusRtpPacketizer>(packetizationConfig);
-    if (codec.name == "pcmu")
-        return std::make_shared<rtc::PCMURtpPacketizer>(packetizationConfig);
-    if (codec.name == "pcma")
-        return std::make_shared<rtc::PCMARtpPacketizer>(packetizationConfig);
-    return std::make_shared<rtc::G722RtpPacketizer>(packetizationConfig);
+    return std::make_shared<rtc::OpusRtpPacketizer>(packetizationConfig);
 }
 
-std::shared_ptr<rtc::RtpDepacketizer> createAudioDepacketizer(const NegotiatedAudioCodec& codec) {
-    if (codec.name == "opus")
-        return std::make_shared<rtc::OpusRtpDepacketizer>(codec.clockRate);
-    if (codec.name == "pcmu")
-        return std::make_shared<rtc::PCMURtpDepacketizer>(codec.clockRate);
-    if (codec.name == "pcma")
-        return std::make_shared<rtc::PCMARtpDepacketizer>(codec.clockRate);
-    return std::make_shared<rtc::G722RtpDepacketizer>(codec.clockRate);
+std::shared_ptr<rtc::RtpDepacketizer> createOpusDepacketizer(uint32_t clockRate) {
+    return std::make_shared<rtc::OpusRtpDepacketizer>(clockRate);
 }
 
 std::string utcTimestamp() {
@@ -364,7 +368,7 @@ void WebRtcPeerConnection::TrackState::configureRemoteAudioTrack(
         trackDescription, track->mid(), kOutboundAudioSsrc,
         negotiatedCodec->payloadType, negotiatedCodec->clockRate);
     auto packetizer = packetizationConfig
-                          ? createAudioPacketizer(*negotiatedCodec, packetizationConfig)
+                          ? createOpusPacketizer(packetizationConfig)
                           : nullptr;
     if (packetizationConfig) {
         std::lock_guard<std::mutex> lock(tracks->mutex);
@@ -375,7 +379,7 @@ void WebRtcPeerConnection::TrackState::configureRemoteAudioTrack(
         tracks->outboundChannels = negotiatedCodec->channels;
     }
     if (frameCallback && packetizer) {
-        auto depacketizer = createAudioDepacketizer(*negotiatedCodec);
+        auto depacketizer = createOpusDepacketizer(negotiatedCodec->clockRate);
         depacketizer->addToChain(std::move(packetizer));
         track->setMediaHandler(depacketizer);
         WebRtcPeerConnection::TrackState::forwardAudioFrames(tracks, track, *negotiatedCodec);
@@ -527,6 +531,7 @@ void WebRtcPeerConnection::setRemoteDescription(const std::string& sdp, const st
 
 void WebRtcPeerConnection::setRemoteDescription(const rtc::Description& description) {
     SPDLOG_LOGGER_DEBUG(webrtc_logger, "Setting remote description, type: {}", description.typeString());
+    validateRemoteAudioCodecs(description);
     peerConnection_->setRemoteDescription(description);
 }
 
