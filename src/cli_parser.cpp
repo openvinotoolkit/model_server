@@ -275,6 +275,30 @@ std::variant<bool, std::pair<int, std::string>> CLIParser::parse(int argc, const
             "Overwrite the model if it already exists in the models repository",
             cxxopts::value<bool>()->default_value("false"),
             "OVERWRITE_MODELS")
+            ("source_revision",
+            "Repository branch, tag, or commit to pull (default: main)",
+            cxxopts::value<std::string>()->default_value("main"),
+            "SOURCE_REVISION")
+            ("download_workers",
+            "Maximum number of concurrent model file downloads",
+            cxxopts::value<uint32_t>()->default_value("4"),
+            "DOWNLOAD_WORKERS")
+            ("include",
+            "Repository-relative file or glob pattern to include; may be repeated",
+            cxxopts::value<std::vector<std::string>>(),
+            "INCLUDE")
+            ("exclude",
+            "Repository-relative file or glob pattern to exclude; may be repeated",
+            cxxopts::value<std::vector<std::string>>(),
+            "EXCLUDE")
+            ("model_subfolder",
+            "Repository subfolder to use as the model root",
+            cxxopts::value<std::string>(),
+            "MODEL_SUBFOLDER")
+            ("update_models",
+            "Incrementally update managed model files without replacing the whole repository",
+            cxxopts::value<bool>()->default_value("false"),
+            "UPDATE_MODELS")
             ("model_repository_path",
             "HF model destination download path",
             cxxopts::value<std::string>()->default_value(defaultModelRepoPath),
@@ -853,9 +877,58 @@ void CLIParser::prepareGraph(ServerSettingsImpl& serverSettings, HFSettingsImpl&
         if (result->count("overwrite_models")) {
             hfSettings.overwriteModels = result->operator[]("overwrite_models").as<bool>();
         }
+        if (result->count("update_models")) {
+            hfSettings.updateModels = result->operator[]("update_models").as<bool>();
+        }
+        if (hfSettings.overwriteModels && hfSettings.updateModels) {
+            throw std::logic_error("--overwrite_models and --update_models cannot be used together");
+        }
+        if (result->count("source_revision")) {
+            hfSettings.sourceRevision = result->operator[]("source_revision").as<std::string>();
+            if (hfSettings.sourceRevision.empty()) {
+                throw std::logic_error("--source_revision must not be empty");
+            }
+        }
+        if (result->count("download_workers")) {
+            hfSettings.downloadWorkers = result->operator[]("download_workers").as<uint32_t>();
+            if (hfSettings.downloadWorkers == 0) {
+                throw std::logic_error("--download_workers must be greater than zero");
+            }
+        }
+        if (result->count("include")) {
+            hfSettings.includePatterns = result->operator[]("include").as<std::vector<std::string>>();
+        }
+        if (result->count("exclude")) {
+            hfSettings.excludePatterns = result->operator[]("exclude").as<std::vector<std::string>>();
+        }
+        if (result->count("model_subfolder")) {
+            hfSettings.modelSubfolder = result->operator[]("model_subfolder").as<std::string>();
+            std::filesystem::path subfolder(*hfSettings.modelSubfolder);
+            if (hfSettings.modelSubfolder->empty() || subfolder.is_absolute() || subfolder.has_root_path()) {
+                throw std::logic_error("--model_subfolder must be a safe relative repository path");
+            }
+            for (const auto& component : subfolder) {
+                if (component == "..") {
+                    throw std::logic_error("--model_subfolder must be a safe relative repository path");
+                }
+            }
+        }
+        for (const auto& pattern : hfSettings.includePatterns) {
+            if (std::filesystem::path(pattern).is_absolute()) {
+                throw std::logic_error("--include patterns must be repository-relative");
+            }
+        }
+        for (const auto& pattern : hfSettings.excludePatterns) {
+            if (std::filesystem::path(pattern).is_absolute()) {
+                throw std::logic_error("--exclude patterns must be repository-relative");
+            }
+        }
         if (result->count("source_model")) {
             // Already set above, but keep the original flow for downloadType logic
             hfSettings.sourceModel = result->operator[]("source_model").as<std::string>();
+            if (hfSettings.sourceModel.compare(0, 6, "oci://") == 0) {
+                hfSettings.downloadType = OCI_DOWNLOAD;
+            }
         } else if (result->count("model_name") && !result->count("model_path")) {
             // Only use model_name as source_model when model_path is not set
             // (when model_path is set, user wants to use local model without HF pull)

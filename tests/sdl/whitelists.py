@@ -78,7 +78,6 @@ libraries = {
         'libazure-storage-common.so',
         'libazure-storage-files-shares.so',
         'libespeak-ng.so',
-        'libgit2.so',
         'libjsoncpp.so',
         'libOpenCL.so',
         'libopencv_calib3d.so',

@@ -433,6 +433,33 @@ TEST_F(OvmsConfigDeathTest, hfWrongTask) {
     EXPECT_EXIT(ovms::Config::instance().parse(arg_count, n_argv), ::testing::ExitedWithCode(OVMS_EX_USAGE), "error parsing options - --task parameter unsupported value: bad_task");
 }
 
+TEST_F(OvmsConfigDeathTest, hfRejectsOverwriteWithUpdate) {
+    const char* n_argv[] = {
+        "ovms", "--pull", "--source_model", "some/model", "--model_repository_path", "/some/path",
+        "--task", "text_generation", "--overwrite_models", "--update_models",
+    };
+    int arg_count = 10;
+    EXPECT_THROW(ovms::Config::instance().parse(arg_count, n_argv), std::logic_error);
+}
+
+TEST_F(OvmsConfigDeathTest, hfRejectsZeroDownloadWorkers) {
+    const char* n_argv[] = {
+        "ovms", "--pull", "--source_model", "some/model", "--model_repository_path", "/some/path",
+        "--task", "text_generation", "--download_workers", "0",
+    };
+    int arg_count = 10;
+    EXPECT_THROW(ovms::Config::instance().parse(arg_count, n_argv), std::logic_error);
+}
+
+TEST_F(OvmsConfigDeathTest, hfRejectsUnsafeModelSubfolder) {
+    const char* n_argv[] = {
+        "ovms", "--pull", "--source_model", "some/model", "--model_repository_path", "/some/path",
+        "--task", "text_generation", "--model_subfolder", "../weights",
+    };
+    int arg_count = 10;
+    EXPECT_THROW(ovms::Config::instance().parse(arg_count, n_argv), std::logic_error);
+}
+
 TEST_F(OvmsConfigDeathTest, hfNoTaskParameter) {
     const char* n_argv[] = {
         "ovms",

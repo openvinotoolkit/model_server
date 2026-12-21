@@ -159,6 +159,17 @@ void GraphCLIParser::prepare(OvmsServerMode serverMode, HFSettingsImpl& hfSettin
     // Deduct model name
     if (modelName != "") {
         hfSettings.exportSettings.modelName = modelName;
+    } else if (hfSettings.sourceModel.rfind("oci://", 0) == 0) {
+        std::string normalized = hfSettings.sourceModel.substr(6);
+        const size_t slash = normalized.rfind('/');
+        if (slash != std::string::npos) {
+            normalized = normalized.substr(slash + 1);
+        }
+        const size_t tag = normalized.rfind(':');
+        if (tag != std::string::npos) {
+            normalized = normalized.substr(0, tag);
+        }
+        hfSettings.exportSettings.modelName = normalized.empty() ? "model" : normalized;
     } else {
         hfSettings.exportSettings.modelName = hfSettings.sourceModel;
     }

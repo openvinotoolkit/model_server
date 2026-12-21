@@ -605,7 +605,7 @@ IF /I EXIST %curl_path% (
     if !errorlevel! neq 0 exit /b !errorlevel!
 )
 
-:: Create lib file for libgit2 linking
+:: Create lib file for optional native dependencies
 set "curl_lib=%curl_path%\bin\libcurl-x64.lib"
 IF /I EXIST %curl_lib% (
     echo [INFO] file exists %curl_lib% 

@@ -20,7 +20,6 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
-#include <git2.h>
 #include "../utils/env_guard.hpp"
 #include "test_utils.hpp"
 #include "test_with_temp_dir.hpp"
@@ -533,58 +532,3 @@ TEST_F(GGUFDownloaderMultipartUtils, CreateGGUFFilenamesToDownloadNegative) {
     ASSERT_EQ(std::get<Status>(statusOrFilenames).getCode(), StatusCode::PATH_INVALID);
 }
 
-void find_file_in_tree(git_repository* repo, git_tree* tree,
-    const std::regex& pattern,
-    const std::string& current_path,
-    std::vector<std::string>& matches) {
-    size_t count = git_tree_entrycount(tree);
-    for (size_t i = 0; i < count; ++i) {
-        const git_tree_entry* entry = git_tree_entry_byindex(tree, i);
-        std::string name = git_tree_entry_name(entry);
-        std::string full_path = current_path.empty() ? name : current_path + "/" + name;
-
-        if (git_tree_entry_type(entry) == GIT_OBJECT_BLOB) {
-            if (std::regex_match(name, pattern)) {
-                matches.push_back(full_path);
-            }
-        } else if (git_tree_entry_type(entry) == GIT_OBJECT_TREE) {
-            git_object* obj = nullptr;
-            if (git_tree_entry_to_object(&obj, repo, entry) == 0) {
-                git_tree* subtree = (git_tree*)obj;
-                find_file_in_tree(repo, subtree, pattern, full_path, matches);
-                git_tree_free(subtree);
-            }
-        }
-    }
-}
-
-TEST(libgit2, manuallyClonedRepoMetadataGetGGUFFiles) {
-    GTEST_SKIP() << "Assuming we could run git in shell we could retrieve gguf files like this";
-    // git clone --filter=blob:none --no-checkout https://huggingface.co/unsloth/gpt-oss-120b-GGUF ./curl_test_repo
-    git_libgit2_init();
-    git_repository* repo = nullptr;
-    git_repository_open(&repo, "/ovms/curl_test_repo");
-
-    git_object* commit_obj = nullptr;
-    git_revparse_single(&commit_obj, repo, "HEAD");
-
-    git_commit* commit = (git_commit*)commit_obj;
-    git_tree* tree = nullptr;
-    git_commit_tree(&tree, commit);
-
-    std::vector<std::string> matches;
-    std::string partial_filename = "gguf";
-    // construct regex that catches all file with gguf in name
-    std::regex pattern(".*" + partial_filename + ".*");
-
-    find_file_in_tree(repo, tree, pattern, "/ovms_curl_test_repo", matches);
-
-    for (auto& m : matches) {
-        std::cout << "Found: " << m << "\n";
-    }
-
-    git_tree_free(tree);
-    git_commit_free(commit);
-    git_repository_free(repo);
-    git_libgit2_shutdown();
-}

@@ -22,6 +22,7 @@
 
 #include "../capi_frontend/server_settings.hpp"
 #include "src/filesystem/filesystem.hpp"
+#include "hf_env_vars.hpp"
 #include "src/filesystem/localfilesystem.hpp"
 #include "../logging.hpp"
 #include "src/status.hpp"
@@ -76,10 +77,11 @@ std::variant<Status, bool> GGUFDownloader::checkIfAlreadyExists(const std::optio
     return false;
 }
 
-GGUFDownloader::GGUFDownloader(const std::string& inSourceModel, const std::string& inDownloadPath, bool inOverwrite, const std::optional<std::string> inGgufFilename, const std::string& hfEndpoint) :
+GGUFDownloader::GGUFDownloader(const std::string& inSourceModel, const std::string& inDownloadPath, bool inOverwrite, const std::optional<std::string> inGgufFilename, const std::string& hfEndpoint, const std::string& revision) :
     IModelDownloader(inSourceModel, inDownloadPath, inOverwrite),
     ggufFilename(inGgufFilename),
-    hfEndpoint(hfEndpoint) {}
+    hfEndpoint(hfEndpoint),
+    revision(revision) {}
 
 Status GGUFDownloader::downloadModel() {
     if (FileSystem::isPathEscaped(this->downloadPath)) {
@@ -115,7 +117,9 @@ Status GGUFDownloader::downloadModel() {
             return StatusCode::OK;
         }
     }
-    status = downloadWithCurl(this->hfEndpoint, this->sourceModel, "/resolve/main/", this->ggufFilename.value(), this->downloadPath);
+    const char* hfTokenEnvironment = std::getenv(HF_TOKEN_ENV_VAR);
+    const std::string hfToken = hfTokenEnvironment == nullptr ? "" : hfTokenEnvironment;
+    status = downloadWithCurl(this->hfEndpoint, this->sourceModel, "/resolve/" + this->revision + "/", this->ggufFilename.value(), this->downloadPath, hfToken);
     if (!status.ok()) {
         SPDLOG_ERROR("Error occurred while downloading GGUF model: {} reason: {}", this->sourceModel, status.string());
         return status;
@@ -174,7 +178,7 @@ std::variant<Status, std::vector<std::string>> GGUFDownloader::createGGUFFilenam
     return filesToDownload;
 }
 
-Status GGUFDownloader::downloadWithCurl(const std::string& hfEndpoint, const std::string& modelName, const std::string& filenamePrefix, const std::string& ggufFilename, const std::string& downloadPath) {
+Status GGUFDownloader::downloadWithCurl(const std::string& hfEndpoint, const std::string& modelName, const std::string& filenamePrefix, const std::string& ggufFilename, const std::string& downloadPath, const std::string& authToken) {
     auto filesOrStatus = createGGUFFilenamesToDownload(ggufFilename);
     if (std::holds_alternative<Status>(filesOrStatus)) {
         return std::get<Status>(filesOrStatus);
@@ -188,7 +192,7 @@ Status GGUFDownloader::downloadWithCurl(const std::string& hfEndpoint, const std
         // construct filepath
         auto filePath = FileSystem::joinPath({downloadPath, file});
         SPDLOG_DEBUG("Downloading part {}/{} filename: {} url:{}", partNo, filesToDownload.size(), file, url);
-        auto status = downloadFileWithCurl(url, filePath);
+        auto status = downloadFileWithCurl(url, filePath, authToken);
         if (!status.ok()) {
             return status;
         }
