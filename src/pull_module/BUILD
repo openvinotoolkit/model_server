@@ -82,7 +82,10 @@ ovms_cc_library(
     srcs = ["file_digest.cpp"],
     hdrs = ["file_digest.hpp"],
     deps = ["@ovms//src:libovmsstatus"],
-    linkopts = ["-lcrypto"],
+    linkopts = select({
+        "//src:windows": ["bcrypt.lib"],
+        "//conditions:default": ["-lcrypto"],
+    }),
     visibility = ["//visibility:public"],
 )
 

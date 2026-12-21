@@ -122,12 +122,9 @@ Status OciDownloader::downloadModel() {
         registry = "docker.io";
     }
 
-    std::string tokenUrl = registry == "docker.io"
-                               ? "https://auth.docker.io/token?service=registry.docker.io&scope=repository:" + parsed.repository + ":pull"
-                               : "https://" + registry + "/v2/";
-
     std::string bearerToken;
     if (registry == "docker.io") {
+        const std::string tokenUrl = "https://auth.docker.io/token?service=registry.docker.io&scope=repository:" + parsed.repository + ":pull";
         std::string tokenBody;
         int tokenHttpCode = 0;
         Status tokenStatus = fetchUrlToString(tokenUrl, "", tokenBody, tokenHttpCode);
