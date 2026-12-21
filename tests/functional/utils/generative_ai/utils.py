@@ -88,6 +88,8 @@ class GenerativeAIUtils:
             enable_word_timestamps=False,
             max_resolution=None,
             max_num_seqs=None,
+            max_num_batched_tokens=None,
+            cache_interval_multiplier=None,
             **kwargs
     ):
         if plugin_config is None:
@@ -106,6 +108,10 @@ class GenerativeAIUtils:
             llm.tools_enabled = True
         if max_num_seqs is not None:
             llm.max_num_seqs = max_num_seqs
+        if max_num_batched_tokens is not None:
+            llm.max_num_batched_tokens = max_num_batched_tokens
+        if cache_interval_multiplier is not None:
+            llm.cache_interval_multiplier = cache_interval_multiplier
 
         node_name = "LLMExecutor"
         if hasattr(llm, "is_feature_extraction") and llm.is_feature_extraction:
