@@ -88,6 +88,7 @@ protected:
     bool implicitStart = false;
 
     void applySpecialTokenTags();
+
 public:
     BaseOutputParser() = delete;
     explicit BaseOutputParser(ov::genai::Tokenizer& tokenizer, const ModelGenerationContext&) :
