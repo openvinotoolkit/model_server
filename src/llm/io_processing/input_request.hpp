@@ -79,7 +79,7 @@ struct DecodingOptions {
 };
 
 struct StoppingOptions {
-    std::optional<int> maxTokens;
+    std::optional<uint32_t> maxTokens;
     std::optional<bool> ignoreEOS;
     std::optional<std::set<std::string>> stop;
     std::optional<bool> includeStopStrInOutput;

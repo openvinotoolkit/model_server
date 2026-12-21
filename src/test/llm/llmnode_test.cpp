@@ -880,6 +880,42 @@ TEST_F(LLMFlowHttpQueueGraphTest, queueGraphReuseTwoRequests) {
     // Note: Responses may differ due to KV cache state despite same seed
 }
 
+// Pooled graphs outlive requests; the request payload's client connection holds the writer,
+// so any retained execution context would keep the writer referenced after the response.
+TEST_F(LLMFlowHttpQueueGraphTest, unaryRequestDoesNotRetainExecutionContextQueueGraph) {
+    std::string requestBody = R"(
+        {
+            "model": "lm_cb_regular_queue",
+            "stream": false,
+            "seed" : 1,
+            "max_tokens": 5,
+            "prompt": "What is the weather like today?"
+        }
+    )";
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpointCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::OK);
+    EXPECT_EQ(writer.use_count(), 1);
+}
+
+TEST_F(LLMFlowHttpQueueGraphTest, streamRequestDoesNotRetainExecutionContextQueueGraph) {
+    std::string requestBody = R"(
+        {
+            "model": "lm_cb_regular_queue",
+            "stream": true,
+            "seed" : 1,
+            "max_tokens": 5,
+            "messages": [{"role": "user", "content": "What is the weather like today?"}]
+        }
+    )";
+    ASSERT_EQ(handler->parseRequestComponents(comp, "POST", endpointChatCompletions, headers), ovms::StatusCode::OK);
+    EXPECT_CALL(*writer, PartialReply(::testing::_)).Times(::testing::AtLeast(1));
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpointChatCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::PARTIAL_END);
+    EXPECT_EQ(writer.use_count(), 1);
+}
+
 TEST_P(LLMFlowHttpTestParameterized, unaryCompletionsJsonEchoWithCompletion) {
     auto params = GetParam();
     // TODO: In the next step we should break this suite into smaller ones, use proper configuration instead of skipping
@@ -3894,6 +3930,33 @@ TEST_P(LLMHttpParametersValidationTest, maxCompletionsTokensExceedsUint32Size) {
     ASSERT_EQ(
         handler->dispatchToProcessor(endpointChatCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
         ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+}
+
+TEST_P(LLMHttpParametersValidationTest, maxTokensHighUint32RejectedByMaxModelLength) {
+    auto params = GetParam();
+    for (const char* maxTokensValue : {"4294967294", "4294967295"}) {
+        SCOPED_TRACE(maxTokensValue);
+        std::string requestBody = R"(
+            {
+                "model": ")" + params.modelName +
+                                  R"(",
+                "stream": false,
+                "ignore_eos": true,
+                "max_tokens": )" + maxTokensValue +
+                                  R"(,
+                "messages": [
+                {
+                    "role": "user",
+                    "content": "What is the weather like today?"
+                }
+                ]
+            }
+        )";
+
+        ASSERT_EQ(
+            handler->dispatchToProcessor(endpointChatCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
+            ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+    }
 }
 
 TEST_P(LLMHttpParametersValidationTest, streamInvalid) {
@@ -7072,6 +7135,16 @@ TEST(BaseGenerationConfigBuilderTest, DFlashPreservesUnsetTokenLimits) {
     EXPECT_EQ(builder.getConfig().num_beams, 1u);
 }
 
+TEST(BaseGenerationConfigBuilderTest, DFlashPreservesHighUint32MaxTokensWithoutWrappingToSizeMax) {
+    ov::genai::GenerationConfig baseConfig;
+    BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::DFLASH};
+    TokenGenerationOptions request;
+    request.stopping.maxTokens = 4294967295u;
+    builder.applyGenerationOptions(request);
+    builder.adjustConfigForDecodingMethod();
+    EXPECT_EQ(builder.getConfig().max_new_tokens, size_t{4294967295u});
+}
+
 TEST(BaseGenerationConfigBuilderTest, MtpDefaultsNumAssistantTokensTo5) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::MTP};
@@ -7133,6 +7206,16 @@ TEST(BaseGenerationConfigBuilderTest, MtpDefaultsMaxNewTokensWhenUnset) {
     EXPECT_EQ(builder.getConfig().max_new_tokens, 1000000u);
     EXPECT_FALSE(builder.getConfig().do_sample);
     EXPECT_EQ(builder.getConfig().num_beams, 1u);
+}
+
+TEST(BaseGenerationConfigBuilderTest, MtpPreservesHighUint32MaxTokensWithoutWrappingToSizeMax) {
+    ov::genai::GenerationConfig baseConfig;
+    BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::MTP};
+    TokenGenerationOptions request;
+    request.stopping.maxTokens = 4294967295u;
+    builder.applyGenerationOptions(request);
+    builder.adjustConfigForDecodingMethod();
+    EXPECT_EQ(builder.getConfig().max_new_tokens, size_t{4294967295u});
 }
 
 TEST(BaseGenerationConfigBuilderTest, PromptLookupDefaultsApplied) {

@@ -440,7 +440,7 @@ absl::StatusOr<CompletionOrConversationRequest> OpenAITextGenerationHandler::ext
     return CompletionOrConversationRequest{ConversationRequest{std::move(request.chatHistory), request.toConversationOptions()}};
 }
 
-std::optional<int> OpenAIApiHandler::getMaxTokens() const {
+std::optional<uint32_t> OpenAIApiHandler::getMaxTokens() const {
     return request.maxTokens;
 }
 

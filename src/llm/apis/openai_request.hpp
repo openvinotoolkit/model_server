@@ -44,7 +44,7 @@ struct OpenAIRequest {
     bool stream{false};
     StreamOptions streamOptions;
     std::string model;
-    std::optional<int> maxTokens{std::nullopt};
+    std::optional<uint32_t> maxTokens{std::nullopt};
     bool logprobs{false};
     int logprobschat{0};
     bool echo{false};
