@@ -3452,36 +3452,32 @@ TEST(OvmsGraphCliParserTest, noneParserNamesAreAccepted) {
     EXPECT_EQ(graphSettings.reasoningParser.value(), "none");
 }
 
-TEST(OvmsGraphCliParserTest, PrioritySchedulingOptionsAreParsed) {
+TEST(OvmsGraphCliParserTest, OtherSchedulerOptionsAreParsed) {
     ovms::HFSettingsImpl hfSettings;
     ovms::GraphCLIParser parser;
     std::vector<std::string> args = {
-        "--priority_scheduling_preemption_mode", "keep_if_possible",
-        "--priority_scheduling_preemption_threshold", "3",
-        "--priority_scheduling_max_lower_priority_tokens_per_step", "64",
         "--share_in_flight_prefix", "true"};
     parser.parse(args);
     EXPECT_NO_THROW(parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model"));
     auto& graphSettings = std::get<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings);
-    ASSERT_TRUE(graphSettings.prioritySchedulingPreemptionMode.has_value());
-    EXPECT_EQ(graphSettings.prioritySchedulingPreemptionMode.value(), "KEEP_IF_POSSIBLE");
-    ASSERT_TRUE(graphSettings.prioritySchedulingPreemptionThreshold.has_value());
-    EXPECT_EQ(graphSettings.prioritySchedulingPreemptionThreshold.value(), 3);
-    ASSERT_TRUE(graphSettings.prioritySchedulingMaxLowerPriorityTokensPerStep.has_value());
-    EXPECT_EQ(graphSettings.prioritySchedulingMaxLowerPriorityTokensPerStep.value(), 64u);
     EXPECT_EQ(graphSettings.shareInFlightPrefix, "true");
 }
 
-TEST(OvmsGraphCliParserTest, PrioritySchedulingOptionsAreValidated) {
+TEST(OvmsGraphCliParserTest, PrioritySchedulingOptionsAreRejected) {
     ovms::HFSettingsImpl hfSettings;
     ovms::GraphCLIParser parser;
-    parser.parse({"--priority_scheduling_preemption_mode", "invalid"});
+    parser.parse({"--priority_scheduling_preemption_mode", "keep"});
     EXPECT_THROW(parser.prepare(ovms::HF_PULL_MODE, hfSettings, "test_model"), std::invalid_argument);
 
     ovms::HFSettingsImpl thresholdSettings;
     ovms::GraphCLIParser thresholdParser;
-    thresholdParser.parse({"--priority_scheduling_preemption_threshold", "0"});
+    thresholdParser.parse({"--priority_scheduling_preemption_threshold", "1"});
     EXPECT_THROW(thresholdParser.prepare(ovms::HF_PULL_MODE, thresholdSettings, "test_model"), std::invalid_argument);
+
+    ovms::HFSettingsImpl limitSettings;
+    ovms::GraphCLIParser limitParser;
+    limitParser.parse({"--priority_scheduling_max_lower_priority_tokens_per_step", "64"});
+    EXPECT_THROW(limitParser.prepare(ovms::HF_PULL_MODE, limitSettings, "test_model"), std::invalid_argument);
 
     ovms::HFSettingsImpl sharingSettings;
     ovms::GraphCLIParser sharingParser;

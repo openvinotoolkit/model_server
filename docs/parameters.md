@@ -174,9 +174,9 @@ Task specific parameters for different tasks (text generation/image generation/e
 | `--chat_template_engine` | `string` | Chat template renderer: `jinja` or `minja`. Defaults to Jinja when Python is available, otherwise Minja. An explicitly selected engine requires a compatible chat template; Jinja also requires Python. |
 | `--enable_tool_guided_generation`     | `bool`       | Enables enforcing tool schema during generation. Requires setting response parser. Default: false.                         |
 | `--cache_interval_multiplier`         | `integer`    | Multiplier for the KV cache block interval. Controls the granularity of cache allocation. Default: adaptive for the model.                  |
-| `--priority_scheduling_preemption_mode` | `string` | Priority scheduling preemption mode. Choices: `KEEP`, `KEEP_IF_POSSIBLE`. Default: `KEEP`. |
-| `--priority_scheduling_preemption_threshold` | `integer` | Minimum priority difference that permits KV cache preemption. Must be at least 1. Default: 1. |
-| `--priority_scheduling_max_lower_priority_tokens_per_step` | `integer` | Maximum lower-priority tokens that may be scheduled together with the highest active priority. Default: unlimited. |
+| `--priority_scheduling_preemption_mode` | `string` | Reserved; priority scheduling is not supported by this GenAI build. |
+| `--priority_scheduling_preemption_threshold` | `integer` | Reserved; priority scheduling is not supported by this GenAI build. |
+| `--priority_scheduling_max_lower_priority_tokens_per_step` | `integer` | Reserved; priority scheduling is not supported by this GenAI build. |
 | `--share_in_flight_prefix` | `bool` | Shares a prompt prefix computed concurrently by multiple requests. Requires `--enable_prefix_caching=true`. Default: false. |
 | `--linear_attention_checkpoint_mode` | `string` | Where hybrid models save linear-attention state for prefix-cache restores. Choices: `INTERVAL` (default) or `MESSAGE_BOUNDARY`. `MESSAGE_BOUNDARY` stores state at message boundaries and requires `--enable_prefix_caching=true`. |
 | `--input_video_fps`                   | `float`      | Sampling rate for encoded video inputs. Must be greater than zero. Default: unset (frames are retained up to `--input_video_max_frames`). Encoded-video output is also subject to the request-wide [`--max_video_decode_pixels`](#input-media-decode-protection) budget. |

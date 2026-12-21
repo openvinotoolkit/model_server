@@ -27,6 +27,8 @@ Generative endpoints starting with `/v3` may be restricted with API-key authoriz
 
 Each file's first line is used as the key. The normal key authorizes normal-priority requests. The priority key authorizes both normal and fast-priority requests. A normal key cannot make a request with `service_tier="fast"`. If neither key is configured, authorization is disabled and no key restriction applies. The client sends the selected key in the `Authorization` header as `Bearer <api_key>`.
 
+Fast-priority requests are currently unavailable because this GenAI build does not support priority scheduling, regardless of the configured key.
+
 OVMS supports multimodal models with image inputs provided as URL. However, to prevent Request Forgery (SSRF) attacks, all the URLs are restricted by default. To allow fetching image from specific domains use `--allowed_media_domains` parameter described [here](parameters.md). Also, consider setting OVMS_MEDIA_URL_ALLOW_REDIRECTS=1 to allow HTTP redirects, by default disabled to prevent from bypassing domain restrictions. 
 
 ---

@@ -105,15 +105,15 @@ void GraphCLIParser::createOptions() {
             cxxopts::value<uint64_t>(),
             "CACHE_INTERVAL_MULTIPLIER")
         ("priority_scheduling_preemption_mode",
-            "Priority scheduling preemption mode: KEEP or KEEP_IF_POSSIBLE.",
+            "Reserved; priority scheduling is not supported by this GenAI build.",
             cxxopts::value<std::string>(),
             "PRIORITY_SCHEDULING_PREEMPTION_MODE")
         ("priority_scheduling_preemption_threshold",
-            "Minimum priority difference that permits KV cache preemption. Must be at least 1.",
+            "Reserved; priority scheduling is not supported by this GenAI build.",
             cxxopts::value<int64_t>(),
             "PRIORITY_SCHEDULING_PREEMPTION_THRESHOLD")
         ("priority_scheduling_max_lower_priority_tokens_per_step",
-            "Maximum lower-priority tokens scheduled together with the highest active priority.",
+            "Reserved; priority scheduling is not supported by this GenAI build.",
             cxxopts::value<uint64_t>(),
             "PRIORITY_SCHEDULING_MAX_LOWER_PRIORITY_TOKENS_PER_STEP")
         ("share_in_flight_prefix",
@@ -243,23 +243,10 @@ void GraphCLIParser::prepare(OvmsServerMode serverMode, HFSettingsImpl& hfSettin
         if (result->count("cache_interval_multiplier")) {
             graphSettings.cacheIntervalMultiplier = result->operator[]("cache_interval_multiplier").as<uint64_t>();
         }
-        if (result->count("priority_scheduling_preemption_mode")) {
-            std::string mode = result->operator[]("priority_scheduling_preemption_mode").as<std::string>();
-            std::transform(mode.begin(), mode.end(), mode.begin(), [](unsigned char ch) { return std::toupper(ch); });
-            if (mode != "KEEP" && mode != "KEEP_IF_POSSIBLE") {
-                throw std::invalid_argument("Unsupported priority scheduling preemption mode: \"" + mode + "\". Supported modes are KEEP, KEEP_IF_POSSIBLE");
-            }
-            graphSettings.prioritySchedulingPreemptionMode = std::move(mode);
-        }
-        if (result->count("priority_scheduling_preemption_threshold")) {
-            const int64_t threshold = result->operator[]("priority_scheduling_preemption_threshold").as<int64_t>();
-            if (threshold < 1) {
-                throw std::invalid_argument("priority_scheduling_preemption_threshold must be at least 1");
-            }
-            graphSettings.prioritySchedulingPreemptionThreshold = threshold;
-        }
-        if (result->count("priority_scheduling_max_lower_priority_tokens_per_step")) {
-            graphSettings.prioritySchedulingMaxLowerPriorityTokensPerStep = result->operator[]("priority_scheduling_max_lower_priority_tokens_per_step").as<uint64_t>();
+        if (result->count("priority_scheduling_preemption_mode") ||
+            result->count("priority_scheduling_preemption_threshold") ||
+            result->count("priority_scheduling_max_lower_priority_tokens_per_step")) {
+            throw std::invalid_argument("Priority scheduling is not supported by this GenAI build");
         }
         graphSettings.shareInFlightPrefix = result->operator[]("share_in_flight_prefix").as<std::string>();
         if (graphSettings.shareInFlightPrefix != "true" && graphSettings.shareInFlightPrefix != "false") {
