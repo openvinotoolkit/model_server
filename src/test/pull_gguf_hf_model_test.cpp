@@ -531,4 +531,3 @@ TEST_F(GGUFDownloaderMultipartUtils, CreateGGUFFilenamesToDownloadNegative) {
     ASSERT_TRUE(std::holds_alternative<Status>(statusOrFilenames));
     ASSERT_EQ(std::get<Status>(statusOrFilenames).getCode(), StatusCode::PATH_INVALID);
 }
-

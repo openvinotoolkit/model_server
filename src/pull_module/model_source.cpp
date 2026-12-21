@@ -52,16 +52,16 @@ bool globMatch(const std::string& text, const std::string& pattern, size_t textI
             return true;
         }
         return textIndex < text.size() && text[textIndex] != '/' &&
-            globMatch(text, pattern, textIndex + 1, patternIndex);
+               globMatch(text, pattern, textIndex + 1, patternIndex);
     }
 
     if (pattern[patternIndex] == '?') {
         return textIndex < text.size() && text[textIndex] != '/' &&
-            globMatch(text, pattern, textIndex + 1, patternIndex + 1);
+               globMatch(text, pattern, textIndex + 1, patternIndex + 1);
     }
 
     return textIndex < text.size() && text[textIndex] == pattern[patternIndex] &&
-        globMatch(text, pattern, textIndex + 1, patternIndex + 1);
+           globMatch(text, pattern, textIndex + 1, patternIndex + 1);
 }
 
 }  // namespace
@@ -87,7 +87,7 @@ ModelSourceReference parseModelSourceReference(const std::string& source, const 
         std::string repository;
         const size_t registrySeparator = reference.find('/');
         const bool hasRegistry = registrySeparator != std::string::npos &&
-            (reference.find('.', 0) < registrySeparator || reference.find(':', 0) < registrySeparator);
+                                 (reference.find('.', 0) < registrySeparator || reference.find(':', 0) < registrySeparator);
         if (hasRegistry) {
             registry = reference.substr(0, registrySeparator);
             repository = reference.substr(registrySeparator + 1);

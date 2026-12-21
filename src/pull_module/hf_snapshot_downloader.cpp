@@ -136,10 +136,10 @@ Status HfSnapshotDownloader::downloadModel() {
     std::string treeUrl;
     if (isModelScope) {
         treeUrl = endpoint + "api/v1/models/" + sourceModel +
-            "/repo/files?Revision=" + effectiveRevision + "&Recursive=true";
+                  "/repo/files?Revision=" + effectiveRevision + "&Recursive=true";
     } else {
         treeUrl = endpoint + "api/models/" + sourceModel +
-            "/tree/" + effectiveRevision + "?recursive=true&expand=true&limit=100";
+                  "/tree/" + effectiveRevision + "?recursive=true&expand=true&limit=100";
     }
     nlohmann::json tree = nlohmann::json::array();
     std::string pageUrl = treeUrl;
@@ -270,12 +270,15 @@ Status HfSnapshotDownloader::downloadModel() {
         task.resolvedUrl = endpoint + sourceModel + "/resolve/" + effectiveRevision + "/" + repositoryPath;
         if (isModelScope) {
             task.expectedSize = entry.contains("Size") && entry["Size"].is_number_unsigned()
-                ? entry["Size"].get<uint64_t>() : 0;
+                                    ? entry["Size"].get<uint64_t>()
+                                    : 0;
             task.identity = entry.contains("Sha256") && entry["Sha256"].is_string()
-                ? entry["Sha256"].get<std::string>() : "";
+                                ? entry["Sha256"].get<std::string>()
+                                : "";
         } else {
             task.expectedSize = entry.contains("size") && entry["size"].is_number_unsigned()
-                ? entry["size"].get<uint64_t>() : 0;
+                                    ? entry["size"].get<uint64_t>()
+                                    : 0;
             if (entry.contains("lfs") && entry["lfs"].is_object() &&
                 entry["lfs"].contains("oid") && entry["lfs"]["oid"].is_string()) {
                 task.identity = entry["lfs"]["oid"].get<std::string>();

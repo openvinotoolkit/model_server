@@ -435,8 +435,14 @@ TEST_F(OvmsConfigDeathTest, hfWrongTask) {
 
 TEST(OvmsConfigTest, hfPullUpdatesExistingManagedSnapshot) {
     const char* n_argv[] = {
-        "ovms", "--pull", "--source_model", "some/model", "--model_repository_path", "/some/path",
-        "--task", "text_generation",
+        "ovms",
+        "--pull",
+        "--source_model",
+        "some/model",
+        "--model_repository_path",
+        "/some/path",
+        "--task",
+        "text_generation",
     };
     int arg_count = 8;
     ovms::Config::instance().parse(arg_count, n_argv);
@@ -447,8 +453,16 @@ TEST(OvmsConfigTest, hfPullUpdatesExistingManagedSnapshot) {
 
 TEST(OvmsConfigTest, hfPullWithPortStartsServer) {
     const char* n_argv[] = {
-        "ovms", "--pull", "--source_model", "some/model", "--model_repository_path", "/some/path",
-        "--task", "text_generation", "--port", "9000",
+        "ovms",
+        "--pull",
+        "--source_model",
+        "some/model",
+        "--model_repository_path",
+        "/some/path",
+        "--task",
+        "text_generation",
+        "--port",
+        "9000",
     };
     int arg_count = 10;
     ovms::Config::instance().parse(arg_count, n_argv);
@@ -457,9 +471,20 @@ TEST(OvmsConfigTest, hfPullWithPortStartsServer) {
 
 TEST(OvmsConfigTest, hfPullRenamedSourceSelectionOptions) {
     const char* n_argv[] = {
-        "ovms", "--pull", "--source_model", "some/model", "--model_repository_path", "/some/path",
-        "--task", "text_generation", "--source_include", "*.xml", "--source_exclude", "*.bin",
-        "--source_subfolder", "weights",
+        "ovms",
+        "--pull",
+        "--source_model",
+        "some/model",
+        "--model_repository_path",
+        "/some/path",
+        "--task",
+        "text_generation",
+        "--source_include",
+        "*.xml",
+        "--source_exclude",
+        "*.bin",
+        "--source_subfolder",
+        "weights",
     };
     int arg_count = 14;
     ovms::Config::instance().parse(arg_count, n_argv);
@@ -474,8 +499,16 @@ TEST(OvmsConfigTest, hfPullRenamedSourceSelectionOptions) {
 
 TEST_F(OvmsConfigDeathTest, hfRejectsZeroDownloadWorkers) {
     const char* n_argv[] = {
-        "ovms", "--pull", "--source_model", "some/model", "--model_repository_path", "/some/path",
-        "--task", "text_generation", "--download_workers", "0",
+        "ovms",
+        "--pull",
+        "--source_model",
+        "some/model",
+        "--model_repository_path",
+        "/some/path",
+        "--task",
+        "text_generation",
+        "--download_workers",
+        "0",
     };
     int arg_count = 10;
     EXPECT_THROW(ovms::Config::instance().parse(arg_count, n_argv), std::logic_error);
@@ -483,8 +516,16 @@ TEST_F(OvmsConfigDeathTest, hfRejectsZeroDownloadWorkers) {
 
 TEST_F(OvmsConfigDeathTest, hfRejectsUnsafeSourceSubfolder) {
     const char* n_argv[] = {
-        "ovms", "--pull", "--source_model", "some/model", "--model_repository_path", "/some/path",
-        "--task", "text_generation", "--source_subfolder", "../weights",
+        "ovms",
+        "--pull",
+        "--source_model",
+        "some/model",
+        "--model_repository_path",
+        "/some/path",
+        "--task",
+        "text_generation",
+        "--source_subfolder",
+        "../weights",
     };
     int arg_count = 10;
     EXPECT_THROW(ovms::Config::instance().parse(arg_count, n_argv), std::logic_error);

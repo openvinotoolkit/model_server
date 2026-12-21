@@ -138,7 +138,7 @@ TEST_F(TestWithTempDir, ResumableTransferAppendsAtNonzeroOffset206) {
         const std::string responseBody = fullBody.substr(observedOffset);
         std::string response = "HTTP/1.1 206 Partial Content\r\n";
         response += "Content-Range: bytes " + std::to_string(observedOffset) + "-" +
-            std::to_string(fullBody.size() - 1) + "/" + std::to_string(fullBody.size()) + "\r\n";
+                    std::to_string(fullBody.size() - 1) + "/" + std::to_string(fullBody.size()) + "\r\n";
         response += "Content-Length: " + std::to_string(responseBody.size()) + "\r\n";
         response += "Connection: close\r\n\r\n";
         response += responseBody;

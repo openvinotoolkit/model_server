@@ -79,7 +79,7 @@ TEST(ModelSourceTest, ExtractsNextLinkUrl) {
 
 TEST(ModelSourceTest, ReadsPullManifest) {
     std::filesystem::path temporary = std::filesystem::temp_directory_path() /
-        "ovms_pull_manifest_read_test";
+                                      "ovms_pull_manifest_read_test";
     std::error_code error;
     std::filesystem::remove_all(temporary, error);
     std::filesystem::create_directories(temporary, error);
@@ -101,7 +101,7 @@ TEST(ModelSourceTest, ReadsPullManifest) {
 
 TEST(ModelSourceTest, DetectsUnchangedAndModifiedManagedFiles) {
     std::filesystem::path temporary = std::filesystem::temp_directory_path() /
-        "ovms_stale_managed_test";
+                                      "ovms_stale_managed_test";
     std::error_code error;
     std::filesystem::remove_all(temporary, error);
     std::filesystem::create_directories(temporary, error);
@@ -123,7 +123,7 @@ TEST(ModelSourceTest, DetectsUnchangedAndModifiedManagedFiles) {
 
 TEST(ModelSourceTest, ReconcilesStaleManagedFilesInUpdateIntegration) {
     std::filesystem::path temporary = std::filesystem::temp_directory_path() /
-        "ovms_stale_update_integration_test";
+                                      "ovms_stale_update_integration_test";
     std::error_code error;
     std::filesystem::remove_all(temporary, error);
     std::filesystem::create_directories(temporary, error);
@@ -153,7 +153,7 @@ TEST(ModelSourceTest, ReconcilesStaleManagedFilesInUpdateIntegration) {
 
 TEST(ModelSourceTest, SelectsSingleExistingOciGgufAutomatically) {
     std::filesystem::path temporary = std::filesystem::temp_directory_path() /
-        "ovms_oci_single_gguf_test";
+                                      "ovms_oci_single_gguf_test";
     std::error_code error;
     std::filesystem::remove_all(temporary, error);
     std::filesystem::create_directories(temporary, error);
@@ -172,7 +172,7 @@ TEST(ModelSourceTest, SelectsSingleExistingOciGgufAutomatically) {
 
 TEST(ModelSourceTest, RequiresFilenameForMultipleExistingOciGgufs) {
     std::filesystem::path temporary = std::filesystem::temp_directory_path() /
-        "ovms_oci_multiple_gguf_test";
+                                      "ovms_oci_multiple_gguf_test";
     std::error_code error;
     std::filesystem::remove_all(temporary, error);
     std::filesystem::create_directories(temporary, error);
@@ -201,7 +201,7 @@ TEST(ModelSourceTest, RequiresFilenameForMultipleExistingOciGgufs) {
 
 TEST(ModelSourceTest, WritesPullManifestAndLock) {
     std::filesystem::path temporary = std::filesystem::temp_directory_path() /
-        "ovms_pull_phase_test";
+                                      "ovms_pull_phase_test";
     std::error_code error;
     std::filesystem::remove_all(temporary, error);
     std::filesystem::create_directories(temporary, error);
@@ -223,7 +223,7 @@ TEST(ModelSourceTest, WritesPullManifestAndLock) {
 
 TEST(ModelSourceTest, PullTransactionCommitAndRecovery) {
     std::filesystem::path temporary = std::filesystem::temp_directory_path() /
-        "ovms_pull_transaction_test";
+                                      "ovms_pull_transaction_test";
     std::error_code error;
     std::filesystem::remove_all(temporary, error);
     std::filesystem::create_directories(temporary, error);
@@ -257,7 +257,7 @@ TEST(ModelSourceTest, PullTransactionCommitAndRecovery) {
 
 TEST(ModelSourceTest, ComputesSha256) {
     std::filesystem::path temporary = std::filesystem::temp_directory_path() /
-        "ovms_digest_test.txt";
+                                      "ovms_digest_test.txt";
     std::ofstream output(temporary);
     output << "OVMS";
     output.close();
