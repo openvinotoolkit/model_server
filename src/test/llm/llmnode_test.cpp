@@ -44,6 +44,7 @@
 #include "../../http_rest_api_handler.hpp"
 #include "../../http_frontend/http_client_connection.hpp"
 #include "../../config.hpp"
+#include "../../execution_engine.hpp"
 #include "../../http_status_code.hpp"
 #include "../../json_parser.hpp"
 #include "../../llm/apis/openai_completions.hpp"
@@ -916,6 +917,149 @@ TEST_F(LLMFlowHttpQueueGraphTest, streamRequestDoesNotRetainExecutionContextQueu
         handler->dispatchToProcessor(endpointChatCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
         ovms::StatusCode::PARTIAL_END);
     EXPECT_EQ(writer.use_count(), 1);
+}
+
+// Uses the server-owned registry, which classic models and LLM graphs share.
+class LLMExecutionPriorityHttpTest : public ::testing::Test {
+protected:
+    static std::unique_ptr<std::thread> t;
+    static constexpr const char* DEVICE = "CPU";
+    static constexpr const char* HIGH_GRAPH = "lm_cb_priority_high";
+    static constexpr const char* LOW_GRAPH = "lm_cb_priority_low";
+    static constexpr int32_t HIGHEST_PRIORITY = 10;
+    static constexpr int32_t HIGH_PRIORITY = 8;
+    static constexpr int32_t MIDDLE_PRIORITY = 5;
+    static constexpr int32_t LOW_PRIORITY = 3;
+    static constexpr int MAX_TOKENS = 5;
+
+    struct CompletionResult {
+        ovms::Status status;
+        std::string response;
+    };
+
+    static void SetUpTestSuite() {
+        std::string port = "9173";
+        ovms::Server& server = ovms::Server::instance();
+        ::SetUpServer(t, server, port, getGenericFullPathForSrcTest("/ovms/src/test/llm/config_priority.json").c_str(), 60);
+    }
+
+    static void TearDownTestSuite() {
+        ovms::Server& server = ovms::Server::instance();
+        server.setShutdownRequest(1);
+        t->join();
+        server.setShutdownRequest(0);
+    }
+
+    static DeviceExecutionRegistry& registry() {
+        return ovms::Server::instance().getExecutionEngine().deviceExecutionRegistry;
+    }
+
+    template <typename Predicate>
+    static bool waitUntil(Predicate predicate) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        while (!predicate()) {
+            if (std::chrono::steady_clock::now() >= deadline) {
+                return false;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return true;
+    }
+
+    static std::future<CompletionResult> sendCompletion(const std::string& model) {
+        return std::async(std::launch::async, [model]() {
+            const std::string endpoint = "/v3/completions";
+            const std::string requestBody = R"({"model": ")" + model + R"(", "stream": false, "max_tokens": )" +
+                                            std::to_string(MAX_TOKENS) + R"(, "ignore_eos": true, "prompt": "What is the weather like today?"})";
+            ovms::HttpRestApiHandler handler(ovms::Server::instance(), 5);
+            ovms::HttpRequestComponents comp;
+            std::unordered_map<std::string, std::string> headers{{"content-type", "application/json"}};
+            CompletionResult result;
+            result.status = handler.parseRequestComponents(comp, "POST", endpoint, headers);
+            if (!result.status.ok()) {
+                return result;
+            }
+            ovms::HttpResponseComponents responseComponents;
+            auto writer = std::make_shared<MockedServerRequestInterface>();
+            auto multiPartParser = std::make_shared<MockedMultiPartParser>();
+            result.status = handler.dispatchToProcessor(endpoint, requestBody, &result.response, comp, responseComponents, writer, multiPartParser);
+            return result;
+        });
+    }
+
+    static void expectCompleted(const CompletionResult& result) {
+        ASSERT_EQ(result.status, ovms::StatusCode::OK) << result.status.string();
+        rapidjson::Document parsed;
+        parsed.Parse(result.response.c_str());
+        ASSERT_FALSE(parsed.HasParseError()) << result.response;
+        EXPECT_EQ(parsed["usage"]["completion_tokens"].GetInt(), MAX_TOKENS);
+    }
+};
+std::unique_ptr<std::thread> LLMExecutionPriorityHttpTest::t;
+
+TEST_F(LLMExecutionPriorityHttpTest, GraphWaitsOnlyForHigherPriorityAdmission) {
+    for (const int32_t heldPriority : {LOW_PRIORITY, HIGH_PRIORITY}) {
+        SCOPED_TRACE(heldPriority);
+        // Declared before the admission so a failed assertion releases it before joining the request.
+        std::future<CompletionResult> result;
+        auto held = registry().acquire(DEVICE, heldPriority);
+        result = sendCompletion(HIGH_GRAPH);
+        expectCompleted(result.get());
+    }
+
+    std::future<CompletionResult> result;
+    auto held = registry().acquire(DEVICE, HIGHEST_PRIORITY);
+    result = sendCompletion(HIGH_GRAPH);
+    ASSERT_TRUE(waitUntil([] { return registry().getQueuedCount(DEVICE, HIGH_PRIORITY) == 1; }));
+    EXPECT_EQ(result.wait_for(std::chrono::seconds(0)), std::future_status::timeout);
+    held.release();
+    expectCompleted(result.get());
+}
+
+TEST_F(LLMExecutionPriorityHttpTest, HigherPriorityGraphIsAdmittedBeforeLowerPriorityGraph) {
+    std::future<CompletionResult> high;
+    std::future<CompletionResult> low;
+    std::promise<void> releaseMiddle;
+    std::thread middle;
+    struct MiddleAdmissionJoiner {
+        std::promise<void>& releaseSignal;
+        std::thread& thread;
+        bool released = false;
+        void release() {
+            if (!released) {
+                released = true;
+                releaseSignal.set_value();
+            }
+        }
+        ~MiddleAdmissionJoiner() {
+            release();
+            if (thread.joinable()) {
+                thread.join();
+            }
+        }
+    } middleJoiner{releaseMiddle, middle};
+    auto highest = registry().acquire(DEVICE, HIGHEST_PRIORITY);
+
+    high = sendCompletion(HIGH_GRAPH);
+    low = sendCompletion(LOW_GRAPH);
+    ASSERT_TRUE(waitUntil([] {
+        return registry().getQueuedCount(DEVICE, HIGH_PRIORITY) == 1 && registry().getQueuedCount(DEVICE, LOW_PRIORITY) == 1;
+    }));
+    // A priority between both graphs is admitted after the higher graph and keeps the lower graph waiting.
+    middle = std::thread([released = releaseMiddle.get_future()]() mutable {
+        auto admission = registry().acquire(DEVICE, MIDDLE_PRIORITY);
+        released.wait();
+    });
+    ASSERT_TRUE(waitUntil([] { return registry().getQueuedCount(DEVICE, MIDDLE_PRIORITY) == 1; }));
+
+    highest.release();
+    expectCompleted(high.get());
+    ASSERT_TRUE(waitUntil([] { return registry().getActiveCount(DEVICE, MIDDLE_PRIORITY) == 1; }));
+    EXPECT_EQ(registry().getQueuedCount(DEVICE, LOW_PRIORITY), 1);
+    EXPECT_EQ(low.wait_for(std::chrono::seconds(0)), std::future_status::timeout);
+
+    middleJoiner.release();
+    expectCompleted(low.get());
 }
 
 TEST_P(LLMFlowHttpTestParameterized, unaryCompletionsJsonEchoWithCompletion) {
