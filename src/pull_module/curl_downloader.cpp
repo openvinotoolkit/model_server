@@ -23,7 +23,6 @@
 #include <memory>
 #include <cerrno>
 #include <fcntl.h>
-#include <unistd.h>
 #include <string>
 
 #include <curl/curl.h>
@@ -249,7 +248,7 @@ struct ResumableCurlDownload {
     std::string partPath;
     FILE* stream = nullptr;
     uint64_t offset = 0;
-    int httpCode = 0;
+    long httpCode = 0;
     uint64_t contentRangeStart = 0;
     bool hasContentRange = false;
     uint64_t written = 0;
@@ -367,7 +366,7 @@ Status downloadFileWithCurlResumable(const std::string& url, const std::string& 
         SPDLOG_ERROR("curl error: {}. Error code: {}", curl_easy_strerror(performCode), static_cast<int>(performCode));
         return StatusCode::INTERNAL_ERROR;
     }
-    long httpCode = 0;  // NOLINT(runtime/int)
+    long httpCode = 0;
     CHECK_CURL_CALL(curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode));
     if (httpCode != 200 && httpCode != 206) {
         SPDLOG_ERROR("Failed resumable download from {} HTTP code {}", url, httpCode);
@@ -490,7 +489,7 @@ Status fetchOciManifest(const std::string& url, const std::string& bearerToken,
     if (curlStatus != CURLE_OK) {
         return StatusCode::INTERNAL_ERROR;
     }
-    long httpCodeValue = 0;  // NOLINT(runtime/int)
+    long httpCodeValue = 0;
     CHECK_CURL_CALL(curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCodeValue));
     httpCode = static_cast<int>(httpCodeValue);
     if (httpCodeValue >= 300 && httpCodeValue < 400) {

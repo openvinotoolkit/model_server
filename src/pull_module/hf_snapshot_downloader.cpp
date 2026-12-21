@@ -15,7 +15,6 @@
 //*****************************************************************************
 #include "hf_snapshot_downloader.hpp"
 
-#include <algorithm>
 #include <atomic>
 #include <filesystem>
 #include <fstream>
@@ -23,7 +22,6 @@
 #include <set>
 #include <nlohmann/json.hpp>
 #include <thread>
-#include <utility>
 
 #include "curl_downloader.hpp"
 #include "model_source.hpp"

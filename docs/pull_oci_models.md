@@ -6,14 +6,14 @@ OpenVINO Model Server can pull a GGUF model artifact from an OCI Distribution re
 
 Prefix the OCI reference with `oci://`:
 
-```bat
-ovms --pull --source_model oci://docker.io/ai/gemma3:latest --model_repository_path c:\models --model_name gemma3 --task text_generation
+```text
+ovms --pull --source_model oci://docker.io/ai/gemma3:latest --model_repository_path /models --model_name gemma3 --task text_generation
 ```
 
 Docker Hub is also accepted with an implied registry:
 
-```bat
-ovms --pull --source_model oci://ai/gemma3:latest --model_repository_path c:\models --model_name gemma3 --task text_generation
+```text
+ovms --pull --source_model oci://ai/gemma3:latest --model_repository_path /models --model_name gemma3 --task text_generation
 ```
 
 The pull mode command downloads the selected GGUF weight, creates the model directory and writes `graph.pbtxt`. GGUF model IDs and quantization filenames follow the existing GGUF pull behavior.
@@ -46,7 +46,7 @@ Docker Hub public pulls use the standard Docker Registry Bearer token endpoint.
 For private OCI registries, set `OCI_TOKEN`:
 
 ```text
-set OCI_TOKEN="<registry-bearer-token>"
+export OCI_TOKEN="<registry-bearer-token>"
 ovms --pull --source_model oci://registry.example.com/team/model:v1 --model_repository_path /models --model_name model --task text_generation
 ```
 
@@ -59,6 +59,7 @@ For a registry that supplies a Bearer challenge, OVMS exchanges the challenge fo
 When the resolved reference returns an OCI image index, OVMS selects a manifest for:
 
 - `linux/amd64` on AMD64 hosts
+- `linux/arm64` on ARM64 hosts
 
 The pull fails when no matching Linux platform descriptor is available. Multi-platform selection cannot be configured explicitly in the initial implementation.
 
@@ -92,8 +93,8 @@ Unsupported or ambiguous artifact types return an explicit error instead of atte
 
 OCI references can also be pulled and started in one command by omitting `--pull`:
 
-```bat
-ovms --source_model oci://docker.io/ai/gemma3:latest --model_repository_path c:\models --model_name gemma3 --task text_generation
+```text
+ovms --source_model oci://docker.io/ai/gemma3:latest --model_repository_path /models --model_name gemma3 --task text_generation
 ```
 
 The server downloads the artifact, creates `graph.pbtxt`, and starts with the resulting model directory.
