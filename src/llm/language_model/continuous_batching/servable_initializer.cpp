@@ -184,10 +184,6 @@ Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiSe
         SPDLOG_ERROR("share_in_flight_prefix requires enable_prefix_caching = true");
         return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
     }
-    properties->schedulerConfig.linear_attention_checkpoint_mode = nodeOptions.linear_attention_checkpoint_mode() ==
-                                                                           mediapipe::LLMCalculatorOptions::MESSAGE_BOUNDARY
-                                                                       ? ov::genai::LinearAttentionCheckpointMode::MESSAGE_BOUNDARY
-                                                                       : ov::genai::LinearAttentionCheckpointMode::INTERVAL;
     if (nodeOptions.has_priority_scheduling_config()) {
         SPDLOG_ERROR("priority_scheduling_config is not supported by this GenAI build");
         return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
