@@ -28,7 +28,7 @@ class CalculatorGraphConfig_Node;
 namespace ovms {
 class GraphMetadata;
 struct GraphSidePackets;
-class PythonBackend;
+struct ExecutionEngine;
 class MetricProvider;
 
 class NodeInitializer {
@@ -41,7 +41,7 @@ public:
         const std::string& basePath,
         GraphSidePackets& sidePackets,
         GraphMetadata& metadata,
-        PythonBackend* pythonBackend,
+        ExecutionEngine* executionEngine,
         const MetricProvider* metrics,
         int32_t executionPriority) = 0;
 };

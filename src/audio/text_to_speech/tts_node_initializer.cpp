@@ -41,7 +41,7 @@ public:
         const std::string& basePath,
         GraphSidePackets& sidePackets,
         GraphMetadata& /*metadata*/,
-        PythonBackend* /*pythonBackend*/,
+        ExecutionEngine* /*executionEngine*/,
         const MetricProvider* /*metrics*/,
         int32_t /*executionPriority*/) override {
         auto& ttsServableMap = sidePackets.ttsServableMap;

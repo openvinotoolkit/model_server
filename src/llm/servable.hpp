@@ -44,7 +44,7 @@
 #include "io_processing/input_processor_context.hpp"
 #include "io_processing/input_request.hpp"
 #include "runtime_chat_template_runtime_loader.hpp"
-#include "../device_execution_registry.hpp"
+#include "../execution_engine.hpp"
 
 namespace ovms {
 class OVMSTextStreamer;
@@ -229,6 +229,8 @@ struct GenAiServableProperties {
     std::optional<bool> reasoningTagsAreSpecialTokens;
     std::string device;
     int32_t executionPriority = DEFAULT_EXECUTION_PRIORITY;
+    // nullptr disables device execution priority scheduling.
+    ExecutionEngine* executionEngine = nullptr;
     ov::AnyMap pluginConfig;
     ov::AnyMap tokenizerPluginConfig;
     bool enableToolGuidedGeneration = false;

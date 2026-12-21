@@ -29,7 +29,6 @@
 #include "../graph_export/graph_export.hpp"
 #include "../servable_definition.hpp"
 #include "../servable_name_checker.hpp"
-#include "src/device_execution_registry.hpp"
 #include "src/status.hpp"
 #include "../ovms.h"  // NOLINT
 #include "../utils/newline_delimited.hpp"
@@ -65,9 +64,9 @@ ovms::Status processConfigInternal(ovms::MediapipeFactory* factory,
 
 }  // namespace
 
-extern "C" MEDIAPIPE_RUNTIME_EXPORT void* OVMS_MPFactoryCreate(void* pythonBackend) {
+extern "C" MEDIAPIPE_RUNTIME_EXPORT void* OVMS_MPFactoryCreate(void* executionEngine) {
     ovms::initialize_named_loggers_from_default();
-    auto* factory = new ovms::MediapipeFactory(static_cast<ovms::PythonBackend*>(pythonBackend));
+    auto* factory = new ovms::MediapipeFactory(static_cast<ovms::ExecutionEngine*>(executionEngine));
     return static_cast<void*>(factory);
 }
 
@@ -92,10 +91,6 @@ extern "C" MEDIAPIPE_RUNTIME_EXPORT void OVMS_MPSetExternalServerHandle(void* se
 
 extern "C" MEDIAPIPE_RUNTIME_EXPORT void* OVMS_MPGetExternalServerHandle() {
     return static_cast<void*>(gExternalServerHandle);
-}
-
-extern "C" MEDIAPIPE_RUNTIME_EXPORT void OVMS_MPSetDeviceExecutionRegistry(void* registry) {
-    ovms::setSharedDeviceExecutionRegistry(static_cast<ovms::DeviceExecutionRegistry*>(registry));
 }
 
 extern "C" MEDIAPIPE_RUNTIME_EXPORT int OVMS_MPFactoryProcessConfig(void* factoryHandle,

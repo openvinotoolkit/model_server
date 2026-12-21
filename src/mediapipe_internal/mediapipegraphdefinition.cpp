@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "src/execution_context.hpp"
+#include "src/execution_engine.hpp"
 #include "src/graph_metadata.hpp"
 #include "../config.hpp"
 #include "../llm/llm_calculators_plugin_loader.hpp"
@@ -431,12 +432,12 @@ Status MediapipeGraphDefinition::initializeQueueIfRequired() {
 MediapipeGraphDefinition::MediapipeGraphDefinition(const std::string& name,
     const MediapipeGraphConfig& config,
     const MetricProvider* metricsProvider,
-    PythonBackend* pythonBackend,
+    ExecutionEngine* executionEngine,
     bool lazyLoad) :
     SingleVersionServableDefinition(name),
     sidePacketMaps(std::make_shared<GraphSidePackets>()),
     status(SCHEDULER_CLASS_NAME, getName()),
-    pythonBackend(pythonBackend),
+    executionEngine(executionEngine),
     metricsProvider(metricsProvider),
     reporter(std::make_unique<MediapipeServableMetricReporter>(
         metricsProvider ? &metricsProvider->getMetricConfig() : nullptr,
@@ -450,6 +451,10 @@ MediapipeGraphDefinition::MediapipeGraphDefinition(const std::string& name,
     if (lazyLoad) {
         this->status.handle(SleepEvent());
     }
+}
+
+PythonBackend* MediapipeGraphDefinition::getPythonBackend() const {
+    return executionEngine ? executionEngine->pythonBackend : nullptr;
 }
 
 Status MediapipeGraphDefinition::createInputsInfo() {
@@ -523,13 +528,13 @@ Status MediapipeGraphDefinition::create(std::unique_ptr<MediapipeGraphExecutor>&
         pipeline = std::make_unique<MediapipeGraphExecutor>(getName(), std::to_string(getVersion()),
             this->config, this->inputTypes, this->outputTypes, this->inputNames, this->outputNames,
             *this->sidePacketMaps,
-            this->pythonBackend, this->reporter.get(), std::move(graphIdGuard),
+            this->getPythonBackend(), this->reporter.get(), std::move(graphIdGuard),
             this->activeInferenceCount, this->lastActivityTimeNs);
     } else {
         pipeline = std::make_unique<MediapipeGraphExecutor>(getName(), std::to_string(getVersion()),
             this->config, this->inputTypes, this->outputTypes, this->inputNames, this->outputNames,
             *this->sidePacketMaps,
-            this->pythonBackend, this->reporter.get(),
+            this->getPythonBackend(), this->reporter.get(),
             this->activeInferenceCount, this->lastActivityTimeNs);
     }
     SPDLOG_DEBUG("Created Mediapipe graph executor: {}", getName());
@@ -802,7 +807,7 @@ Status MediapipeGraphDefinition::initializeNodes() {
         }
         for (const auto& initializer : registry.all()) {
             if (initializer->matches(node.calculator())) {
-                Status status = initializer->initialize(node, getName(), mgconfig.getBasePath(), *sidePacketMaps, graphMetadata, pythonBackend, metricsProvider, mgconfig.getExecutionPriority());
+                Status status = initializer->initialize(node, getName(), mgconfig.getBasePath(), *sidePacketMaps, graphMetadata, executionEngine, metricsProvider, mgconfig.getExecutionPriority());
                 if (!status.ok()) {
                     return status;
                 }

@@ -282,8 +282,7 @@ Status HfPullModelModule::clone() {
         return status;
     }
 
-    PythonBackend* pythonBackend = nullptr;
-    MediapipeRuntimeApi runtimeApi(pythonBackend);
+    MediapipeRuntimeApi runtimeApi(nullptr);
     status = runtimeApi.createServableConfig(graphDirectory, this->hfSettings);  // when downloading from HF we always create the config file on disk; the in-memory variant is used only in IN_MEMORY_GRAPH_MODE (local model with --task).
     if (!status.ok()) {
         return status;

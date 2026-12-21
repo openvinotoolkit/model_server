@@ -686,7 +686,7 @@ Status configureVideoInputProcessing(VisionInputConfig& config, const mediapipe:
 }
 
 Status initializeGenAiServable(std::shared_ptr<GenAiServable>& servable, const ::mediapipe::CalculatorGraphConfig::Node& graphNodeConfig,
-    const std::string& graphPath, std::optional<LLMMetricReporterFactory> createMetricReporter, int32_t executionPriority) {
+    const std::string& graphPath, std::optional<LLMMetricReporterFactory> createMetricReporter, int32_t executionPriority, ExecutionEngine* executionEngine) {
     mediapipe::LLMCalculatorOptions nodeOptions;
     graphNodeConfig.node_options(0).UnpackTo(&nodeOptions);
     ModelsFormat modelsFormat{ModelsFormat::NONE};
@@ -704,8 +704,9 @@ Status initializeGenAiServable(std::shared_ptr<GenAiServable>& servable, const :
             SPDLOG_LOGGER_INFO(modelmanager_logger, "Initializing Language Model Continuous Batching servable");
             ContinuousBatchingServableInitializer cbServableInitializer(std::move(createMetricReporter));
             servable = std::make_shared<ContinuousBatchingServable>();
-            // Set before initialize(), which hands it to the CB executor.
+            // Set before initialize(), which hands them to the CB executor.
             servable->getProperties()->executionPriority = executionPriority;
+            servable->getProperties()->executionEngine = executionEngine;
             status = cbServableInitializer.initialize(servable, nodeOptions, graphPath, modelsFormat);
             if (status != StatusCode::OK) {
                 SPDLOG_LOGGER_ERROR(modelmanager_logger, "Error during LLM node resources initialization: {}", status.string());
@@ -734,6 +735,7 @@ Status initializeGenAiServable(std::shared_ptr<GenAiServable>& servable, const :
             ContinuousBatchingServableInitializer cbServableInitializer(std::move(createMetricReporter));
             servable = std::make_shared<VisualLanguageModelServable>();
             servable->getProperties()->executionPriority = executionPriority;
+            servable->getProperties()->executionEngine = executionEngine;
             status = cbServableInitializer.initialize(servable, nodeOptions, graphPath, modelsFormat);
             if (status != StatusCode::OK) {
                 SPDLOG_LOGGER_ERROR(modelmanager_logger, "Error during LLM node resources initialization: {}", status.string());
@@ -773,6 +775,7 @@ Status initializeGenAiServable(std::shared_ptr<GenAiServable>& servable, const :
     }
     servable->getProperties()->modelsFormat = modelsFormat;
     servable->getProperties()->executionPriority = executionPriority;
+    servable->getProperties()->executionEngine = executionEngine;
     servable->determineDecodingMethod();
     auto properties = servable->getProperties();
     status = configureInputProcessingCapabilities(properties, nodeOptions);

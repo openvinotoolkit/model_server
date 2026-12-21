@@ -78,16 +78,16 @@ const std::string DEFAULT_MODEL_CACHE_DIRECTORY = "c:\\Intel\\openvino_cache";
 #elif __linux__
 const std::string DEFAULT_MODEL_CACHE_DIRECTORY = "/opt/cache";
 #endif
-ModelManager::ModelManager(const std::string& modelCacheDirectory, MetricRegistry* registry, PythonBackend* pythonBackend) :
+ModelManager::ModelManager(const std::string& modelCacheDirectory, MetricRegistry* registry, ExecutionEngine* executionEngine) :
     loadingQueue(std::make_unique<ServableLoadingQueue>()),
 #if (MEDIAPIPE_DISABLE == 0)
-    mediapipeFactory(std::make_unique<MediapipeRuntimeApi>(pythonBackend)),
+    mediapipeFactory(std::make_unique<MediapipeRuntimeApi>(executionEngine)),
 #endif
     waitForModelLoadedTimeoutMs(DEFAULT_WAIT_FOR_MODEL_LOADED_TIMEOUT_MS),
     metricConfig(std::make_unique<MetricConfig>()),
     modelCacheDirectory(modelCacheDirectory),
     metricRegistry(registry),
-    pythonBackend(pythonBackend) {
+    executionEngine(executionEngine) {
     this->ieCore = std::make_unique<ov::Core>();
     loadingQueue->start([this](ServableLoadingTask& task) -> Status {
         switch (task.type) {
@@ -1297,7 +1297,7 @@ void ModelManager::getVersionsToChange(
 }
 
 std::shared_ptr<Model> ModelManager::modelFactory(const std::string& name) {
-    return std::make_shared<Model>(name);
+    return std::make_shared<Model>(name, executionEngine);
 }
 
 std::shared_ptr<ovms::Model> ModelManager::getModelIfExistCreateElse(const std::string& modelName) {

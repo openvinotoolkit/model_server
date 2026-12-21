@@ -22,8 +22,6 @@
 namespace ovms {
 
 namespace {
-std::atomic<DeviceExecutionRegistry*> sharedRegistry{nullptr};
-
 void decrementCount(std::map<int32_t, size_t>& counts, int32_t priority) {
     auto it = counts.find(priority);
     if (it == counts.end()) {
@@ -237,18 +235,6 @@ void DeviceExecutionRegistry::Cancellation::cancel() {
 
 bool DeviceExecutionRegistry::Cancellation::isCancelled() const {
     return cancelled.load();
-}
-
-DeviceExecutionRegistry& getDeviceExecutionRegistry() {
-    if (auto* shared = sharedRegistry.load(std::memory_order_acquire)) {
-        return *shared;
-    }
-    static DeviceExecutionRegistry registry;
-    return registry;
-}
-
-void setSharedDeviceExecutionRegistry(DeviceExecutionRegistry* registry) {
-    sharedRegistry.store(registry, std::memory_order_release);
 }
 
 }  // namespace ovms

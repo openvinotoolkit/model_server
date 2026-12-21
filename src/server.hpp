@@ -27,6 +27,7 @@
 #include "module_names.hpp"
 namespace ovms {
 class Config;
+struct ExecutionEngine;
 class Status;
 
 class Server {
@@ -36,10 +37,11 @@ class Server {
     mutable std::mutex shutdownMtx;
     std::once_flag globalInitFlag;
     bool curlGlobalInitialized = false;
+    std::unique_ptr<ExecutionEngine> executionEngine;
 
 protected:
     std::unordered_map<std::string, std::unique_ptr<Module>> modules;
-    Server() = default;
+    Server();
     virtual std::unique_ptr<Module> createModule(const std::string& name);
 
 public:
@@ -52,6 +54,7 @@ public:
     const Module* getModule(const std::string& name) const;
     bool isReady() const;
     bool isLive(const std::string& moduleName) const;
+    ExecutionEngine& getExecutionEngine() { return *executionEngine; }
 
     int getShutdownStatus();
     void setShutdownRequest(int i);

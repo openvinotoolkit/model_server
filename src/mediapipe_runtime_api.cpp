@@ -30,7 +30,6 @@
 #endif
 
 #include "config.hpp"
-#include "device_execution_registry.hpp"
 #include "logging.hpp"
 #include "mediapipe_internal/mediapipe_graph_executor_interface.hpp"
 #include "utils/newline_delimited.hpp"
@@ -64,7 +63,6 @@ extern "C" void* OVMS_MPFactoryFindServableDefinitionByName(void*, const char*) 
 extern "C" int OVMS_MPGraphExportCreateServableConfig(const char*, const ovms::HFSettingsImpl*) __attribute__((weak));
 extern "C" int OVMS_MPGraphExportCreateServableConfigInMemory(const char*, const ovms::HFSettingsImpl*, char**) __attribute__((weak));
 extern "C" void OVMS_MPSetExternalServerHandle(void*) __attribute__((weak));
-extern "C" void OVMS_MPSetDeviceExecutionRegistry(void*) __attribute__((weak));
 extern "C" void OVMS_MPFactoryConfigureLogging(const char*, const char*) __attribute__((weak));
 #endif
 
@@ -97,7 +95,6 @@ struct MediapipeRuntimeApi::ApiSymbols {
     using CreateServableConfigFn = int (*)(const char*, const HFSettingsImpl*);
     using CreateServableConfigInMemoryFn = int (*)(const char*, const HFSettingsImpl*, char**);
     using SetExternalServerHandleFn = void (*)(void*);
-    using SetDeviceExecutionRegistryFn = void (*)(void*);
     using ConfigureLoggingFn = void (*)(const char*, const char*);
 
     LibraryHandle handle = nullptr;
@@ -123,7 +120,6 @@ struct MediapipeRuntimeApi::ApiSymbols {
     CreateServableConfigFn createServableConfig = nullptr;
     CreateServableConfigInMemoryFn createServableConfigInMemory = nullptr;
     SetExternalServerHandleFn setExternalServerHandle = nullptr;
-    SetDeviceExecutionRegistryFn setDeviceExecutionRegistry = nullptr;
     ConfigureLoggingFn configureLogging = nullptr;
 };
 
@@ -160,7 +156,7 @@ static void* resolveSymbol(HMODULE handle, const char* name) {
 }
 #endif
 
-MediapipeRuntimeApi::MediapipeRuntimeApi(PythonBackend* pythonBackend) :
+MediapipeRuntimeApi::MediapipeRuntimeApi(ExecutionEngine* executionEngine) :
     api(std::make_unique<ApiSymbols>()) {
 #ifdef __linux__
     api->handle = loadMediapipeRuntimeLibrary();
@@ -194,7 +190,6 @@ MediapipeRuntimeApi::MediapipeRuntimeApi(PythonBackend* pythonBackend) :
     api->createServableConfig = reinterpret_cast<ApiSymbols::CreateServableConfigFn>(resolveSymbol(currentModule, "OVMS_MPGraphExportCreateServableConfig"));
     api->createServableConfigInMemory = reinterpret_cast<ApiSymbols::CreateServableConfigInMemoryFn>(resolveSymbol(currentModule, "OVMS_MPGraphExportCreateServableConfigInMemory"));
     api->setExternalServerHandle = reinterpret_cast<ApiSymbols::SetExternalServerHandleFn>(resolveSymbol(currentModule, "OVMS_MPSetExternalServerHandle"));
-    api->setDeviceExecutionRegistry = reinterpret_cast<ApiSymbols::SetDeviceExecutionRegistryFn>(resolveSymbol(currentModule, "OVMS_MPSetDeviceExecutionRegistry"));
     api->configureLogging = reinterpret_cast<ApiSymbols::ConfigureLoggingFn>(resolveSymbol(currentModule, "OVMS_MPFactoryConfigureLogging"));
 
     if (api->create == nullptr || api->destroy == nullptr || api->lastError == nullptr || api->processConfig == nullptr ||
@@ -204,21 +199,19 @@ MediapipeRuntimeApi::MediapipeRuntimeApi(PythonBackend* pythonBackend) :
         api->shouldUnloadDefinitionDueToIdle == nullptr || api->hasActiveInference == nullptr ||
         api->getDefinitionGroupName == nullptr || api->aliasesConflictExcluding == nullptr || api->getNames == nullptr ||
         api->findServableDefinition == nullptr || api->createServableConfig == nullptr ||
-        api->createServableConfigInMemory == nullptr || api->setDeviceExecutionRegistry == nullptr) {
+        api->createServableConfigInMemory == nullptr) {
         SPDLOG_ERROR("In-process MediaPipe runtime symbols are unavailable");
         return;
     }
 
     SPDLOG_TRACE("MediaPipe runtime API resolved from in-process symbols");
-    // Must precede graph creation: servables capture priority handles from the registry at initialization.
-    api->setDeviceExecutionRegistry(static_cast<void*>(&getDeviceExecutionRegistry()));
 
     if (api->configureLogging != nullptr) {
         const auto& config = Config::instance();
         api->configureLogging(config.logLevel().c_str(), config.logPath().c_str());
     }
 
-    api->factoryHandle = api->create(static_cast<void*>(pythonBackend));
+    api->factoryHandle = api->create(static_cast<void*>(executionEngine));
     if (api->factoryHandle == nullptr) {
         SPDLOG_ERROR("MediaPipe runtime API factory creation failed");
         return;

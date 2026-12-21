@@ -173,6 +173,13 @@ ovms_cc_library(
 )
 
 ovms_cc_library(
+    name = "execution_engine",
+    hdrs = ["execution_engine.hpp"],
+    deps = ["device_execution_registry"],
+    visibility = ["//visibility:public"],
+)
+
+ovms_cc_library(
     name = "libovms_ovinferrequestsqueue",
     hdrs = ["ovinferrequestsqueue.hpp"],
     srcs = ["ovinferrequestsqueue.cpp"],
@@ -269,7 +276,7 @@ ovms_cc_library(
     name = "inference_executor",
     hdrs = ["inference_executor.hpp"],
     deps = ["libovms_outputkeeper",
-            "device_execution_registry",
+            "execution_engine",
             "modelinstance_h",
             "modelinstanceunloadguard",
             "prediction_service_utils",
@@ -691,7 +698,6 @@ ovms_cc_library(
         "libovmslogging",
         "libovms_servable_definition",
         "libovms_config",
-        "device_execution_registry",
         "//src/utils:newline_delimited",
     ],
     visibility = ["//visibility:public"],
@@ -820,6 +826,7 @@ ovms_cc_library(
             "//src:module_names",
             "libovms_shutdown_state",
             "libovms_curl_global_init",
+            "execution_engine",
             "ovms_header",
             "capi_backend_impl",
             "config_status_utils",

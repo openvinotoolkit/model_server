@@ -34,18 +34,18 @@ class MediapipeGraphConfig;
 class MediapipeGraphDefinition;
 class MediapipeGraphExecutor;
 class MediapipeGraphExecutorInterface;
-class PythonBackend;
+struct ExecutionEngine;
 
 class MediapipeFactory {
     std::map<std::string, std::shared_ptr<MediapipeGraphDefinition>> definitions;
     std::map<std::string, std::string> loraAliases;  // alias -> real graph definition name
     mutable std::shared_mutex definitionsMtx;
-    PythonBackend* pythonBackend{nullptr};
+    ExecutionEngine* executionEngine{nullptr};
     void registerLoraAliasesForUnlocked(const std::string& graphName);
 
 public:
     MediapipeFactory() = delete;
-    MediapipeFactory(PythonBackend* pythonBackend = nullptr);
+    MediapipeFactory(ExecutionEngine* executionEngine = nullptr);
     // metrics must outlive the resulting graph definition, including lazy loads.
     Status createDefinition(const std::string& pipelineName,
         const MediapipeGraphConfig& config,

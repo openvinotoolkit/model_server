@@ -26,7 +26,7 @@
 #include <utility>
 
 #include "executingstreamidguard.hpp"
-#include "device_execution_registry.hpp"
+#include "execution_engine.hpp"
 #include "logging.hpp"
 #include "modelinstance.hpp"
 #include "modelinstanceunloadguard.hpp"
@@ -49,6 +49,13 @@ enum : unsigned int {
     POSTPROCESS,
     TIMER_END
 };
+inline DeviceExecutionRegistry::AdmissionGuard acquireExecutionAdmission(ModelInstance& instance) {
+    ExecutionEngine* engine = instance.getExecutionEngine();
+    if (engine == nullptr) {
+        return {};
+    }
+    return engine->deviceExecutionRegistry.acquire(instance.getTargetDevice(), instance.getModelConfig().getExecutionPriority());
+}
 template <typename RequestType, typename ResponseType>
 Status modelInferAsync(ModelInstance& instance, const RequestType* request,
     std::unique_ptr<ModelInstanceUnloadGuard>& modelUnloadGuardPtr) {
@@ -134,7 +141,7 @@ Status modelInferAsync(ModelInstance& instance, const RequestType* request,
     void* userCallbackData = request->getResponseCompleteCallbackData();
     modelUnloadGuard = std::move(modelUnloadGuardPtr);
     std::shared_ptr<DeviceExecutionRegistry::AdmissionGuard> executionAdmission = std::make_shared<DeviceExecutionRegistry::AdmissionGuard>(
-        getDeviceExecutionRegistry().acquire(instance.getTargetDevice(), instance.getModelConfig().getExecutionPriority()));
+        acquireExecutionAdmission(instance));
     // Locals keep the guards alive so ~OutputKeeper never runs inside set_callback() under the request mutex.
     {
         // order is important here - destructors are called in order from right to left
@@ -299,8 +306,7 @@ Status infer(ModelInstance& instance, const RequestType* requestProto,
     SPDLOG_DEBUG("Deserialization duration in model {}, version {}, nireq {}: {:.3f} ms",
         instance.getName(), instance.getVersion(), executingInferId, timer.elapsed<microseconds>(DESERIALIZE) / 1000);
 
-    DeviceExecutionRegistry::AdmissionGuard executionAdmission = getDeviceExecutionRegistry().acquire(
-        instance.getTargetDevice(), instance.getModelConfig().getExecutionPriority());
+    DeviceExecutionRegistry::AdmissionGuard executionAdmission = acquireExecutionAdmission(instance);
     timer.start(PREDICTION);
     status = instance.performInference(inferRequest);
     timer.stop(PREDICTION);

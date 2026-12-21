@@ -37,6 +37,7 @@
 #include "../capi_frontend/inferenceresponse.hpp"
 #include "../config.hpp"
 #include "src/execution_context.hpp"
+#include "src/execution_engine.hpp"
 #include "../kfs_frontend/kfs_grpc_inference_service.hpp"
 #include "../kfs_frontend/kfs_utils.hpp"
 #if (MEDIAPIPE_DISABLE == 0)
@@ -765,7 +766,15 @@ void checkBuffers(const T* expected, const T* actual, size_t bufferSize) {
 }
 
 #if (MEDIAPIPE_DISABLE == 0)
-class DummyMediapipeGraphDefinition : public ovms::MediapipeGraphDefinition {
+// Base-from-member: the engine must be constructed before and destroyed after the graph definition.
+struct DummyMediapipeGraphDefinitionEngineHolder {
+    ovms::ExecutionEngine testExecutionEngine;
+    explicit DummyMediapipeGraphDefinitionEngineHolder(ovms::PythonBackend* pythonBackend) {
+        testExecutionEngine.pythonBackend = pythonBackend;
+    }
+};
+
+class DummyMediapipeGraphDefinition : private DummyMediapipeGraphDefinitionEngineHolder, public ovms::MediapipeGraphDefinition {
 public:
     std::string inputConfig;
     ovms::PythonNodeResources* getPythonNodeResources(const std::string& nodeName) {
@@ -817,7 +826,8 @@ public:
         ovms::PythonBackend* pythonBackend = nullptr,
         bool lazyLoad = false,
         const ovms::MetricProvider* metrics = nullptr) :
-        ovms::MediapipeGraphDefinition(name, config, metrics, pythonBackend, lazyLoad) {
+        DummyMediapipeGraphDefinitionEngineHolder(pythonBackend),
+        ovms::MediapipeGraphDefinition(name, config, metrics, &testExecutionEngine, lazyLoad) {
         this->inputConfig = inputConfig;
     }
 

@@ -73,6 +73,10 @@ std::shared_ptr<GenAiServableExecutionContext> createGenAiServableExecutionConte
 }
 
 absl::Status GenAiServable::acquireExecutionAdmission(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
+    auto properties = getProperties();
+    if (properties->executionEngine == nullptr) {
+        return absl::OkStatus();
+    }
     auto cancellation = std::make_shared<DeviceExecutionRegistry::Cancellation>();
     executionContext->payload.client->registerDisconnectionCallback(
         [weakCancellation = std::weak_ptr<DeviceExecutionRegistry::Cancellation>(cancellation)]() {
@@ -84,8 +88,7 @@ absl::Status GenAiServable::acquireExecutionAdmission(std::shared_ptr<GenAiServa
     if (executionContext->payload.client->isDisconnected()) {
         return absl::CancelledError();
     }
-    auto properties = getProperties();
-    auto admission = getDeviceExecutionRegistry().acquire(properties->device, properties->executionPriority, *cancellation);
+    auto admission = properties->executionEngine->deviceExecutionRegistry.acquire(properties->device, properties->executionPriority, *cancellation);
     if (!admission.has_value()) {
         SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Client disconnected while waiting for device admission");
         return absl::CancelledError();

@@ -45,8 +45,8 @@ static void logRegisteredNames(std::unordered_set<std::string> registrySet, cons
     SPDLOG_LOGGER_DEBUG(modelmanager_logger, "Registered {}: {}\n", registryName, result);
 }
 
-MediapipeFactory::MediapipeFactory(PythonBackend* pythonBackend) {
-    this->pythonBackend = pythonBackend;
+MediapipeFactory::MediapipeFactory(ExecutionEngine* executionEngine) {
+    this->executionEngine = executionEngine;
     logRegisteredNames(mediapipe::CalculatorBaseRegistry::GetRegisteredNames(), "Calculators");
     logRegisteredNames(mediapipe::SubgraphRegistry::GetRegisteredNames(), "Subgraphs");
     logRegisteredNames(mediapipe::InputStreamHandlerRegistry::GetRegisteredNames(), "InputStreamHandlers");
@@ -63,7 +63,7 @@ Status MediapipeFactory::createDefinition(const std::string& pipelineName,
         return StatusCode::PIPELINE_DEFINITION_ALREADY_EXIST;
     }
     std::shared_ptr<MediapipeGraphDefinition> graphDefinition = std::make_shared<MediapipeGraphDefinition>(
-        pipelineName, config, &metrics, pythonBackend, lazyLoad);
+        pipelineName, config, &metrics, executionEngine, lazyLoad);
     Status stat = StatusCode::OK;
     if (!lazyLoad) {
         stat = graphDefinition->validate(checker);

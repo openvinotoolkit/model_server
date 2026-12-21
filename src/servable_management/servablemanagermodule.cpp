@@ -23,20 +23,13 @@
 #include "src/logging.hpp"
 #include "src/metrics/metric_module.hpp"
 #include "modelmanager.hpp"
-#include "src/python/python_runtime_module_api.hpp"
 #include "src/server.hpp"
 
 namespace ovms {
-class PythonBackend;
 
 ServableManagerModule::ServableManagerModule(ovms::Server& ovmsServer) {
-    PythonBackend* pythonBackend = nullptr;
-    auto pythonModule = ovmsServer.getModule(PYTHON_INTERPRETER_MODULE_NAME);
-    if (auto pythonRuntimeApi = dynamic_cast<const PythonRuntimeModuleApi*>(pythonModule)) {
-        pythonBackend = pythonRuntimeApi->getPythonBackend();
-    }
     if (auto metricsModule = dynamic_cast<const MetricModule*>(ovmsServer.getModule(METRICS_MODULE_NAME))) {
-        this->servableManager = std::make_unique<ModelManager>("", &metricsModule->getRegistry(), pythonBackend);
+        this->servableManager = std::make_unique<ModelManager>("", &metricsModule->getRegistry(), &ovmsServer.getExecutionEngine());
     } else {
         const char* message = "Tried to create servable manager module without metrics module";
         SPDLOG_ERROR(message);

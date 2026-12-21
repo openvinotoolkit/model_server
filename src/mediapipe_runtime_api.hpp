@@ -45,14 +45,15 @@ class MediapipeGraphDefinition;
 class MediapipeGraphExecutorInterface;
 class MediapipeGraphExecutor;
 class ServableDefinition;
-class PythonBackend;
+struct ExecutionEngine;
 struct HFSettingsImpl;
 struct HttpPayload;
 class HttpAsyncWriter;
 
 class MediapipeRuntimeApi {
 public:
-    explicit MediapipeRuntimeApi(PythonBackend* pythonBackend);
+    // executionEngine must outlive this object; nullptr when no graphs are served.
+    explicit MediapipeRuntimeApi(ExecutionEngine* executionEngine);
     ~MediapipeRuntimeApi();
 
     MediapipeRuntimeApi(const MediapipeRuntimeApi&) = delete;

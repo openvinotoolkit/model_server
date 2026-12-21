@@ -233,13 +233,4 @@ TEST(DeviceExecutionRegistryTest, CanonicalAliasesShareRegistryState) {
     EXPECT_EQ(registry.getActiveCount("GPU.0", 5), 1);
 }
 
-TEST(DeviceExecutionRegistryTest, SharedRegistryReplacesModuleLocalInstance) {
-    auto& moduleLocal = getDeviceExecutionRegistry();
-    DeviceExecutionRegistry shared;
-    setSharedDeviceExecutionRegistry(&shared);
-    EXPECT_EQ(&getDeviceExecutionRegistry(), &shared);
-    setSharedDeviceExecutionRegistry(nullptr);
-    EXPECT_EQ(&getDeviceExecutionRegistry(), &moduleLocal);
-}
-
 }  // namespace ovms

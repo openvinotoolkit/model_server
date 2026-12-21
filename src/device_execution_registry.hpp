@@ -97,8 +97,4 @@ private:
     std::atomic<bool> active{false};
 };
 
-DeviceExecutionRegistry& getDeviceExecutionRegistry();
-// Lets a separately linked module (MediaPipe runtime .so) use the server's registry instead of its own copy.
-void setSharedDeviceExecutionRegistry(DeviceExecutionRegistry* registry);
-
 }  // namespace ovms
