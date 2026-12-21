@@ -25,8 +25,8 @@ FAIL_LOG=${FAIL_LOG:-"fail.log"}
 if [ -f /etc/redhat-release ] ; then dist="--//:distro=redhat" ; fi
 debug_bazel_flags=${debug_bazel_flags:-"--config=mp_on $dist"}
 OVMS_TEST_FILTER=${OVMS_TEST_FILTER:-"*"}
-UNIT_TEST_TARGETS="//src:ovms_test //src:python_runtime_library_test //src/python:pythoninterpretermodule_lifecycle_test //src/python:pythoninterpretermodule_backend_failure_test //src/python:pythoninterpretermodule_borrowed_interpreter_test //src/webrtc:audio_utterance_buffer_test"
-WEBRTC_TEST_TARGETS="//src/webrtc:opus_audio_codec_test //src/webrtc:webrtc_peer_connection_test //src/webrtc:webrtc_runtime_loader_test"
+UNIT_TEST_TARGETS="//src:ovms_test //src:python_runtime_library_test //src/python:pythoninterpretermodule_lifecycle_test //src/python:pythoninterpretermodule_backend_failure_test //src/python:pythoninterpretermodule_borrowed_interpreter_test"
+WEBRTC_TEST_TARGETS="//src/webrtc:audio_utterance_buffer_test //src/webrtc:opus_audio_codec_test //src/webrtc:webrtc_peer_connection_test //src/webrtc:webrtc_runtime_loader_test"
 if [[ ! "${debug_bazel_flags}" =~ --config(=|[[:space:]]+)mp_off([[:space:]]|$) &&
             ! "${debug_bazel_flags}" =~ MEDIAPIPE_DISABLE=1([[:space:]]|$) ]]; then
         UNIT_TEST_TARGETS+=" //src/image_utils:no_opencv_runtime_test"

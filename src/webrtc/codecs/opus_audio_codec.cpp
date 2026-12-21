@@ -15,7 +15,7 @@
 //*****************************************************************************/
 #include "opus_audio_codec.hpp"
 
-#include <opus.h>
+#include <opus/opus.h>
 
 #include <limits>
 #include <stdexcept>

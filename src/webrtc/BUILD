@@ -106,7 +106,7 @@ cc_binary(
 
 cc_test(
     name = "audio_utterance_buffer_test",
-    srcs = ["audio_utterance_buffer_test.cpp"],
+    srcs = ["//src/test/webrtc:audio_utterance_buffer_test_src"],
     linkstatic = 1,
     deps = [
         ":audio_utterance_buffer",
@@ -116,7 +116,7 @@ cc_test(
 
 cc_test(
     name = "opus_audio_codec_test",
-    srcs = ["codecs/opus_audio_codec_test.cpp"],
+    srcs = ["//src/test/webrtc:opus_audio_codec_test_src"],
     linkstatic = 1,
     deps = [
         ":opus_audio_codec",
@@ -131,7 +131,7 @@ cc_test(
 
 cc_test(
     name = "webrtc_peer_connection_test",
-    srcs = ["webrtc_peer_connection_test.cpp"],
+    srcs = ["//src/test/webrtc:webrtc_peer_connection_test_src"],
     linkstatic = 1,
     deps = [
         ":opus_audio_codec",
@@ -146,7 +146,7 @@ cc_test(
 
 cc_binary(
     name = "libwebrtc_gtest_incompatible.so",
-    srcs = ["webrtc_incompatible_runtime_test.cpp"],
+    srcs = ["//src/test/webrtc:webrtc_incompatible_runtime_test_src"],
     deps = [":webrtc_runtime_api"],
     linkshared = True,
     testonly = True,
@@ -158,7 +158,7 @@ cc_binary(
 
 cc_test(
     name = "webrtc_runtime_loader_test",
-    srcs = ["webrtc_runtime_loader_test.cpp"],
+    srcs = ["//src/test/webrtc:webrtc_runtime_loader_test_src"],
     data = [
         ":libovms_webrtc.so",
         ":libwebrtc_gtest_incompatible.so",

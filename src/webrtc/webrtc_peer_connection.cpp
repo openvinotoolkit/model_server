@@ -16,7 +16,7 @@
 #include "webrtc_peer_connection.hpp"
 
 #include "src/logging.hpp"
-#include "opus_audio_codec.hpp"
+#include "codecs/opus_audio_codec.hpp"
 #include "rtp_packetization_config_utils.hpp"
 
 #include <chrono>
@@ -38,6 +38,9 @@ namespace ovms {
 
 namespace {
 constexpr uint32_t kOutboundAudioSsrc = 1;
+enum class AudioPayloadType : uint8_t {
+    Opus = 111,
+};
 
 void onTrackOpen(const std::shared_ptr<rtc::Track>& track, std::function<void()> callback) {
     const auto reported = std::make_shared<std::atomic<bool>>(false);
@@ -201,7 +204,7 @@ WebRtcPeerConnection::WebRtcPeerConnection(rtc::Configuration configuration) :
     peerConnection_(std::make_shared<rtc::PeerConnection>(std::move(configuration))),
     tracks_(std::make_shared<TrackState>()) {
     peerConnection_->onStateChange([](rtc::PeerConnection::State state) {
-        SPDLOG_LOGGER_INFO(webrtc_logger, "PeerConnection state changed: {}", toString(state));
+        SPDLOG_LOGGER_DEBUG(webrtc_logger, "PeerConnection state changed: {}", toString(state));
     });
 }
 
@@ -223,7 +226,7 @@ void WebRtcPeerConnection::onLocalDescription(DescriptionCallback callback) {
     peerConnection_->onLocalDescription([weakTracks, callback](rtc::Description description) {
         if (!TrackState::lockActive(weakTracks))
             return;
-        SPDLOG_LOGGER_INFO(webrtc_logger, "Local description created, type: {}", description.typeString());
+        SPDLOG_LOGGER_DEBUG(webrtc_logger, "Local description created, type: {}", description.typeString());
         callback(std::string(description), description.typeString());
     });
 }
@@ -245,7 +248,7 @@ void WebRtcPeerConnection::onStateChange(StateCallback callback) {
     peerConnection_->onStateChange([weakTracks, callback](rtc::PeerConnection::State state) {
         if (!TrackState::lockActive(weakTracks))
             return;
-        SPDLOG_LOGGER_INFO(webrtc_logger, "PeerConnection state changed: {}", toString(state));
+        SPDLOG_LOGGER_DEBUG(webrtc_logger, "PeerConnection state changed: {}", toString(state));
         callback(state);
     });
 }
@@ -328,9 +331,9 @@ void WebRtcPeerConnection::TrackState::configureRemoteAudioTrack(
         SPDLOG_LOGGER_DEBUG(webrtc_logger, "Ignoring non-audio track, mid: {}", track->mid());
         return;
     }
-    SPDLOG_LOGGER_INFO(webrtc_logger, "Received remote audio track, mid: {}", track->mid());
+    SPDLOG_LOGGER_DEBUG(webrtc_logger, "Received remote audio track, mid: {}", track->mid());
     auto trackDescription = track->description();
-    SPDLOG_LOGGER_INFO(webrtc_logger, "Negotiated remote audio track: mid={}, type={}, description:\n{}",
+    SPDLOG_LOGGER_DEBUG(webrtc_logger, "Negotiated remote audio track: mid={}, type={}, description:\n{}",
         track->mid(), trackDescription.type(), std::string(trackDescription));
 
     const auto negotiatedCodec = findNegotiatedAudioCodec(trackDescription);
@@ -339,7 +342,7 @@ void WebRtcPeerConnection::TrackState::configureRemoteAudioTrack(
         SPDLOG_LOGGER_ERROR(webrtc_logger, "No supported negotiated audio codec found for mid={}", track->mid());
         return;
     }
-    SPDLOG_LOGGER_INFO(webrtc_logger,
+    SPDLOG_LOGGER_DEBUG(webrtc_logger,
         "negotiated_audio_codec={} payload_type={} clock_rate={} channels={} mid_extension_id={}",
         negotiatedCodec->name, negotiatedCodec->payloadType, negotiatedCodec->clockRate, negotiatedCodec->channels,
         midExtensionId ? std::to_string(*midExtensionId) : "unavailable");
@@ -381,7 +384,7 @@ void WebRtcPeerConnection::TrackState::configureRemoteAudioTrack(
     }
     if (trackOpenCallback) {
         onTrackOpen(track, [mid = track->mid(), callback = std::move(trackOpenCallback)] {
-            SPDLOG_LOGGER_INFO(webrtc_logger, "Remote audio track opened, mid: {}", mid);
+            SPDLOG_LOGGER_DEBUG(webrtc_logger, "Remote audio track opened, mid: {}", mid);
             callback();
         });
     }
@@ -404,18 +407,21 @@ void WebRtcPeerConnection::configureAudioTrackCallbacks() {
 }
 
 void WebRtcPeerConnection::addAudioTrack(rtc::Description::Direction direction) {
-    SPDLOG_LOGGER_INFO(webrtc_logger, "Adding local audio track, direction: {}", static_cast<int>(direction));
+    SPDLOG_LOGGER_DEBUG(webrtc_logger, "Adding local audio track, direction: {}", static_cast<int>(direction));
+    constexpr uint8_t opusPayloadType = static_cast<uint8_t>(AudioPayloadType::Opus);
     rtc::Description::Audio audio("audio", direction);
-    audio.addOpusCodec(111);
+    audio.addOpusCodec(opusPayloadType);
     audio.addSSRC(kOutboundAudioSsrc, "ovms-audio", "ovms-audio", "ovms-audio");
     auto track = peerConnection_->addTrack(audio);
-    auto packetizationConfig = std::make_shared<rtc::RtpPacketizationConfig>(kOutboundAudioSsrc, "ovms", 111, 48000);
+    auto packetizationConfig = std::make_shared<rtc::RtpPacketizationConfig>(
+        kOutboundAudioSsrc, "ovms", opusPayloadType, OpusAudioCodec::SampleRate);
     auto packetizer = std::make_shared<rtc::OpusRtpPacketizer>(std::move(packetizationConfig));
     if (direction == rtc::Description::Direction::RecvOnly || direction == rtc::Description::Direction::SendRecv) {
         auto depacketizer = std::make_shared<rtc::OpusRtpDepacketizer>(OpusAudioCodec::SampleRate);
         depacketizer->addToChain(std::move(packetizer));
         track->setMediaHandler(depacketizer);
-        TrackState::forwardAudioFrames(tracks_, track, {"opus", 111, OpusAudioCodec::SampleRate, 2});
+        TrackState::forwardAudioFrames(tracks_, track,
+            {"opus", opusPayloadType, OpusAudioCodec::SampleRate, 2});
     } else {
         track->setMediaHandler(packetizer);
     }
@@ -431,7 +437,7 @@ void WebRtcPeerConnection::addAudioTrack(rtc::Description::Direction direction) 
 }
 
 void WebRtcPeerConnection::createOffer() {
-    SPDLOG_LOGGER_INFO(webrtc_logger, "Creating local SDP offer");
+    SPDLOG_LOGGER_DEBUG(webrtc_logger, "Creating local SDP offer");
     peerConnection_->setLocalDescription();
 }
 
@@ -442,7 +448,7 @@ void WebRtcPeerConnection::createAnswer() {
         SPDLOG_LOGGER_DEBUG(webrtc_logger, "Local SDP answer already created");
         return;
     }
-    SPDLOG_LOGGER_INFO(webrtc_logger, "Creating local SDP answer");
+    SPDLOG_LOGGER_DEBUG(webrtc_logger, "Creating local SDP answer");
     peerConnection_->setLocalDescription(rtc::Description::Type::Answer);
 }
 
@@ -497,7 +503,7 @@ void logOutboundFrame(const OutboundFrameState& state, const rtc::binary& data, 
             info.timestampSeconds ? info.timestampSeconds->count() : -1);
     }
     if (state.packetizationConfig && state.packetNumber % 50 == 0) {
-        SPDLOG_LOGGER_INFO(webrtc_logger,
+        SPDLOG_LOGGER_DEBUG(webrtc_logger,
             "outbound_rtp_pre_srtp: codec={} payload_type={} clock_rate={} channels={} ssrc={} sequence={} timestamp={} payload_bytes={}",
             state.codecName, state.payloadType, state.clockRate, state.channels,
             state.packetizationConfig->ssrc, state.packetizationConfig->sequenceNumber,
@@ -520,7 +526,7 @@ void WebRtcPeerConnection::setRemoteDescription(const std::string& sdp, const st
 }
 
 void WebRtcPeerConnection::setRemoteDescription(const rtc::Description& description) {
-    SPDLOG_LOGGER_INFO(webrtc_logger, "Setting remote description, type: {}", description.typeString());
+    SPDLOG_LOGGER_DEBUG(webrtc_logger, "Setting remote description, type: {}", description.typeString());
     peerConnection_->setRemoteDescription(description);
 }
 

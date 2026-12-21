@@ -66,7 +66,7 @@ const OVMS_WebRtcRuntimeApi* WebRtcRuntimeLoader::loadCandidate(const std::strin
     }
     api_ = api;
     error.clear();
-    SPDLOG_INFO("WebRTC runtime loaded from {}", path);
+    SPDLOG_DEBUG("WebRTC runtime loaded from {}", path);
     return api_;
 #else
     error = "WebRTC runtime loading is not supported on this platform";
