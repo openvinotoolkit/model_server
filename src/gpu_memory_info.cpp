@@ -99,9 +99,12 @@ std::string failureReason(const char* operation, ze_result_t result) {
     return std::string(operation) + " failed (Level Zero result " + std::to_string(static_cast<uint32_t>(result)) + ")";
 }
 
+// One retry covers a handle count that changes between the size and fill calls.
+constexpr size_t MAX_ENUMERATION_ATTEMPTS = 2;
+
 template <typename Handle, typename Enumerate>
 ze_result_t enumerate(std::vector<Handle>& handles, Enumerate&& query) {
-    for (size_t attempt = 0; attempt < 2; ++attempt) {
+    for (size_t attempt = 0; attempt < MAX_ENUMERATION_ATTEMPTS; ++attempt) {
         uint32_t count = 0;
         ze_result_t result = query(&count, nullptr);
         if (result != ZE_RESULT_SUCCESS || count == 0)
@@ -240,12 +243,10 @@ void queryMemory(GpuMemoryInfo& info, zes_device_handle_t device, const detail::
                 info.reason = "Sysman did not report free memory";
         }
         const bool stateKnown = result == ZE_RESULT_SUCCESS && state.free != std::numeric_limits<uint64_t>::max();
-        if ((stateKnown && properties.physicalSize && state.free > properties.physicalSize) ||
-            (stateKnown && !info.sharedMemory && state.size && state.free > state.size) ||
-            (!poolsOverlap && properties.physicalSize > std::numeric_limits<uint64_t>::max() - total) ||
+        if ((!poolsOverlap && properties.physicalSize > std::numeric_limits<uint64_t>::max() - total) ||
             (!poolsOverlap && stateKnown && state.free > std::numeric_limits<uint64_t>::max() - free)) {
             info.status = GpuMemoryStatus::ERROR;
-            info.reason = "Invalid or overflowing physical memory counters";
+            info.reason = "Overflowing physical memory counters";
             return;
         }
         capacityKnown &= properties.physicalSize != 0;

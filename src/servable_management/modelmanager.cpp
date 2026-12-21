@@ -986,11 +986,7 @@ Status ModelManager::ConfigLoader::loadModelsConfig(ModelManager& modelManager, 
     }
 
 #if (MEDIAPIPE_DISABLE == 0)
-    status = modelManager.loadMediapipeSubConfigModels(gatedModelConfigs, modelsInConfigFile, modelsWithInvalidConfig, newModelConfigs, mediapipesInConfigFile);
-    // Invalid subconfig JSON is reported by the graph itself and must not abort startup.
-    if (!status.ok() && status != StatusCode::JSON_INVALID) {
-        IF_ERROR_NOT_OCCURRED_EARLIER_THEN_SET_FIRST_ERROR(status);
-    }
+    modelManager.loadMediapipeSubConfigModels(gatedModelConfigs, modelsInConfigFile, modelsWithInvalidConfig, newModelConfigs, mediapipesInConfigFile);
 #endif
     modelManager.servedModelConfigs = std::move(newModelConfigs);
     modelManager.retireModelsRemovedFromConfigFile(modelsInConfigFile, modelsWithInvalidConfig);

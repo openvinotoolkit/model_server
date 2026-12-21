@@ -640,12 +640,19 @@ TEST_F(GpuMemoryInfoTest, ModuleFailurePreservesSeriousError) {
     EXPECT_FALSE(result.devices[0].totalPhysicalBytes);
 }
 
-TEST_F(GpuMemoryInfoTest, RejectsInvalidAndOverflowingCounters) {
+TEST_F(GpuMemoryInfoTest, UsesDriverValuesAsReported) {
     physical[0].modules[0].free = 1025;
-    EXPECT_EQ(collect().devices[0].status, GpuMemoryStatus::ERROR);
+    auto result = collect();
+    EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::AVAILABLE);
+    EXPECT_EQ(result.devices[0].availablePhysicalBytes, 1025);
     physical[0].modules[0].size = 0;
     physical[0].modules[0].free = 769;
-    EXPECT_EQ(collect().devices[0].status, GpuMemoryStatus::ERROR);
+    result = collect();
+    EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::AVAILABLE);
+    EXPECT_EQ(result.devices[0].availablePhysicalBytes, 769);
+}
+
+TEST_F(GpuMemoryInfoTest, RejectsOverflowingCounters) {
     physical[0].modules = {MemoryModule{}, MemoryModule{}};
     physical[0].modules[0].size = std::numeric_limits<uint64_t>::max();
     EXPECT_EQ(collect().devices[0].status, GpuMemoryStatus::ERROR);

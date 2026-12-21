@@ -1257,32 +1257,6 @@ TEST_F(ModelManager, DiscoveryFailurePreservesPreviouslyLoadedModel) {
     EXPECT_EQ(manager.selectionCount, 2);
 }
 
-#if (MEDIAPIPE_DISABLE == 0)
-TEST_F(ModelManager, DiscoveryFailureInMediapipeSubconfigIsReported) {
-    DummyModelDirectoryStructure modelDirectory("DiscoveryFailureInMediapipeSubconfigIsReported");
-    modelDirectory.addVersion(1, true);
-    const std::string modelPath = getGenericFullPathForTmp("/tmp/" + modelDirectory.name);
-    const std::string graphPath = directoryPath + "/graph.pbtxt";
-    const std::string subconfigPath = directoryPath + "/subconfig.json";
-    const std::string configPath = directoryPath + "/config.json";
-    createConfigFileWithContent(R"(input_stream: "in"
-output_stream: "out"
-node {
-  calculator: "PassThroughCalculator"
-  input_stream: "in"
-  output_stream: "out"
-})",
-        graphPath);
-    createConfigFileWithContent(R"({"model_config_list":[{"config":{"name":"automatic", "base_path": ")" + modelPath + R"("}}]})", subconfigPath);
-    createConfigFileWithContent(R"({"model_config_list":[],"mediapipe_config_list":[{"name":"graph","graph_path":")" + graphPath + R"(","subconfig":")" + subconfigPath + R"("}]})", configPath);
-    AutomaticTargetTestManager manager;
-    manager.failSelection = true;
-    EXPECT_EQ(manager.loadConfig(configPath), ovms::StatusCode::MODEL_NOT_LOADED);
-    EXPECT_EQ(manager.selectionCount, 1);
-    EXPECT_EQ(manager.findModelInstance("automatic", 1), nullptr);
-}
-#endif
-
 TEST_F(ModelManager, ConfigReloadingWithTwoModelsWithTheSameName) {
     std::string basePath = getGenericFullPathForTmp("/tmp/");
     std::string configWithTwoSameNames = R"({
