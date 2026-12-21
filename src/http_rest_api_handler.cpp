@@ -708,7 +708,8 @@ class AudioStreamWriter : public HttpAsyncWriter {
     std::atomic<bool> sentAudio{false};
 
 public:
-    explicit AudioStreamWriter(HttpAsyncWriter& writer) : writer(writer) {}
+    explicit AudioStreamWriter(HttpAsyncWriter& writer) :
+        writer(writer) {}
 
     void OverwriteResponseHeader(const std::string& key, const std::string& value) override { writer.OverwriteResponseHeader(key, value); }
     void PartialReplyWithStatus(std::string message, HTTPStatusCode status) override { writer.PartialReplyWithStatus(std::move(message), status); }
