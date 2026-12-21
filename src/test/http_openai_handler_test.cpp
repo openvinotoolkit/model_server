@@ -959,7 +959,7 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, PromptCacheOptionsIgnoresMo
 
 TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, PromptCacheOptionsAcceptsZeroTtl) {
     for (const char* ttlJson : {R"("0")", R"("0ms")", R"(0)"}) {
-        std::string promptCacheOptions = std::string(R"(,"prompt_cache_options":{"ttl":)" ) + ttlJson + "}";
+        std::string promptCacheOptions = std::string(R"(,"prompt_cache_options":{"ttl":)") + ttlJson + "}";
         auto apiHandler = parseCurrentRequest(createTextRequest("hello", promptCacheOptions));
         ASSERT_NE(apiHandler, nullptr);
         ASSERT_TRUE(apiHandler->getRequest().promptCacheOptions.has_value());
