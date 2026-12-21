@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -58,6 +59,30 @@ namespace {
 using ovms::GpuDeviceType;
 using ovms::GpuMemoryInfo;
 using ovms::GpuMemoryStatus;
+
+std::atomic<unsigned int> sysmanInitCalls{0};
+
+ze_result_t ZE_APICALL failingSysmanInit(zes_init_flags_t) {
+    ++sysmanInitCalls;
+    return ZE_RESULT_ERROR_UNINITIALIZED;
+}
+
+TEST(SystemInfo, SysmanInitializationIsCachedAcrossThreads) {
+    ovms::detail::CachedSysmanInit cache;
+    sysmanInitCalls = 0;
+    std::array<ze_result_t, 16> results{};
+    std::vector<std::thread> threads;
+    for (size_t index = 0; index < results.size(); ++index) {
+        threads.emplace_back([&cache, &results, index] {
+            results[index] = cache.run(failingSysmanInit, 0);
+        });
+    }
+    for (auto& thread : threads)
+        thread.join();
+    EXPECT_EQ(sysmanInitCalls.load(), 1);
+    for (const auto result : results)
+        EXPECT_EQ(result, ZE_RESULT_ERROR_UNINITIALIZED);
+}
 
 bool allGpuMemoryReadingsUnavailable(const std::vector<GpuMemoryInfo>& devices) {
     return !devices.empty() && std::all_of(devices.begin(), devices.end(), [](const auto& info) {

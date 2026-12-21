@@ -15,6 +15,7 @@
 //*****************************************************************************
 #pragma once
 
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -40,6 +41,14 @@ struct SysmanApi {
     decltype(&zesMemoryGetProperties) memoryProperties = nullptr;
     decltype(&zesMemoryGetState) memoryState = nullptr;
     MemoryLimit (*memoryLimitRemaining)() = nullptr;
+};
+
+class CachedSysmanInit {
+    std::once_flag once;
+    ze_result_t result = ZE_RESULT_ERROR_UNINITIALIZED;
+
+public:
+    ze_result_t run(decltype(&zesInit) init, zes_init_flags_t flags);
 };
 
 GpuMemoryInfoResult collectGpuMemoryInfo(std::vector<GpuMemoryInfo> devices, const SysmanApi& api);

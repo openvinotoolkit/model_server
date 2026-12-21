@@ -420,7 +420,13 @@ Status ModelManager::startFromConfig() {
         return status;
     }
 
-    modelConfig.setResolvedTargetDevice(modelConfig.getTargetDevice().empty() ? recommendTargetDevice() : modelConfig.getTargetDevice());
+    try {
+        modelConfig.setResolvedTargetDevice(modelConfig.getTargetDevice().empty() ? selectAutomaticTargetDevice() : modelConfig.getTargetDevice());
+    } catch (const std::exception& error) {
+        SPDLOG_LOGGER_ERROR(modelmanager_logger, "Cannot select a target device for model {}: {}", modelConfig.getName(), error.what());
+        servedModelConfigs.erase(it);
+        return StatusCode::MODEL_NOT_LOADED;
+    }
     status = validatePluginConfiguration(modelConfig.getPluginConfig(), modelConfig.getResolvedTargetDevice(), *ieCore.get());
     if (!status.ok()) {
         SPDLOG_LOGGER_ERROR(modelmanager_logger, "Plugin config contains unsupported keys");
@@ -842,9 +848,18 @@ Status ModelManager::ConfigLoader::loadModels(ModelManager& modelManager, const 
         const auto previousConfig = modelManager.servedModelConfigs.find(modelConfig.getName());
         if (previousConfig != modelManager.servedModelConfigs.end())
             modelConfig.reuseAutomaticTargetDevice(previousConfig->second);
-        modelManager.refreshAutomaticTargetForRetry(modelConfig);
-        if (modelConfig.getResolvedTargetDevice().empty())
-            modelConfig.setResolvedTargetDevice(modelConfig.getTargetDevice().empty() ? recommendTargetDevice() : modelConfig.getTargetDevice());
+        if (modelConfig.getResolvedTargetDevice().empty()) {
+            try {
+                modelConfig.setResolvedTargetDevice(modelConfig.getTargetDevice().empty() ? modelManager.selectAutomaticTargetDevice() : modelConfig.getTargetDevice());
+            } catch (const std::exception& error) {
+                SPDLOG_LOGGER_ERROR(modelmanager_logger, "Cannot select a target device for model {}: {}", modelConfig.getName(), error.what());
+                IF_ERROR_NOT_OCCURRED_EARLIER_THEN_SET_FIRST_ERROR(StatusCode::MODEL_NOT_LOADED);
+                modelsInConfigFile.emplace(modelConfig.getName());
+                if (previousConfig != modelManager.servedModelConfigs.end())
+                    newModelConfigs.emplace(modelConfig.getName(), previousConfig->second);
+                continue;
+            }
+        }
         status = validatePluginConfiguration(modelConfig.getPluginConfig(), modelConfig.getResolvedTargetDevice(), *modelManager.ieCore.get());
         if (!status.ok()) {
             SPDLOG_LOGGER_ERROR(modelmanager_logger, "Plugin config contains unsupported keys");
@@ -1103,19 +1118,8 @@ void ModelManager::retireModelsRemovedFromConfigFile(const std::set<std::string>
     }
 }
 
-bool ModelManager::refreshAutomaticTargetForRetry(ModelConfig& config) {
-    if (!config.getTargetDevice().empty())
-        return false;
-    const auto model = findModelByName(config.getName());
-    if (!model)
-        return false;
-    const auto versions = model->getModelVersionsMapCopy();
-    if (!std::any_of(versions.begin(), versions.end(), [](const auto& version) {
-            return version.second.getStatus().isFailedLoading();
-        }))
-        return false;
-    config.setResolvedTargetDevice(recommendTargetDevice());
-    return true;
+std::string ModelManager::selectAutomaticTargetDevice() const {
+    return recommendTargetDevice();
 }
 
 Status ModelManager::updateConfigurationWithoutConfigFile() {
@@ -1125,13 +1129,6 @@ Status ModelManager::updateConfigurationWithoutConfigFile() {
     Status firstErrorStatus = StatusCode::OK;
     Status status;
     for (auto& [name, config] : servedModelConfigs) {
-        if (refreshAutomaticTargetForRetry(config)) {
-            status = validatePluginConfiguration(config.getPluginConfig(), config.getResolvedTargetDevice(), *ieCore);
-            if (!status.ok()) {
-                IF_ERROR_NOT_OCCURRED_EARLIER_THEN_SET_FIRST_ERROR(status);
-                continue;
-            }
-        }
         ServableLoadingTask task{ServableLoadingTaskType::LoadModel, name, config};
         auto future = loadingQueue->scheduleTask(std::move(task));
         status = future.get();

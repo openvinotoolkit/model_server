@@ -24,6 +24,10 @@ At startup, OVMS logs one free-memory estimate per Intel GPU at `INFO` level; th
 
 Discrete GPU free memory is based on the value reported by Sysman and may not reflect device-wide usage. In particular, older Linux Xe drivers can report zero used memory without `CAP_PERFMON` or `CAP_SYS_ADMIN` in the initial user namespace, making a busy GPU appear fully free. Upstream Linux 6.18 removed this restriction; vendor kernels may backport or change this behavior. An i915 driver may also return a total-memory fallback when usage is unavailable. OVMS does not detect these cases or correct the reported value.
 
+Depending on the driver and container setup, GPU device access and additional permissions may be needed. For example, Docker options `--device=/dev/dri --cap-add=PERFMON` may help where supported; permissions in a container user namespace do not necessarily satisfy checks in the initial user namespace.
+
+Automatic model target selection is not refreshed during model-load retries. If device discovery fails, correct the underlying issue and reload or change the configuration, or restart OVMS, to retry selection.
+
 ## Available metrics families
 
 Metrics from default list are enabled with the `metrics_enable` flag or json configuration.

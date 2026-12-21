@@ -546,7 +546,8 @@ public:
      *
      * @return Status
      */
-    virtual Status loadModel(const ModelConfig& config, bool lazyLoad = falswakeUpIfSleeping();
+    virtual Status loadModel(const ModelConfig& config, bool lazyLoad = false);
+    Status wakeUpIfSleeping();
     void putToSleep();
     /**
      * @brief Reloads model version

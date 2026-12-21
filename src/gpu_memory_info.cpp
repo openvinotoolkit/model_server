@@ -408,13 +408,33 @@ std::vector<Info> openvinoGpuIdentities(const ov::Core& core) {
     return devices;
 }
 
-const detail::SysmanApi& sysmanApi() {
+const SysmanLoader& sysmanLoader() {
     static const SysmanLoader loader;
-    return loader.api;
+    return loader;
+}
+
+ze_result_t ZE_APICALL cachedSysmanInit(zes_init_flags_t flags) {
+    static detail::CachedSysmanInit cache;
+    return cache.run(sysmanLoader().api.init, flags);
+}
+
+const detail::SysmanApi& sysmanApi() {
+    static const detail::SysmanApi api = [] {
+        auto api = sysmanLoader().api;
+        if (api.init)
+            api.init = cachedSysmanInit;
+        return api;
+    }();
+    return api;
 }
 }  // namespace
 
 namespace detail {
+ze_result_t CachedSysmanInit::run(decltype(&zesInit) init, zes_init_flags_t flags) {
+    std::call_once(once, [&] { result = init(flags); });
+    return result;
+}
+
 GpuMemoryInfoResult collectGpuMemoryInfo(std::vector<GpuMemoryInfo> devices, const SysmanApi& api) {
     GpuMemoryInfoResult output;
     output.devices = std::move(devices);

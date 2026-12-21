@@ -1246,7 +1246,13 @@ Status ModelInstance::loadModelImpl(const ModelConfig& config, const DynamicMode
     this->config = config;
     this->targetDevice = this->config.getTargetDevice();
     if (this->targetDevice.empty()) {
-        this->targetDevice = this->config.getResolvedTargetDevice().empty() ? recommendTargetDevice() : this->config.getResolvedTargetDevice();
+        try {
+            this->targetDevice = this->config.getResolvedTargetDevice().empty() ? recommendTargetDevice() : this->config.getResolvedTargetDevice();
+        } catch (const std::exception& error) {
+            SPDLOG_LOGGER_ERROR(modelmanager_logger, "Cannot select a target device for model {}: {}", config.getName(), error.what());
+            this->status.setLoading(ModelVersionStatusErrorCode::UNKNOWN);
+            return StatusCode::MODEL_NOT_LOADED;
+        }
         SPDLOG_LOGGER_INFO(modelmanager_logger, "No target device specified for model: {}; version: {}; using recommended device: {}",
             config.getName(), config.getVersion(), this->targetDevice);
     }
