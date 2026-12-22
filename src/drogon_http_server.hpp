@@ -24,6 +24,7 @@
 #pragma warning(pop)
 
 #include "http_async_writer_interface.hpp"
+#include "http_disconnection_notifier.hpp"
 #include "mediapipe/framework/port/threadpool.h"
 #include "status.hpp"
 
@@ -33,6 +34,7 @@ class DrogonHttpServer {
     size_t numWorkersForUnary;
     size_t numWorkersForStreaming;
     std::unique_ptr<mediapipe::ThreadPool> pool;
+    std::shared_ptr<HttpConnectionRegistry> connectionRegistry;
     int port;
     std::string address;
     std::function<void(
@@ -53,6 +55,7 @@ public:
     void terminate();
 
     mediapipe::ThreadPool& getPool();
+    std::shared_ptr<HttpConnectionRegistry> getConnectionRegistry();
 
     void registerRequestDispatcher(
         std::function<void(
