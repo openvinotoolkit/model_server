@@ -37,6 +37,25 @@ from tests.functional.constants.ovms_messages import OvmsMessages
 logger = get_logger(__name__)
 
 
+class GraphMetric:
+    ACCEPTED = "ovms_requests_accepted"
+    RESPONSES = "ovms_responses"
+    PROCESSING_TIME = "ovms_graph_processing_time_us"
+    UNARY = (ACCEPTED, RESPONSES, PROCESSING_TIME)
+
+
+class LLMMetric:
+    PRESET = "all_llm"
+    PROMPT_TOKENS = "ovms_llm_prompt_tokens_total"
+    GENERATED_TOKENS = "ovms_llm_generated_tokens_total"
+    TTFT = "ovms_llm_ttft_milliseconds"
+    TPOT = "ovms_llm_tpot_milliseconds"
+    CACHE_UTILIZATION = "ovms_kv_cache_utilization_percent"
+    CACHE_SIZE = "ovms_kv_cache_size_bytes"
+    SCHEDULED_REQUESTS = "ovms_llm_scheduled_requests"
+    GAUGES = (CACHE_UTILIZATION, CACHE_SIZE, SCHEDULED_REQUESTS)
+
+
 class MetricsPolicy(str, Enum):
     Disabled = auto()
     NotDefined = auto()

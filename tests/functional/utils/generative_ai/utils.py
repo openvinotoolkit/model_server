@@ -151,7 +151,8 @@ class GenerativeAIUtils:
         cls, context: Context, model_type, openai_rest_api_type, endpoint, log_level=logging_level_ovms,
             kv_cache_size=kv_cache_size_value, plugin_config=None, max_position_embeddings=None, env=None,
             allowed_local_media_path=None, allowed_media_domains=None, target_device=None, resolution=None,
-            apply_short_name=False, enable_word_timestamps=False, max_resolution=None, metrics_list=None,
+            apply_short_name=False, enable_word_timestamps=False, max_resolution=None,
+            max_num_seqs=None, metrics_list=None,
             **request_params_kwargs,
     ):
         if plugin_config is None:
@@ -167,6 +168,7 @@ class GenerativeAIUtils:
             apply_short_name=apply_short_name,
             enable_word_timestamps=enable_word_timestamps,
             max_resolution=max_resolution,
+            max_num_seqs=max_num_seqs,
         )
 
         step("Start OVMS")
@@ -175,7 +177,7 @@ class GenerativeAIUtils:
             OvmsParams(models=[model], use_config=True, use_subconfig=model.use_subconfig, log_level=log_level,
                        allowed_local_media_path=allowed_local_media_path, allowed_media_domains=allowed_media_domains,
                        metrics_enable=MetricsPolicy.EnabledInConfig if metrics_list else MetricsPolicy.NotDefined,
-                       metrics_list=metrics_list),
+                       metrics_list=metrics_list or None),
             timeout=model.model_timeout, environment=env,
         )
         port = result.ovms.get_port(openai_rest_api_type)
