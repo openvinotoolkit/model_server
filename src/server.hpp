@@ -14,6 +14,7 @@
 // limitations under the License.
 //*****************************************************************************
 #pragma once
+#include <atomic>
 #include <csignal>
 #include <memory>
 #include <mutex>
@@ -25,6 +26,9 @@
 #include "capi_frontend/server_settings.hpp"
 #include "module.hpp"
 #include "module_names.hpp"
+
+struct OVMS_WebRtcRuntimeApi;
+
 namespace ovms {
 class Config;
 class Status;
@@ -36,6 +40,7 @@ class Server {
     mutable std::mutex shutdownMtx;
     std::once_flag globalInitFlag;
     bool curlGlobalInitialized = false;
+    std::atomic<const OVMS_WebRtcRuntimeApi*> webrtcRuntimeApi{nullptr};
 
 protected:
     std::unordered_map<std::string, std::unique_ptr<Module>> modules;
@@ -50,6 +55,8 @@ public:
     Status startFromSettings(ServerSettingsImpl*, ModelsSettingsImpl*);
     ModuleState getModuleState(const std::string& name) const;
     const Module* getModule(const std::string& name) const;
+    // Null unless the optional WebRTC runtime was loaded during startup.
+    const OVMS_WebRtcRuntimeApi* getWebRtcRuntimeApi() const { return webrtcRuntimeApi.load(); }
     bool isReady() const;
     bool isLive(const std::string& moduleName) const;
 

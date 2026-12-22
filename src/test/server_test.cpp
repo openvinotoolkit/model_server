@@ -292,6 +292,10 @@ TEST_F(ServerGlobalInitializationTest, PreservesZeroOpenCvPixelLimit) {
     EXPECT_EQ(GetEnvVar("OPENCV_IO_MAX_IMAGE_PIXELS"), "0");
 }
 
+TEST_F(ServerGlobalInitializationTest, WebRtcRuntimeApiUnavailableBeforeStartup) {
+    EXPECT_EQ(getWebRtcRuntimeApi(), nullptr);
+}
+
 TEST(Server, ServerNotAliveBeforeStart) {
     // here we should fail to connect before starting server
     requestServerAlive(portOldDefault.c_str(), grpc::StatusCode::UNAVAILABLE, false);
