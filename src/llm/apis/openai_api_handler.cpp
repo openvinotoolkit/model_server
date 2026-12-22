@@ -37,6 +37,57 @@ using namespace rapidjson;
 
 namespace ovms {
 
+Value OpenAIApiHandler::serializeLogprobValue(float logprob) {
+    // GenAI marks "no logprob available" (e.g. the first echoed prompt token, which has
+    // no preceding context) with the exact sentinel value 1.0 - a value no real
+    // log-probability can ever take. Non-finite values cannot be represented in JSON.
+    if (logprob == 1.0f || !std::isfinite(logprob))
+        return Value(rapidjson::kNullType);
+    // Any other positive value is float32 log-sum-exp rounding noise for near-certain
+    // (probability ~1) predictions, not missing data, so clamp it instead of nulling it out.
+    return Value(static_cast<double>(std::min(logprob, 0.0f)));
+}
+
+Value OpenAIApiHandler::serializeTokenLogprobs(const std::vector<TokenLogprob>& logprobs, Document::AllocatorType& allocator) {
+    Value result(rapidjson::kArrayType);
+    for (const auto& entry : logprobs) {
+        const std::string token = tokenizer.decode(std::vector<int64_t>{entry.tokenId},
+            ov::genai::skip_special_tokens(request.skipSpecialTokens));
+        Value item(rapidjson::kObjectType);
+        item.AddMember("token", Value(token.data(), static_cast<rapidjson::SizeType>(token.size()), allocator), allocator);
+        item.AddMember("logprob", serializeLogprobValue(entry.logprob), allocator);
+        if (!entry.bytes.has_value() && token.find("\xef\xbf\xbd") != std::string::npos) {
+            item.AddMember("bytes", Value(rapidjson::kNullType), allocator);
+        } else {
+            Value bytes(rapidjson::kArrayType);
+            const std::string& tokenBytes = entry.bytes.has_value() ? *entry.bytes : token;
+            for (const unsigned char byte : tokenBytes)
+                bytes.PushBack(static_cast<unsigned>(byte), allocator);
+            item.AddMember("bytes", bytes, allocator);
+        }
+        item.AddMember("top_logprobs", Value(rapidjson::kArrayType), allocator);
+        result.PushBack(item, allocator);
+    }
+    return result;
+}
+
+std::vector<TokenLogprob> OpenAIApiHandler::toTokenLogprobs(const UnaryChoiceLogprobs& choiceLogprobs) {
+    std::vector<TokenLogprob> logprobs;
+    logprobs.reserve(choiceLogprobs.generatedIds.size());
+    size_t byteOffset = 0;
+    for (size_t i = 0; i < choiceLogprobs.generatedIds.size(); ++i) {
+        const int64_t tokenId = choiceLogprobs.generatedIds[i];
+        const float logprob = (i < choiceLogprobs.logProbs.size()) ? choiceLogprobs.logProbs[i] : 0.0f;
+        logprobs.push_back({tokenId, logprob, byteOffset});
+        if (endpoint == Endpoint::COMPLETIONS) {
+            byteOffset += tokenizer.decode(std::vector<int64_t>{tokenId},
+                                       ov::genai::skip_special_tokens(request.skipSpecialTokens))
+                              .size();
+        }
+    }
+    return logprobs;
+}
+
 namespace {
 constexpr char TOOL_CHOICE_FIELD[] = "tool_choice";
 constexpr char TOOL_CHOICE_NONE[] = "none";

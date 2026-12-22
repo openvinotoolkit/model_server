@@ -50,6 +50,35 @@ static bool hasToolCallsInStreamingDelta(const Delta& delta) {
     return std::holds_alternative<ToolCallDelta>(delta);
 }
 
+Value OpenAIChatCompletionsHandler::serializeChoiceLogprobs(const std::vector<TokenLogprob>& logprobs, size_t textOffsetBase, Document::AllocatorType& allocator) {
+    Value result(kObjectType);
+    if (endpoint == Endpoint::CHAT_COMPLETIONS) {
+        result.AddMember("content", serializeTokenLogprobs(logprobs, allocator), allocator);
+        result.AddMember("refusal", Value(kNullType), allocator);
+        return result;
+    }
+    Value tokens(kArrayType);
+    Value tokenLogprobs(kArrayType);
+    Value topLogprobs(kArrayType);
+    Value textOffsets(kArrayType);
+    for (const auto& entry : logprobs) {
+        const std::string token = tokenizer.decode(std::vector<int64_t>{entry.tokenId},
+            ov::genai::skip_special_tokens(request.skipSpecialTokens));
+        const auto tokenLength = static_cast<SizeType>(token.size());
+        tokens.PushBack(Value(token.data(), tokenLength, allocator), allocator);
+        tokenLogprobs.PushBack(serializeLogprobValue(entry.logprob), allocator);
+        Value topLogprob(kObjectType);
+        topLogprob.AddMember(Value(token.data(), tokenLength, allocator), serializeLogprobValue(entry.logprob), allocator);
+        topLogprobs.PushBack(topLogprob, allocator);
+        textOffsets.PushBack(static_cast<uint64_t>(textOffsetBase + entry.byteOffset), allocator);
+    }
+    result.AddMember("tokens", tokens, allocator);
+    result.AddMember("token_logprobs", tokenLogprobs, allocator);
+    result.AddMember("top_logprobs", topLogprobs, allocator);
+    result.AddMember("text_offset", textOffsets, allocator);
+    return result;
+}
+
 Value OpenAIChatCompletionsHandler::serializeDeltaValue(const Delta& delta, Document::AllocatorType& allocator) {
     return std::visit(overloaded{
                           [&](const ContentDelta& d) -> Value {
@@ -128,9 +157,6 @@ absl::Status OpenAIChatCompletionsHandler::parseCompletionsPart() {
             request.logprobs = it->value.GetInt();
         }
     }
-    if (request.logprobs && request.stream) {
-        return absl::InvalidArgumentError("logprobs are not supported in streaming mode.");
-    }
 
     // echo: bool; optional - defaults to false
     it = doc.FindMember("echo");
@@ -179,9 +205,6 @@ absl::Status OpenAIChatCompletionsHandler::parseChatCompletionsPart(std::optiona
         if (!it->value.IsBool())
             return absl::InvalidArgumentError("logprobs accepts values true or false");
         request.logprobschat = it->value.GetBool();
-    }
-    if (request.logprobschat && request.stream) {
-        return absl::InvalidArgumentError("logprobs are not supported in streaming mode.");
     }
     // max_completion_tokens: uint; optional
     it = doc.FindMember("max_completion_tokens");
@@ -391,6 +414,7 @@ std::string OpenAIChatCompletionsHandler::serializeUnaryResponse(
 
     OpenAiJsonResponse jsonResponse;
     jsonResponse.StartObject();
+    Document logprobsDocument;
 
     jsonResponse.StartArray("choices");
     for (size_t i = 0; i < allDeltas.size(); ++i) {
@@ -412,52 +436,9 @@ std::string OpenAIChatCompletionsHandler::serializeUnaryResponse(
                                        !logprobData[i].generatedIds.empty() &&
                                        (request.logprobschat || request.logprobs);
         if (hasChoiceLogprobs) {
-            jsonResponse.StartObject("logprobs");
-            if (endpoint == Endpoint::CHAT_COMPLETIONS) {
-                jsonResponse.StartArray("content");
-                for (size_t j = 0; j < logprobData[i].generatedIds.size(); ++j) {
-                    std::string token = tokenizer.decode(std::vector<int64_t>({logprobData[i].generatedIds[j]}),
-                        ov::genai::skip_special_tokens(request.skipSpecialTokens));
-                    const float logprob = (j < logprobData[i].logProbs.size()) ? logprobData[i].logProbs[j] : 0.0f;
-                    jsonResponse.LogprobObject(token, logprob);
-                }
-                jsonResponse.EndArray();
-            }
-            if (endpoint == Endpoint::COMPLETIONS) {
-                jsonResponse.StartArray("tokens");
-                for (size_t j = 0; j < logprobData[i].generatedIds.size(); ++j) {
-                    jsonResponse.String(tokenizer.decode(std::vector<int64_t>({logprobData[i].generatedIds[j]}),
-                        ov::genai::skip_special_tokens(request.skipSpecialTokens)));
-                }
-                jsonResponse.EndArray();
-
-                jsonResponse.StartArray("token_logprobs");
-                for (size_t j = 0; j < logprobData[i].generatedIds.size(); ++j) {
-                    jsonResponse.LogprobValue((j < logprobData[i].logProbs.size()) ? logprobData[i].logProbs[j] : 0.0f);
-                }
-                jsonResponse.EndArray();
-
-                jsonResponse.StartArray("top_logprobs");
-                for (size_t j = 0; j < logprobData[i].generatedIds.size(); ++j) {
-                    jsonResponse.StartObject();
-                    const std::string token = tokenizer.decode(std::vector<int64_t>({logprobData[i].generatedIds[j]}),
-                        ov::genai::skip_special_tokens(request.skipSpecialTokens));
-                    jsonResponse.Logprob(token, (j < logprobData[i].logProbs.size()) ? logprobData[i].logProbs[j] : 0.0f);
-                    jsonResponse.EndObject();
-                }
-                jsonResponse.EndArray();
-
-                jsonResponse.StartArray("text_offset");
-                size_t offset = 0;
-                for (size_t j = 0; j < logprobData[i].generatedIds.size(); ++j) {
-                    jsonResponse.TextOffsetValue(static_cast<int>(offset));
-                    offset += tokenizer.decode(std::vector<int64_t>({logprobData[i].generatedIds[j]}),
-                                           ov::genai::skip_special_tokens(request.skipSpecialTokens))
-                                  .size();
-                }
-                jsonResponse.EndArray();
-            }
-            jsonResponse.EndObject();
+            jsonResponse.Key("logprobs");
+            serializeChoiceLogprobs(toTokenLogprobs(logprobData[i]), 0, logprobsDocument.GetAllocator())
+                .Accept(static_cast<Writer<StringBuffer>&>(jsonResponse));
         } else {
             jsonResponse.Null("logprobs");
         }
@@ -520,8 +501,13 @@ std::string OpenAIChatCompletionsHandler::serializeStreamingChunk(Delta delta, o
     // null - natural scenario when the generation has not completed yet
     // index: integer; Choice index, only n=1 supported anyway
     choice.AddMember("index", 0, allocator);
-    // TODO: logprobs: object/null; Log probability information for the choice.
-    choice.AddMember("logprobs", Value(), allocator);
+    const auto* content = std::get_if<ContentDelta>(&delta);
+    const auto* deltaLogprobs = getDeltaLogprobs(delta);
+    if (deltaLogprobs && !deltaLogprobs->empty() && (request.logprobs || request.logprobschat)) {
+        choice.AddMember("logprobs", serializeChoiceLogprobs(*deltaLogprobs, streamedTextBytes, allocator), allocator);
+    } else {
+        choice.AddMember("logprobs", Value(kNullType), allocator);
+    }
     if (endpoint == Endpoint::CHAT_COMPLETIONS) {
         hasToolCalls = hasToolCallsInStreamingDelta(delta);
         if (hasToolCalls)
@@ -535,6 +521,8 @@ std::string OpenAIChatCompletionsHandler::serializeStreamingChunk(Delta delta, o
         } else {
             choice.AddMember("text", Value("", allocator), allocator);
         }
+        if (content && request.logprobs)
+            streamedTextBytes += content->text.size();
     }
 
     auto serializedFinishReason = mapFinishReason(finishReason, hasToolCalls || toolCallsDetectedInStream);
