@@ -421,10 +421,10 @@ ze_result_t ZE_APICALL cachedSysmanInit(zes_init_flags_t flags) {
 
 const detail::SysmanApi& sysmanApi() {
     static const detail::SysmanApi api = [] {
-        auto api = sysmanLoader().api;
-        if (api.init)
-            api.init = cachedSysmanInit;
-        return api;
+        auto cachedApi = sysmanLoader().api;
+        if (cachedApi.init)
+            cachedApi.init = cachedSysmanInit;
+        return cachedApi;
     }();
     return api;
 }
