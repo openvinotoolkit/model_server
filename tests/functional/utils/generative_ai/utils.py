@@ -25,6 +25,7 @@ from tests.functional.config import (
     kv_cache_precision_value,
 )
 from tests.functional.constants.generative_ai import GenerativeAIPluginConfig
+from tests.functional.constants.metrics import MetricsPolicy
 from tests.functional.constants.ovms import CurrentTarget as ct
 from tests.functional.constants.ovms_cohere import OvmsCohereRequestParamsBuilder
 from tests.functional.constants.ovms_openai import OvmsOpenAIRequestParamsBuilder
@@ -150,7 +151,8 @@ class GenerativeAIUtils:
         cls, context: Context, model_type, openai_rest_api_type, endpoint, log_level=logging_level_ovms,
             kv_cache_size=kv_cache_size_value, plugin_config=None, max_position_embeddings=None, env=None,
             allowed_local_media_path=None, allowed_media_domains=None, target_device=None, resolution=None,
-            apply_short_name=False, enable_word_timestamps=False, max_resolution=None, **request_params_kwargs,
+            apply_short_name=False, enable_word_timestamps=False, max_resolution=None, metrics_list=None,
+            **request_params_kwargs,
     ):
         if plugin_config is None:
             plugin_config = {GenerativeAIPluginConfig.KV_CACHE_PRECISION: kv_cache_precision_value}
@@ -171,7 +173,9 @@ class GenerativeAIUtils:
         result = start_ovms(
             context,
             OvmsParams(models=[model], use_config=True, use_subconfig=model.use_subconfig, log_level=log_level,
-                       allowed_local_media_path=allowed_local_media_path, allowed_media_domains=allowed_media_domains),
+                       allowed_local_media_path=allowed_local_media_path, allowed_media_domains=allowed_media_domains,
+                       metrics_enable=MetricsPolicy.EnabledInConfig if metrics_list else MetricsPolicy.NotDefined,
+                       metrics_list=metrics_list),
             timeout=model.model_timeout, environment=env,
         )
         port = result.ovms.get_port(openai_rest_api_type)

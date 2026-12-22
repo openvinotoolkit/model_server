@@ -81,7 +81,6 @@ class OvmsParams:
     remove_from_config: bool = False
     resolution: str = None
     cache_size: int = None
-    max_num_seqs: int = None
 
     def __post_init__(self):
         if self.models is not None:

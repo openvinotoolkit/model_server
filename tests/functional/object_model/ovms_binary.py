@@ -213,7 +213,6 @@ def start_binary_ovms(
             remove_from_config=remove_from_config,
             resolution=parameters.resolution,
             cache_size=parameters.cache_size,
-            max_num_seqs=parameters.max_num_seqs,
             pooling=model.pooling if model is not None else None,
         )
 
