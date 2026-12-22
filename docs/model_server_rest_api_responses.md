@@ -132,6 +132,8 @@ curl http://localhost:8000/v1/responses \
 
 #### Generic
 
+`prompt_cache_options` requires a GenAI build with cache-retention support. Requests using it are rejected when that support is unavailable.
+
 | Param | OpenVINO Model Server | OpenAI /responses API | Type | Description |
 |-----|----------|----------|---------|-----|
 | model | ✅ | ✅ | string (required) | Name of the model to use. From administrator point of view it is the name assigned to a MediaPipe graph configured to schedule generation using desired model. |

@@ -286,6 +286,8 @@ Some parameters, especially related to sampling (like `temperature`, `top_p` etc
 
 #### Generic
 
+`prompt_cache_options` and `execution_plan` require a GenAI build with cache-retention support. Requests using them are rejected when that support is unavailable.
+
 | Param | OpenVINO Model Server | OpenAI /chat/completions API | vLLM Serving Sampling Params | Type | Description |
 |-----|----------|----------|----------|---------|-----|
 | model | ✅ | ✅ | ✅ | string (required) | Name of the model to use. From administrator point of view it is the name assigned to a MediaPipe graph configured to schedule generation using desired model.  |

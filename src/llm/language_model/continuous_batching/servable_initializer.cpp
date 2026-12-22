@@ -50,6 +50,19 @@
 
 namespace ovms {
 
+namespace {
+template <typename Config>
+auto setShareInFlightPrefix(Config& config, bool enabled, int) -> decltype(config.share_in_flight_prefix = enabled, bool{}) {
+    config.share_in_flight_prefix = enabled;
+    return true;
+}
+
+template <typename Config>
+bool setShareInFlightPrefix(Config&, bool enabled, ...) {
+    return !enabled;
+}
+}  // namespace
+
 ov::genai::SparseAttentionConfig prepareSparseAttentionConfig(const mediapipe::LLMCalculatorOptions& nodeOptions) {
     ov::genai::SparseAttentionMode mode;
     if (nodeOptions.sparse_attention_config().mode() == mediapipe::LLMCalculatorOptions::SparseAttentionConfig::TRISHAPE) {
@@ -179,9 +192,12 @@ Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiSe
     properties->schedulerConfig.max_num_seqs = nodeOptions.max_num_seqs();
     properties->schedulerConfig.enable_prefix_caching = nodeOptions.enable_prefix_caching();
     properties->prefixCachingEnabled = nodeOptions.enable_prefix_caching();
-    properties->schedulerConfig.share_in_flight_prefix = nodeOptions.share_in_flight_prefix();
-    if (properties->schedulerConfig.share_in_flight_prefix && !properties->schedulerConfig.enable_prefix_caching) {
+    if (nodeOptions.share_in_flight_prefix() && !properties->schedulerConfig.enable_prefix_caching) {
         SPDLOG_ERROR("share_in_flight_prefix requires enable_prefix_caching = true");
+        return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
+    }
+    if (!setShareInFlightPrefix(properties->schedulerConfig, nodeOptions.share_in_flight_prefix(), 0)) {
+        SPDLOG_ERROR("share_in_flight_prefix is not supported by this GenAI build");
         return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
     }
     if (nodeOptions.has_priority_scheduling_config()) {

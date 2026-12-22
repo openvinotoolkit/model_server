@@ -493,7 +493,6 @@ pipeline {
                       if (windows != null) {
                           try {
                             windows.setup_bazel_remote_cache()
-                            windows.install_dependencies()
                             windows.unit_test()
                           } finally {
                             windows.archive_test_artifacts()
@@ -528,7 +527,6 @@ pipeline {
                       if (windows != null) {
                           try {
                             windows.setup_bazel_remote_cache()
-                            windows.install_dependencies()
                             windows.functional_test(artifactsPath)
                           } finally {
                             windows.archive_test_artifacts()
