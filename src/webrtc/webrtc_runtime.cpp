@@ -27,11 +27,100 @@
 #include <unordered_map>
 #include <utility>
 
+#include <spdlog/sinks/base_sink.h>
+
 #include "codecs/opus_audio_codec.hpp"
 #include "src/logging.hpp"
 #include "webrtc_peer_connection.hpp"
 
 namespace {
+OVMS_WebRtcLogLevel toLogLevel(spdlog::level::level_enum level) {
+    switch (level) {
+    case spdlog::level::trace:
+        return OVMS_WEBRTC_LOG_TRACE;
+    case spdlog::level::debug:
+        return OVMS_WEBRTC_LOG_DEBUG;
+    case spdlog::level::info:
+        return OVMS_WEBRTC_LOG_INFO;
+    case spdlog::level::warn:
+        return OVMS_WEBRTC_LOG_WARNING;
+    default:
+        return OVMS_WEBRTC_LOG_ERROR;
+    }
+}
+
+struct LogLevels {
+    spdlog::level::level_enum runtime;
+    rtc::LogLevel libDataChannel;
+};
+
+LogLevels toLogLevels(OVMS_WebRtcLogLevel level) {
+    switch (level) {
+    case OVMS_WEBRTC_LOG_TRACE:
+        return {spdlog::level::trace, rtc::LogLevel::Verbose};
+    case OVMS_WEBRTC_LOG_DEBUG:
+        return {spdlog::level::debug, rtc::LogLevel::Debug};
+    case OVMS_WEBRTC_LOG_INFO:
+        return {spdlog::level::info, rtc::LogLevel::Warning};
+    case OVMS_WEBRTC_LOG_WARNING:
+        return {spdlog::level::warn, rtc::LogLevel::Warning};
+    case OVMS_WEBRTC_LOG_ERROR:
+        return {spdlog::level::err, rtc::LogLevel::Error};
+    }
+    throw std::invalid_argument("Invalid WebRTC log level");
+}
+
+// The runtime links a private spdlog, so the host's sinks are reachable only through its callback.
+class CallbackLogSink final : public spdlog::sinks::base_sink<std::mutex> {
+public:
+    void setCallback(OVMS_WebRtcLogCallback callback, void* context) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        callback_ = callback;
+        context_ = context;
+    }
+
+protected:
+    void sink_it_(const spdlog::details::log_msg& message) override {
+        if (callback_)
+            callback_(context_, toLogLevel(message.level), message.payload.data(), message.payload.size());
+    }
+    void flush_() override {}
+
+private:
+    OVMS_WebRtcLogCallback callback_ = nullptr;
+    void* context_ = nullptr;
+};
+
+CallbackLogSink& logSink() {
+    static const std::shared_ptr<CallbackLogSink> sink = [] {
+        auto callbackSink = std::make_shared<CallbackLogSink>();
+        ovms::webrtc_logger->sinks().assign(1, callbackSink);
+        return callbackSink;
+    }();
+    return *sink;
+}
+
+// libdatachannel reports per-connection progress at Info, which is debug detail for OVMS.
+void forwardLibDataChannelLog(rtc::LogLevel level, const std::string& message) {
+    spdlog::level::level_enum target;
+    switch (level) {
+    case rtc::LogLevel::Fatal:
+    case rtc::LogLevel::Error:
+        target = spdlog::level::err;
+        break;
+    case rtc::LogLevel::Warning:
+        target = spdlog::level::warn;
+        break;
+    case rtc::LogLevel::Verbose:
+        target = spdlog::level::trace;
+        break;
+    default:
+        target = spdlog::level::debug;
+        break;
+    }
+    ovms::webrtc_logger->log(target, "libdatachannel: {}", message);
+}
+
 struct CallbackState;
 struct CallbackFrame {
     CallbackState* state;
@@ -62,9 +151,9 @@ struct CallbackState {
         try {
             function();
         } catch (const std::exception& e) {
-            SPDLOG_ERROR("WebRTC runtime callback threw an exception: {}", e.what());
+            SPDLOG_LOGGER_ERROR(ovms::webrtc_logger, "WebRTC runtime callback threw an exception: {}", e.what());
         } catch (...) {
-            SPDLOG_ERROR("WebRTC runtime callback threw an unknown exception");
+            SPDLOG_LOGGER_ERROR(ovms::webrtc_logger, "WebRTC runtime callback threw an unknown exception");
         }
         activeCallback = frame.previous;
         {
@@ -110,7 +199,8 @@ OVMS_WebRtcState toState(rtc::PeerConnection::State state) {
 void reportError(char* error, size_t capacity, const char* message) {
     if (error && capacity)
         std::snprintf(error, capacity, "%s", message);
-    SPDLOG_ERROR("WebRTC runtime error: {}", message);
+    // The caller gets the diagnostic and decides whether the failure is worth reporting.
+    SPDLOG_LOGGER_DEBUG(ovms::webrtc_logger, "WebRTC runtime call failed: {}", message);
 }
 
 template <typename Function>
@@ -286,6 +376,15 @@ struct OVMS_WebRtcCodec {
 };
 
 namespace {
+int setLogger(OVMS_WebRtcLogCallback callback, void* context, OVMS_WebRtcLogLevel level, char* error, size_t capacity) {
+    return execute(error, capacity, [&] {
+        const LogLevels levels = toLogLevels(level);
+        logSink().setCallback(callback, context);
+        ovms::webrtc_logger->set_level(levels.runtime);
+        rtc::InitLogger(levels.libDataChannel, forwardLibDataChannelLog);
+    });
+}
+
 int createPeer(const OVMS_WebRtcPeerConfig* config, const OVMS_WebRtcCallbacks* callbacks,
     void* context, OVMS_WebRtcPeer** result, char* error, size_t capacity) {
     if (result)
@@ -465,7 +564,7 @@ int decodeAudio(OVMS_WebRtcCodec* codec, const uint8_t* packet, size_t packetSiz
 }
 
 const OVMS_WebRtcRuntimeApi api{
-    OVMS_WEBRTC_RUNTIME_ABI_VERSION, sizeof(OVMS_WebRtcRuntimeApi), createPeer, closePeer, destroyPeer,
+    OVMS_WEBRTC_RUNTIME_ABI_VERSION, sizeof(OVMS_WebRtcRuntimeApi), setLogger, createPeer, closePeer, destroyPeer,
     addAudioTrack, createOffer, createAnswer, setRemoteDescription, addRemoteCandidate, localDescription,
     peerState, selectedCandidates, isLocalAudioTrackOpen, sendAudioFrame, sendData, createCodec, destroyCodec, encodeAudio, decodeAudio};
 }  // namespace
@@ -473,6 +572,7 @@ const OVMS_WebRtcRuntimeApi api{
 extern "C" __attribute__((visibility("default")))
 const OVMS_WebRtcRuntimeApi*
 OVMS_GetWebRtcRuntimeApi(uint32_t version) {
-    ovms::initialize_named_loggers_from_default();
+    // Installed before any peer exists, so the logger's sink list is never changed while in use.
+    logSink();
     return version == OVMS_WEBRTC_RUNTIME_ABI_VERSION ? &api : nullptr;
 }

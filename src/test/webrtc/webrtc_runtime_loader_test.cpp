@@ -24,6 +24,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <variant>
@@ -31,6 +32,9 @@
 
 #include <gtest/gtest.h>
 #include <rtc/rtc.hpp>
+#include <spdlog/sinks/ostream_sink.h>
+
+#include "src/logging.hpp"
 
 namespace {
 constexpr size_t ErrorCapacity = 512;
@@ -85,6 +89,37 @@ TEST(WebRtcRuntimeLoaderTest, LoadsRuntimeAndDecodesAudio) {
         << diagnostic.data();
     EXPECT_EQ(decodedSize, audio.size());
     api->destroy_codec(codec);
+}
+
+TEST(WebRtcRuntimeLoaderTest, ForwardsRuntimeDiagnosticsToServerLogger) {
+    std::ostringstream captured;
+    struct LoggerGuard {
+        const spdlog::level::level_enum level = ovms::webrtc_logger->level();
+        ~LoggerGuard() {
+            ovms::webrtc_logger->sinks().pop_back();
+            ovms::webrtc_logger->set_level(level);
+        }
+    } guard;
+    ovms::webrtc_logger->sinks().push_back(std::make_shared<spdlog::sinks::ostream_sink_mt>(captured));
+    ovms::webrtc_logger->set_level(spdlog::level::debug);
+
+    ovms::WebRtcRuntimeLoader loader;
+    std::string error;
+    const auto* api = loader.loadFromPathForTesting(runfile("libovms_webrtc.so"), error);
+    ASSERT_NE(api, nullptr) << error;
+    std::array<char, ErrorCapacity> diagnostic{};
+    EXPECT_NE(api->close_peer(nullptr, diagnostic.data(), diagnostic.size()), 0);
+    ASSERT_NE(diagnostic[0], '\0');
+    EXPECT_NE(captured.str().find(diagnostic.data()), std::string::npos) << captured.str();
+
+    // The runtime filters at the level it was loaded with, before crossing the callback.
+    ovms::webrtc_logger->set_level(spdlog::level::info);
+    ovms::WebRtcRuntimeLoader quietLoader;
+    ASSERT_NE(quietLoader.loadFromPathForTesting(runfile("libovms_webrtc.so"), error), nullptr) << error;
+    ovms::webrtc_logger->set_level(spdlog::level::debug);
+    captured.str({});
+    EXPECT_NE(api->close_peer(nullptr, diagnostic.data(), diagnostic.size()), 0);
+    EXPECT_TRUE(captured.str().empty()) << captured.str();
 }
 
 struct TestPeer {

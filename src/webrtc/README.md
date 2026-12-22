@@ -11,9 +11,12 @@ Default builds do not include the runtime. The transport and its Opus and
 libdatachannel dependencies are linked into this library, not the server.
 The loader uses a versioned C interface with opaque handles and loads the
 library during serving startup from the OVMS package directories. If loading
-fails, startup continues with a warning. Server code can check
-`Server::isWebRtcRuntimeAvailable()`; no endpoint behavior is implemented here.
-A loaded library remains resident for the process lifetime.
+fails, startup continues with a warning. Server code obtains the interface from
+`Server::getWebRtcRuntimeApi()`, which is null when the runtime is unavailable;
+no endpoint behavior is implemented here.
+A loaded library remains resident for the process lifetime. Its diagnostics,
+including libdatachannel's, are forwarded to the server's `webrtc` logger and
+follow the server log level and sinks.
 
 To build and run the transport tests in a Linux OVMS build container:
 

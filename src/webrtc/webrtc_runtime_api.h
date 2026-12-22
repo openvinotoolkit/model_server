@@ -48,6 +48,18 @@ typedef enum {
     OVMS_WEBRTC_SEND_RECEIVE
 } OVMS_WebRtcDirection;
 
+typedef enum {
+    OVMS_WEBRTC_LOG_TRACE,
+    OVMS_WEBRTC_LOG_DEBUG,
+    OVMS_WEBRTC_LOG_INFO,
+    OVMS_WEBRTC_LOG_WARNING,
+    OVMS_WEBRTC_LOG_ERROR
+} OVMS_WebRtcLogLevel;
+
+// The message is borrowed, unformatted and not NUL-terminated. The callback runs
+// on runtime threads, one call at a time, and must not call into the runtime.
+typedef void (*OVMS_WebRtcLogCallback)(void* context, OVMS_WebRtcLogLevel level, const char* message, size_t size);
+
 // Callback arguments are borrowed and are valid only until the callback returns.
 // Callbacks can run concurrently on runtime threads and must not throw exceptions.
 // close_peer and destroy_peer must not be called from a callback for that peer.
@@ -76,9 +88,12 @@ typedef struct {
 // in the caller-owned error buffer. No runtime-owned buffers cross the boundary.
 // String queries include the terminating NUL in their required sizes. A query
 // with insufficient space reports the required size and returns an error.
-typedef struct {
+// The runtime is silent until set_logger routes its diagnostics at or above the
+// given level to a callback; a null callback silences it again.
+typedef struct OVMS_WebRtcRuntimeApi {
     uint32_t abi_version;
     size_t struct_size;
+    int (*set_logger)(OVMS_WebRtcLogCallback, void*, OVMS_WebRtcLogLevel, char*, size_t);
     int (*create_peer)(const OVMS_WebRtcPeerConfig*, const OVMS_WebRtcCallbacks*, void*, OVMS_WebRtcPeer**, char*, size_t);
     int (*close_peer)(OVMS_WebRtcPeer*, char*, size_t);
     int (*destroy_peer)(OVMS_WebRtcPeer*, char*, size_t);

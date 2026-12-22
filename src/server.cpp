@@ -448,7 +448,10 @@ Status Server::startModules(ovms::Config& config) {
 #ifdef OVMS_BUILD_WITH_WEBRTC
     static WebRtcRuntimeLoader webrtcRuntimeLoader;
     std::string webrtcError;
-    webrtcRuntimeAvailable.store(webrtcRuntimeLoader.load(webrtcError) != nullptr);
+    webrtcRuntimeApi.store(webrtcRuntimeLoader.load(webrtcError));
+    if (!webrtcError.empty()) {
+        SPDLOG_WARN("WebRTC features are disabled: {}", webrtcError);
+    }
 #endif
 
     auto pythonModule = this->createModule(PYTHON_INTERPRETER_MODULE_NAME);

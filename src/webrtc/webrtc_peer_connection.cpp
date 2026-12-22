@@ -29,8 +29,10 @@
 #include <sstream>
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <optional>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <variant>
 
@@ -80,27 +82,42 @@ struct NegotiatedAudioCodec {
     uint8_t channels;
 };
 
+bool isOpusFormat(std::string_view format) {
+    const std::string_view opus = audioCodecName(AudioCodec::Opus);
+    return std::equal(format.begin(), format.end(), opus.begin(), opus.end(), [](unsigned char actual, char expected) {
+        return std::tolower(actual) == expected;
+    });
+}
+
+std::optional<uint8_t> parseOpusChannels(const std::string& encodingParameters) {
+    if (encodingParameters.empty())
+        return static_cast<uint8_t>(OpusAudioCodec::Channels);
+    unsigned int channels = 0;
+    const char* const end = encodingParameters.data() + encodingParameters.size();
+    const auto [parsedEnd, parseError] = std::from_chars(encodingParameters.data(), end, channels);
+    if (parseError != std::errc{} || parsedEnd != end || channels == 0 || channels > OpusAudioCodec::MaxChannels)
+        return std::nullopt;
+    return static_cast<uint8_t>(channels);
+}
+
+// Empty unless the mapping is Opus with the clock rate and channel count this transport can handle.
+std::optional<NegotiatedAudioCodec> toNegotiatedAudioCodec(const rtc::Description::Media::RtpMap& rtpMap) {
+    if (!isOpusFormat(rtpMap.format) || rtpMap.clockRate != static_cast<int>(OpusAudioCodec::SampleRate))
+        return std::nullopt;
+    const auto channels = parseOpusChannels(rtpMap.encParams);
+    if (!channels)
+        return std::nullopt;
+    return NegotiatedAudioCodec{AudioCodec::Opus, static_cast<uint8_t>(rtpMap.payloadType),
+        OpusAudioCodec::SampleRate, *channels};
+}
+
 std::optional<NegotiatedAudioCodec> findNegotiatedAudioCodec(const rtc::Description::Media& description) {
     for (const int payloadType : description.payloadTypes()) {
-        if (!description.hasPayloadType(payloadType))
-            continue;
         const auto* rtpMap = description.rtpMap(payloadType);
-        if (rtpMap == nullptr) {
+        if (rtpMap == nullptr)
             continue;
-        }
-        std::string codecName = rtpMap->format;
-        std::transform(codecName.begin(), codecName.end(), codecName.begin(), [](unsigned char character) {
-            return static_cast<char>(std::tolower(character));
-        });
-        if (codecName != audioCodecName(AudioCodec::Opus)) {
-            continue;
-        }
-        uint8_t channels = static_cast<uint8_t>(OpusAudioCodec::Channels);
-        if (!rtpMap->encParams.empty()) {
-            channels = static_cast<uint8_t>(std::stoi(rtpMap->encParams));
-        }
-        return NegotiatedAudioCodec{AudioCodec::Opus, static_cast<uint8_t>(payloadType),
-            static_cast<uint32_t>(rtpMap->clockRate), channels};
+        if (const auto codec = toNegotiatedAudioCodec(*rtpMap))
+            return codec;
     }
     return std::nullopt;
 }
@@ -359,16 +376,8 @@ void WebRtcPeerConnection::TrackState::configureRemoteAudioTrack(
         track->mid(), trackDescription.type(), std::string(trackDescription));
 
     for (const int payloadType : trackDescription.payloadTypes()) {
-        if (!trackDescription.hasPayloadType(payloadType))
-            continue;
         const auto* rtpMap = trackDescription.rtpMap(payloadType);
-        if (rtpMap == nullptr)
-            continue;
-        std::string codecName = rtpMap->format;
-        std::transform(codecName.begin(), codecName.end(), codecName.begin(), [](unsigned char character) {
-            return static_cast<char>(std::tolower(character));
-        });
-        if (codecName != audioCodecName(AudioCodec::Opus))
+        if (rtpMap != nullptr && !toNegotiatedAudioCodec(*rtpMap))
             trackDescription.removeRtpMap(payloadType);
     }
     if (trackDescription.direction() == rtc::Description::Direction::SendOnly ||
@@ -457,7 +466,7 @@ void WebRtcPeerConnection::addAudioTrack(rtc::Description::Direction direction) 
     auto track = peerConnection_->addTrack(audio);
     auto packetizationConfig = std::make_shared<rtc::RtpPacketizationConfig>(
         kOutboundAudioSsrc, kAudioStreamName, opusPayloadType, OpusAudioCodec::SampleRate);
-    auto packetizer = std::make_shared<rtc::OpusRtpPacketizer>(std::move(packetizationConfig));
+    auto packetizer = std::make_shared<rtc::OpusRtpPacketizer>(packetizationConfig);
     if (direction == rtc::Description::Direction::RecvOnly || direction == rtc::Description::Direction::SendRecv) {
         auto depacketizer = std::make_shared<rtc::OpusRtpDepacketizer>(OpusAudioCodec::SampleRate);
         depacketizer->addToChain(std::move(packetizer));
@@ -516,17 +525,18 @@ std::optional<OutboundFrameState> WebRtcPeerConnection::TrackState::prepareOutbo
     const auto track = tracks->audioTrack
                            ? tracks->audioTrack
                            : (tracks->remoteAudioTracks.empty() ? nullptr : tracks->remoteAudioTracks.back());
+    // Rejections are returned to the caller and can repeat for every frame, so they stay at debug.
     if (!track) {
-        SPDLOG_LOGGER_WARN(webrtc_logger, "Cannot send audio frame, no local or remote audio track available");
+        SPDLOG_LOGGER_DEBUG(webrtc_logger, "Cannot send audio frame, no local or remote audio track available");
         return std::nullopt;
     }
     if (!track->isOpen()) {
-        SPDLOG_LOGGER_WARN(webrtc_logger, "Cannot send audio frame, audio track is not open");
+        SPDLOG_LOGGER_DEBUG(webrtc_logger, "Cannot send audio frame, audio track is not open");
         return std::nullopt;
     }
     const rtc::Description::Direction direction = track->direction();
     if (direction == rtc::Description::Direction::RecvOnly || direction == rtc::Description::Direction::Inactive) {
-        SPDLOG_LOGGER_WARN(webrtc_logger, "Cannot send audio frame on receive-only or inactive audio track");
+        SPDLOG_LOGGER_DEBUG(webrtc_logger, "Cannot send audio frame on receive-only or inactive audio track");
         return std::nullopt;
     }
     const uint64_t packetNumber = ++tracks->outboundPacketNumber;

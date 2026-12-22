@@ -14,7 +14,7 @@
 # limitations under the License.
 #
 
-load("//:common_settings.bzl", "ovms_cc_library")
+load("//:common_settings.bzl", "COMMON_LOCAL_DEFINES", "ovms_cc_library")
 
 ovms_cc_library(
     name = "webrtc_runtime_api",
@@ -83,11 +83,13 @@ cc_binary(
     srcs = ["webrtc_runtime.cpp"],
     additional_linker_inputs = ["webrtc_runtime.exports"],
     copts = ["-fvisibility=hidden"],
+    local_defines = COMMON_LOCAL_DEFINES,
     deps = [
         ":opus_audio_codec",
         ":webrtc_peer_connection",
         ":webrtc_runtime_api",
         "//src:libovmslogging",
+        "@com_github_gabime_spdlog//:spdlog",
         "@libdatachannel//:libdatachannel",
     ],
     linkopts = [
@@ -165,6 +167,8 @@ cc_test(
     ],
     deps = [
         ":webrtc_runtime_loader",
+        "//src:libovmslogging",
+        "@com_github_gabime_spdlog//:spdlog",
         "@com_google_googletest//:gtest_main",
         "@libdatachannel//:libdatachannel",
     ],

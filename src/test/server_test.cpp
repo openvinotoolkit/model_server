@@ -292,8 +292,8 @@ TEST_F(ServerGlobalInitializationTest, PreservesZeroOpenCvPixelLimit) {
     EXPECT_EQ(GetEnvVar("OPENCV_IO_MAX_IMAGE_PIXELS"), "0");
 }
 
-TEST_F(ServerGlobalInitializationTest, WebRtcRuntimeUnavailableBeforeStartup) {
-    EXPECT_FALSE(isWebRtcRuntimeAvailable());
+TEST_F(ServerGlobalInitializationTest, WebRtcRuntimeApiUnavailableBeforeStartup) {
+    EXPECT_EQ(getWebRtcRuntimeApi(), nullptr);
 }
 
 TEST(Server, ServerNotAliveBeforeStart) {

@@ -15,8 +15,11 @@
 //*****************************************************************************
 #include "webrtc_runtime_loader.hpp"
 
+#include <array>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #ifdef __linux__
@@ -29,12 +32,70 @@ namespace ovms {
 namespace {
 bool validApi(const OVMS_WebRtcRuntimeApi* api) {
     return api && api->abi_version == OVMS_WEBRTC_RUNTIME_ABI_VERSION &&
-           api->struct_size >= sizeof(OVMS_WebRtcRuntimeApi) &&
+           api->struct_size >= sizeof(OVMS_WebRtcRuntimeApi) && api->set_logger &&
            api->create_peer && api->close_peer && api->destroy_peer && api->add_audio_track &&
            api->create_offer && api->create_answer && api->set_remote_description && api->add_remote_candidate &&
            api->local_description && api->state && api->selected_candidates && api->is_local_audio_track_open && api->send_audio_frame &&
            api->send_data && api->create_codec && api->destroy_codec && api->encode_audio && api->decode_audio;
 }
+
+#ifdef __linux__
+constexpr size_t kDiagnosticCapacity = 512;
+
+OVMS_WebRtcLogLevel runtimeLogLevel() {
+    switch (webrtc_logger->level()) {
+    case spdlog::level::trace:
+        return OVMS_WEBRTC_LOG_TRACE;
+    case spdlog::level::debug:
+        return OVMS_WEBRTC_LOG_DEBUG;
+    case spdlog::level::info:
+        return OVMS_WEBRTC_LOG_INFO;
+    case spdlog::level::warn:
+        return OVMS_WEBRTC_LOG_WARNING;
+    default:
+        return OVMS_WEBRTC_LOG_ERROR;
+    }
+}
+
+void forwardRuntimeLog(void*, OVMS_WebRtcLogLevel level, const char* message, size_t size) {
+    spdlog::level::level_enum target;
+    switch (level) {
+    case OVMS_WEBRTC_LOG_TRACE:
+        target = spdlog::level::trace;
+        break;
+    case OVMS_WEBRTC_LOG_DEBUG:
+        target = spdlog::level::debug;
+        break;
+    case OVMS_WEBRTC_LOG_INFO:
+        target = spdlog::level::info;
+        break;
+    case OVMS_WEBRTC_LOG_WARNING:
+        target = spdlog::level::warn;
+        break;
+    default:
+        target = spdlog::level::err;
+        break;
+    }
+    webrtc_logger->log(target, spdlog::string_view_t(message, size));
+}
+
+// Directory of the module containing this loader: the OVMS executable or libovms_shared.so.
+std::optional<std::filesystem::path> hostModuleDirectory() {
+    Dl_info info{};
+    if (!dladdr(reinterpret_cast<const void*>(&validApi), &info) || !info.dli_fname)
+        return std::nullopt;
+    std::filesystem::path modulePath(info.dli_fname);
+    std::error_code filesystemError;
+    // For the executable dladdr reports argv[0], a bare name when launched via PATH;
+    // resolving that against the working directory would search an untrusted location.
+    modulePath = modulePath.has_parent_path()
+                     ? std::filesystem::absolute(modulePath, filesystemError)
+                     : std::filesystem::read_symlink("/proc/self/exe", filesystemError);
+    if (filesystemError || !modulePath.is_absolute())
+        return std::nullopt;
+    return modulePath.parent_path();
+}
+#endif
 }  // namespace
 
 const OVMS_WebRtcRuntimeApi* WebRtcRuntimeLoader::loadCandidate(const std::string& path, std::string& error, bool& notFound) {
@@ -61,6 +122,12 @@ const OVMS_WebRtcRuntimeApi* WebRtcRuntimeLoader::loadCandidate(const std::strin
     const auto* api = getApi ? getApi(OVMS_WEBRTC_RUNTIME_ABI_VERSION) : nullptr;
     if (!validApi(api)) {
         error = path + ": missing or incompatible WebRTC runtime API";
+        dlclose(handle);
+        return nullptr;
+    }
+    std::array<char, kDiagnosticCapacity> diagnostic{};
+    if (api->set_logger(forwardRuntimeLog, nullptr, runtimeLogLevel(), diagnostic.data(), diagnostic.size()) != 0) {
+        error = path + ": cannot configure WebRTC runtime logging: " + diagnostic.data();
         dlclose(handle);
         return nullptr;
     }
@@ -91,13 +158,12 @@ const OVMS_WebRtcRuntimeApi* WebRtcRuntimeLoader::load(std::string& error) {
         return api_;
     }
 #ifdef __linux__
-    Dl_info info{};
-    if (!dladdr(reinterpret_cast<const void*>(&validApi), &info) || !info.dli_fname) {
+    const auto hostDirectory = hostModuleDirectory();
+    if (!hostDirectory) {
         error = "Cannot determine the OVMS library directory for the WebRTC runtime";
-        SPDLOG_WARN("{}", error);
         return nullptr;
     }
-    const auto directory = std::filesystem::absolute(info.dli_fname).parent_path();
+    const auto& directory = *hostDirectory;
     constexpr const char* name = "libovms_webrtc.so";
     const std::vector<std::filesystem::path> candidates{
         directory / "lib" / name, directory.parent_path() / "lib" / name, directory / name,
@@ -122,7 +188,6 @@ const OVMS_WebRtcRuntimeApi* WebRtcRuntimeLoader::load(std::string& error) {
         error = "WebRTC runtime not found in any of the locations: [" + searchedPaths + "]";
     else
         error = "WebRTC runtime is unavailable; searched locations: [" + searchedPaths + "]; errors: " + failures;
-    SPDLOG_WARN("{}", error);
 #else
     error = "WebRTC runtime loading is not supported on this platform";
 #endif

@@ -236,6 +236,35 @@ TEST(WebRtcPeerConnectionTest, RejectsOfferWithoutSupportedAudioCodec) {
     EXPECT_THROW(answerer.setRemoteDescription(offerSdp, offerType), std::invalid_argument);
 }
 
+TEST(WebRtcPeerConnectionTest, RejectsOpusOfferWithUnsupportedClockRateOrChannels) {
+    WebRtcPeerConnection offerer(rtc::Configuration{});
+    std::mutex mutex;
+    std::condition_variable condition;
+    std::string offerSdp;
+    CallbackScope callbacks;
+    offerer.onLocalDescription(callbacks.wrap([&](const std::string& sdp, const std::string& /*type*/) {
+        std::lock_guard<std::mutex> lock(mutex);
+        offerSdp = sdp;
+        condition.notify_all();
+    }));
+    offerer.addAudioTrack(rtc::Description::Direction::SendOnly);
+    offerer.createOffer();
+    {
+        std::unique_lock<std::mutex> lock(mutex);
+        ASSERT_TRUE(condition.wait_for(lock, std::chrono::seconds(5), [&] { return !offerSdp.empty(); }));
+    }
+
+    const std::string supportedRtpMap = "opus/48000/2";
+    const size_t position = offerSdp.find(supportedRtpMap);
+    ASSERT_NE(position, std::string::npos);
+    for (const char* unsupportedRtpMap : {"opus/16000/2", "opus/48000/0", "opus/48000/3", "opus/48000/258", "opus/48000/2x"}) {
+        std::string sdp = offerSdp;
+        sdp.replace(position, supportedRtpMap.size(), unsupportedRtpMap);
+        WebRtcPeerConnection answerer(rtc::Configuration{});
+        EXPECT_THROW(answerer.setRemoteDescription(sdp, "offer"), std::invalid_argument) << unsupportedRtpMap;
+    }
+}
+
 TEST(WebRtcPeerConnectionTest, DirectLibDataChannelPeersOpenAudioTracks) {
     auto offerer = std::make_shared<rtc::PeerConnection>(rtc::Configuration{});
     auto answerer = std::make_shared<rtc::PeerConnection>(rtc::Configuration{});
