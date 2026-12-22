@@ -52,7 +52,7 @@ Value OpenAIApiHandler::serializeTokenLogprobs(const std::vector<TokenLogprob>& 
     Value result(rapidjson::kArrayType);
     for (const auto& entry : logprobs) {
         const std::string token = tokenizer.decode(std::vector<int64_t>{entry.tokenId},
-            ov::genai::skip_special_tokens(request.skipSpecialTokens));
+            ov::genai::skip_special_tokens(false));
         Value item(rapidjson::kObjectType);
         item.AddMember("token", Value(token.data(), static_cast<rapidjson::SizeType>(token.size()), allocator), allocator);
         item.AddMember("logprob", serializeLogprobValue(entry.logprob), allocator);
