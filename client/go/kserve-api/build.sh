@@ -13,6 +13,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+set -e
+
 docker build . -t go-client
-mkdir build
-docker run -v $PWD:/opt/mount --rm --entrypoint cp go-client:latest -r /app/build/ /opt/mount/
+mkdir -p build
+docker run -v "$PWD:/opt/mount" --rm --entrypoint cp go-client:latest -r /app/build/ /opt/mount/
