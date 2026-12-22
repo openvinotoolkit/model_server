@@ -279,8 +279,8 @@ void BaseGenerationConfigBuilder::applyResponseFormatGuidance(const Conversation
     const auto& reasoningContext = generationContext.reasoning;
     config.structured_output_config.emplace();
     SOC::StructuralTag answerFormat = *guidance.responseFormat;
-    // TODO: Hardcoded for qwen3 now - should be generalized
-    const bool shouldAllowReasoningWithResponseFormat = reasoningParserName == "qwen3" && !reasoningContext.completedInPrompt &&
+    // TODO: Hardcoded for qwen3/qwen4 now - should be generalized
+    const bool shouldAllowReasoningWithResponseFormat = (reasoningParserName == "qwen3" || reasoningParserName == "qwen4") && !reasoningContext.completedInPrompt &&
                                                         !reasoningContext.begin.empty() && !reasoningContext.end.empty() &&
                                                         (reasoningContext.implicitStart || enableThinking.value_or(true));
     if (shouldAllowReasoningWithResponseFormat) {

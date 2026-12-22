@@ -80,7 +80,7 @@ State transitions
 C->ITC->IFN->IF->IPN->IP->AF->C
               \>>>>>>>>>>/
 */
-    Qwen3CoderToolParserImpl(const ToolsParameterTypeMap_t& toolsParametersTypeMap);
+    explicit Qwen3CoderToolParserImpl(const ToolsParameterTypeMap_t& toolsParametersTypeMap, bool allowBareFunctionStartTag = true);
     /*
      * Return all tool calls found in agreggated content so far
      * that were not returned before
@@ -106,6 +106,7 @@ C->ITC->IFN->IF->IPN->IP->AF->C
 
 private:
     const ToolsParameterTypeMap_t& toolsParametersTypeMap;
+    const bool allowBareFunctionStartTag = true;
     const bool removeNewlineAroundParameters = true;
     // Resets everything except toolCallPositions, which removeToolCallsFromContentIfNeeded()
     // still needs to consult after generation ends.
@@ -159,8 +160,10 @@ private:
 
 public:
     Qwen3CoderToolParser() = delete;
+    static OutputParsingConfig getDefaultToolParsingConfig(bool allowBareFunctionStartTag = true);
     explicit Qwen3CoderToolParser(ov::genai::Tokenizer& tokenizer, const ToolsSchemas_t& toolSchemas,
-        std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context);
+        std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context,
+        bool allowBareFunctionStartTag = true);
     void resetState() override {
         streamParser.reset();
         toolCallIndex = -1;

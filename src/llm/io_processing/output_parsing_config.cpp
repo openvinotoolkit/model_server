@@ -19,6 +19,9 @@
 #include "output_parsing_config.hpp"
 #include "parser_config_validation.hpp"
 #include "qwen3/reasoning_parser.hpp"
+#include "qwen3coder/qwen3coder_tool_parser.hpp"
+#include "qwen4/qwen4_reasoning_parser.hpp"
+#include "qwen4/qwen4_tool_parser.hpp"
 #include "gemma4/gemma4_reasoning_parser.hpp"
 #include "gptoss/reasoning_parser.hpp"
 #include "minicpm5/minicpm5_reasoning_parser.hpp"
@@ -34,6 +37,9 @@ OutputParsingConfig getDefaultReasoningParsingConfig(const std::string& parserNa
     }
     if (parserName == "qwen3") {
         return Qwen3ReasoningParser::getDefaultReasoningParsingConfig();
+    }
+    if (parserName == "qwen4") {
+        return Qwen4ReasoningParser::getDefaultReasoningParsingConfig();
     }
     if (parserName == "gemma4") {
         return Gemma4ReasoningParser::getDefaultReasoningParsingConfig();
@@ -55,6 +61,16 @@ OutputParsingConfig getDefaultReasoningParsingConfig(const std::string& parserNa
     }
     throw std::runtime_error("Unsupported reasoning parser: \"" + parserName +
                              "\". Supported reasoning parsers are: " + getSupportedReasoningParserNamesAsString());
+}
+
+OutputParsingConfig getDefaultToolParsingConfig(const std::string& parserName) {
+    if (parserName == "qwen3coder") {
+        return Qwen3CoderToolParser::getDefaultToolParsingConfig();
+    }
+    if (parserName == "qwen4") {
+        return Qwen4ToolParser::getDefaultToolParsingConfig();
+    }
+    return {};
 }
 
 ModelGenerationContext determineModelGenerationContext(const OutputParsingConfig& config, const std::string& renderedPrompt) {

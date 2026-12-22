@@ -101,6 +101,24 @@ TEST_F(ChatTemplateAnalyzerTest, detectsQwen3Coder) {
     EXPECT_TRUE(result.caps.supportsResponseFieldInToolDefinition);
 }
 
+// --- Qwen4 ---
+
+TEST_F(ChatTemplateAnalyzerTest, detectsQwen4) {
+    const std::string tmpl =
+        "{%- set effort = 'off' if not enable_thinking else 'high' -%}"
+        "{{- '<|im_start|>system\\n' + 'Reasoning effort is set to ' + effort + '.' -}}"
+        "<tool_call>\n<function={function-name}>\n<parameter={parameter-name}>\n"
+        "{parameter-value}\n</parameter>\n</function>\n</tool_call>"
+        "{%- if effort == 'off' -%}</think>{%- endif -%}";
+    auto result = ChatTemplateAnalyzer::analyze(tmpl);
+    ASSERT_TRUE(result.detectedToolParser.has_value());
+    EXPECT_EQ(result.detectedToolParser.value(), "qwen4");
+    ASSERT_TRUE(result.detectedReasoningParser.has_value());
+    EXPECT_EQ(result.detectedReasoningParser.value(), "qwen4");
+    EXPECT_TRUE(result.caps.supportsToolCalls);
+    EXPECT_TRUE(result.caps.supportsResponseFieldInToolDefinition);
+}
+
 // --- LFM2 ---
 
 TEST_F(ChatTemplateAnalyzerTest, detectsLfm25) {
