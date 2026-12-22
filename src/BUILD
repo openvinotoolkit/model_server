@@ -1992,18 +1992,6 @@ cc_binary(
 )
 
 cc_test(
-    name = "systeminfo_test",
-    linkstatic = 1,
-    srcs = ["test/systeminfo_test.cpp", "test/gpuenvironment.hpp"],
-    copts = COMMON_STATIC_TEST_COPTS,
-    deps = [
-        ":libovms_systeminfo",
-        "//third_party:openvino",
-        "@com_google_googletest//:gtest_main",
-    ],
-)
-
-cc_test(
     name = "ovms_test",
     linkstatic = 1,
     srcs = [

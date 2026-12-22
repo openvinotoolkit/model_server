@@ -986,22 +986,6 @@ TEST(ModelConfig, ResolvedAutomaticDeviceDoesNotChangeRequestedConfig) {
     EXPECT_FALSE(resolved.isReloadRequired(original));
 }
 
-TEST(ModelConfig, ReusesResolvedDeviceOnlyForAutomaticConfiguration) {
-    ovms::ModelConfig previous;
-    previous.setResolvedTargetDevice("GPU.0");
-    ovms::ModelConfig next;
-    next.reuseAutomaticTargetDevice(previous);
-    EXPECT_EQ(next.getResolvedTargetDevice(), "GPU.0");
-    next.setTargetDevice("CPU");
-    next.setResolvedTargetDevice("");
-    next.reuseAutomaticTargetDevice(previous);
-    EXPECT_TRUE(next.getResolvedTargetDevice().empty());
-    next.setTargetDevice("");
-    previous.setTargetDevice("GPU.1");
-    next.reuseAutomaticTargetDevice(previous);
-    EXPECT_TRUE(next.getResolvedTargetDevice().empty());
-}
-
 TEST(ModelConfig, shapeConfigurationEqual_SingleInput) {
     using namespace ovms;
     ModelConfig lhs, rhs;

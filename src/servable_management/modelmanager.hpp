@@ -77,7 +77,6 @@ public:
 
 protected:
     void logPluginConfiguration();
-    virtual std::string selectAutomaticTargetDevice() const;
 
     std::shared_ptr<ovms::Model> getModelIfExistCreateElse(const std::string& name);
 

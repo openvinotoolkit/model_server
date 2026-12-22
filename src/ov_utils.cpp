@@ -21,7 +21,6 @@
 #include <optional>
 #include <set>
 #include <sstream>
-#include <stdexcept>
 #include <vector>
 
 #include "logging.hpp"
@@ -217,8 +216,6 @@ std::string recommendTargetDevice() {
 std::string recommendTargetDevice(const GpuMemoryInfoResult& memoryInfo) {
     if (memoryInfo.status != GpuMemoryStatus::AVAILABLE) {
         SPDLOG_LOGGER_WARN(modelmanager_logger, "GPU memory telemetry unavailable or incomplete: {}", memoryInfo.reason);
-        if (memoryInfo.devices.empty())
-            throw std::runtime_error("GPU discovery failed: " + memoryInfo.reason);
     }
 
     std::vector<GpuDeviceInfo> gpuDevices;

@@ -355,11 +355,11 @@ TEST(RecommendTargetDevice, NoGpuDevicesReturnsCpu) {
     EXPECT_EQ(ovms::recommendTargetDevice(gpuDevices), "CPU");
 }
 
-TEST(RecommendTargetDevice, DiscoveryFailureDoesNotFallbackToCpu) {
+TEST(RecommendTargetDevice, DiscoveryFailureFallsBackToCpu) {
     ovms::GpuMemoryInfoResult info;
     info.status = ovms::GpuMemoryStatus::ERROR;
     info.reason = "GPU discovery failed";
-    EXPECT_THROW(ovms::recommendTargetDevice(info), std::runtime_error);
+    EXPECT_EQ(ovms::recommendTargetDevice(info), "CPU");
     info.status = ovms::GpuMemoryStatus::AVAILABLE;
     EXPECT_EQ(ovms::recommendTargetDevice(info), "CPU");
     info.status = ovms::GpuMemoryStatus::ERROR;

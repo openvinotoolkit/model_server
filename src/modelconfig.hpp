@@ -386,11 +386,6 @@ public:
         resolvedTargetDevice = device;
     }
 
-    void reuseAutomaticTargetDevice(const ModelConfig& previous) {
-        if (targetDevice.empty() && previous.targetDevice.empty())
-            resolvedTargetDevice = previous.resolvedTargetDevice;
-    }
-
     /**
      * @brief Get the cache directory
      *

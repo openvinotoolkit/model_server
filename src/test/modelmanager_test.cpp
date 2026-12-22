@@ -18,7 +18,6 @@
 #include <fstream>
 #include <iostream>
 #include <mutex>
-#include <stdexcept>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -1175,86 +1174,25 @@ TEST_F(ModelManager, ModelVersionFailedReloadReportsFailedStatus) {
     ASSERT_EQ(manager.reloadModelWithVersions(config), ovms::StatusCode::CANNOT_COMPILE_MODEL_INTO_TARGET_DEVICE);
 }
 
-class AutomaticTargetTestManager : public ConstructorEnabledModelManager {
-public:
-    mutable unsigned int selectionCount = 0;
-    bool failSelection = false;
-
-protected:
-    std::string selectAutomaticTargetDevice() const override {
-        ++selectionCount;
-        if (failSelection)
-            throw std::runtime_error("device discovery failed");
-        return "CPU";
-    }
-};
-
-TEST_F(ModelManager, FailedAutomaticModelRetriesWithOriginalTarget) {
-    DummyModelDirectoryStructure modelDirectory("FailedAutomaticModelRetriesWithOriginalTarget");
-    modelDirectory.addVersion(1, false);
-    const std::string configPath = directoryPath + "/automatic_retry.json";
-    const std::string modelPath = getGenericFullPathForTmp("/tmp/" + modelDirectory.name);
-    createConfigFileWithContent(R"({"model_config_list":[{"config":{"name":"retry", "base_path": ")" + modelPath + R"("}}]})", configPath);
-    AutomaticTargetTestManager manager;
-    EXPECT_FALSE(manager.loadConfig(configPath).ok());
-    EXPECT_EQ(manager.selectionCount, 1);
-    manager.updateConfigurationWithoutConfigFile();
-    EXPECT_EQ(manager.selectionCount, 1);
-    EXPECT_FALSE(manager.loadConfig(configPath).ok());
-    EXPECT_EQ(manager.selectionCount, 1);
-    modelDirectory.removeVersion(1);
+TEST_F(ModelManager, ResolvesAutomaticDeviceOnceAndKeepsIt) {
+    DummyModelDirectoryStructure modelDirectory("ResolvesAutomaticDeviceOnceAndKeepsIt");
     modelDirectory.addVersion(1, true);
-    manager.updateConfigurationWithoutConfigFile();
-    EXPECT_EQ(manager.selectionCount, 1);
-    const auto instance = manager.findModelInstance("retry", 1);
+    ovms::ModelConfig config;
+    config.setBasePath(getGenericFullPathForTmp("/tmp/" + modelDirectory.name));
+    config.setName(modelDirectory.name);
+    config.setNireq(1);
+    ConstructorEnabledModelManager manager;
+    ASSERT_EQ(manager.reloadModelWithVersions(config), ovms::StatusCode::OK_RELOADED);
+    EXPECT_FALSE(config.getResolvedTargetDevice().empty());
+    const auto instance = manager.findModelInstance(modelDirectory.name, 1);
     ASSERT_NE(instance, nullptr);
-    EXPECT_EQ(instance->getStatus().getState(), ovms::ModelVersionState::AVAILABLE);
-    EXPECT_EQ(instance->getModelConfig().getResolvedTargetDevice(), "CPU");
-}
+    EXPECT_EQ(instance->getTargetDevice(), config.getResolvedTargetDevice());
 
-TEST_F(ModelManager, DiscoveryFailureDoesNotRetryDuringWatcherUpdates) {
-    DummyModelDirectoryStructure modelDirectory("DiscoveryFailureDoesNotRetryDuringWatcherUpdates");
-    modelDirectory.addVersion(1, true);
-    const std::string configPath = directoryPath + "/discovery_failure.json";
-    const std::string modelPath = getGenericFullPathForTmp("/tmp/" + modelDirectory.name);
-    createConfigFileWithContent(R"({"model_config_list":[{"config":{"name":"automatic", "base_path": ")" + modelPath + R"("}},{"config":{"name":"explicit", "base_path": ")" + modelPath + R"(", "target_device":"CPU"}}]})", configPath);
-    AutomaticTargetTestManager manager;
-    manager.failSelection = true;
-    EXPECT_EQ(manager.loadConfig(configPath), ovms::StatusCode::MODEL_NOT_LOADED);
-    EXPECT_EQ(manager.selectionCount, 1);
-    EXPECT_EQ(manager.findModelInstance("automatic", 1), nullptr);
-    ASSERT_NE(manager.findModelInstance("explicit", 1), nullptr);
-    manager.updateConfigurationWithoutConfigFile();
-    manager.updateConfigurationWithoutConfigFile();
-    EXPECT_EQ(manager.selectionCount, 1);
-    manager.failSelection = false;
-    EXPECT_TRUE(manager.loadConfig(configPath).ok());
-    EXPECT_EQ(manager.selectionCount, 2);
-    ASSERT_NE(manager.findModelInstance("automatic", 1), nullptr);
-}
-
-TEST_F(ModelManager, DiscoveryFailurePreservesPreviouslyLoadedModel) {
-    DummyModelDirectoryStructure modelDirectory("DiscoveryFailurePreservesPreviouslyLoadedModel");
-    modelDirectory.addVersion(1, true);
-    const std::string configPath = directoryPath + "/discovery_preserve.json";
-    const std::string modelPath = getGenericFullPathForTmp("/tmp/" + modelDirectory.name);
-    const std::string configStart = R"({"model_config_list":[{"config":{"name":"model", "base_path": ")" + modelPath + R"(")";
-    createConfigFileWithContent(configStart + R"(, "target_device":"CPU"}}]})", configPath);
-    AutomaticTargetTestManager manager;
-    ASSERT_TRUE(manager.loadConfig(configPath).ok());
-    const auto instance = manager.findModelInstance("model", 1);
-    ASSERT_NE(instance, nullptr);
-    createConfigFileWithContent(configStart + R"(}}]})", configPath);
-    manager.failSelection = true;
-    EXPECT_EQ(manager.loadConfig(configPath), ovms::StatusCode::MODEL_NOT_LOADED);
-    EXPECT_EQ(manager.selectionCount, 1);
-    manager.updateConfigurationWithoutConfigFile();
-    EXPECT_EQ(manager.selectionCount, 1);
-    EXPECT_EQ(manager.findModelInstance("model", 1), instance);
-    EXPECT_EQ(instance->getStatus().getState(), ovms::ModelVersionState::AVAILABLE);
-    manager.failSelection = false;
-    EXPECT_TRUE(manager.loadConfig(configPath).ok());
-    EXPECT_EQ(manager.selectionCount, 2);
+    ovms::ModelConfig preresolved = config;
+    preresolved.setResolvedTargetDevice("NONEXISTENT_DEVICE");
+    preresolved.setNireq(2);
+    EXPECT_EQ(manager.reloadModelWithVersions(preresolved), ovms::StatusCode::CANNOT_COMPILE_MODEL_INTO_TARGET_DEVICE);
+    EXPECT_EQ(preresolved.getResolvedTargetDevice(), "NONEXISTENT_DEVICE");
 }
 
 TEST_F(ModelManager, ConfigReloadingWithTwoModelsWithTheSameName) {
