@@ -15,7 +15,9 @@
 //*****************************************************************************
 #pragma once
 
+#include <atomic>
 #include <functional>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -25,6 +27,7 @@
 #pragma warning(pop)
 
 #include "http_async_writer_interface.hpp"
+#include "http_disconnection_notifier.hpp"
 #include "mediapipe/framework/port/threadpool.h"
 
 namespace ovms {
@@ -33,19 +36,22 @@ class DrogonHttpAsyncWriterImpl : public HttpAsyncWriter {
     std::function<void(const drogon::HttpResponsePtr&)> drogonResponseInitializeCallback;
     mediapipe::ThreadPool& pool;
     drogon::ResponseStreamPtr stream;
-    bool isDisconnected = false;
+    std::atomic<bool> isDisconnected{false};
     std::unordered_map<std::string, std::string> additionalHeaders;
     const drogon::HttpRequestPtr requestPtr{nullptr};
     drogon::HttpResponsePtr responsePtr{nullptr};
+    HttpDisconnectionNotifier disconnectionNotifier;
 
 public:
     DrogonHttpAsyncWriterImpl(
         std::function<void(const drogon::HttpResponsePtr&)> callback,
         mediapipe::ThreadPool& pool,
-        const drogon::HttpRequestPtr& requestPtr) :
+        const drogon::HttpRequestPtr& requestPtr,
+        std::shared_ptr<HttpConnectionRegistry> connectionRegistry) :
         drogonResponseInitializeCallback(std::move(callback)),
         pool(pool),
-        requestPtr(requestPtr) {}
+        requestPtr(requestPtr),
+        disconnectionNotifier(std::move(connectionRegistry), requestPtr->getConnectionPtr().lock()) {}
 
     // Used by V3 handler
     void OverwriteResponseHeader(const std::string& key, const std::string& value) override;
@@ -64,8 +70,5 @@ private:
     void sendHeaderIfFirstResponse(HTTPStatusCode status);
     bool firstResponse{true};
 };
-
-// Safe to call from any thread. The callback runs on the connection's I/O loop, immediately if the connection is already closed.
-void registerConnectionCloseCallback(const trantor::TcpConnectionPtr& connPtr, std::function<void()> onDisconnectedCallback);
 
 }  // namespace ovms

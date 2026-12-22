@@ -36,6 +36,7 @@ DrogonHttpServer::DrogonHttpServer(size_t numWorkersForUnary, size_t numWorkersF
     numWorkersForUnary(numWorkersForUnary),
     numWorkersForStreaming(numWorkersForStreaming),
     pool(std::make_unique<mediapipe::ThreadPool>("DrogonThreadPool", numWorkersForStreaming)),
+    connectionRegistry(std::make_shared<HttpConnectionRegistry>()),
     port(port),
     address(address) {
     SPDLOG_DEBUG("Starting http thread pool for streaming ({} threads)", numWorkersForStreaming);
@@ -133,6 +134,10 @@ Status DrogonHttpServer::startAcceptingRequests() {
                     // .setServerHeaderField("OpenVINO Model Server")
                     .enableServerHeader(false)
                     .enableDateHeader(false)
+                    // drogon keeps the registry alive for as long as it can deliver connection events
+                    .setConnectionCallback([registry = this->connectionRegistry](const trantor::TcpConnectionPtr& connection) {
+                        registry->onConnectionEvent(connection);
+                    })
                     .registerPreSendingAdvice([](const drogon::HttpRequestPtr& req, const drogon::HttpResponsePtr& resp) {
                         static const bool allowCredentials = ovms::Config::instance().allowCredentials();
                         if (allowCredentials) {
@@ -216,6 +221,10 @@ void DrogonHttpServer::registerRequestDispatcher(
 
 mediapipe::ThreadPool& DrogonHttpServer::getPool() {
     return *pool;
+}
+
+std::shared_ptr<HttpConnectionRegistry> DrogonHttpServer::getConnectionRegistry() {
+    return connectionRegistry;
 }
 
 }  // namespace ovms

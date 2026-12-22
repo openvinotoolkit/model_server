@@ -166,7 +166,7 @@ std::unique_ptr<DrogonHttpServer> createAndStartDrogonHttpServer(const std::stri
     auto server = std::make_unique<DrogonHttpServer>(num_threads, num_threads, port, address);
     auto handler = std::make_shared<HttpRestApiHandler>(ovmsServer, timeout_in_ms, config.apiKey());
     auto& pool = server->getPool();
-    server->registerRequestDispatcher([handler, &pool](const drogon::HttpRequestPtr& req, std::function<void(const drogon::HttpResponsePtr&)> drogonResponseInitializeCallback) {
+    server->registerRequestDispatcher([handler, &pool, connectionRegistry = server->getConnectionRegistry()](const drogon::HttpRequestPtr& req, std::function<void(const drogon::HttpResponsePtr&)> drogonResponseInitializeCallback) {
         SPDLOG_DEBUG("REST request {}", req->getOriginalPath());
 
         std::unordered_map<std::string, std::string> headers;
@@ -183,7 +183,7 @@ std::unique_ptr<DrogonHttpServer> createAndStartDrogonHttpServer(const std::stri
         auto body = std::string(req->getBody());
         std::string output;
         HttpResponseComponents responseComponents;
-        std::shared_ptr<HttpAsyncWriter> writer = std::make_shared<DrogonHttpAsyncWriterImpl>(drogonResponseInitializeCallback, pool, req);
+        std::shared_ptr<HttpAsyncWriter> writer = std::make_shared<DrogonHttpAsyncWriterImpl>(drogonResponseInitializeCallback, pool, req, connectionRegistry);
         std::shared_ptr<MultiPartParser> multiPartParser = std::make_shared<DrogonMultiPartParser>(req);
 
         const auto status = handler->processRequest(

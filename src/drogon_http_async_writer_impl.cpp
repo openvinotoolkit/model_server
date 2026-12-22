@@ -80,42 +80,11 @@ void DrogonHttpAsyncWriterImpl::PartialReply(std::string message) {
 }
 // Used by calculator via HttpClientConnection
 bool DrogonHttpAsyncWriterImpl::IsDisconnected() const {
-    return this->isDisconnected || !requestPtr->connected();
+    return this->isDisconnected || this->disconnectionNotifier.isDisconnected();
 }
 
 void DrogonHttpAsyncWriterImpl::RegisterDisconnectionCallback(std::function<void()> onDisconnectedCallback) {
-    const auto& weakConnPtr = requestPtr->getConnectionPtr();
-    if (auto connPtr = weakConnPtr.lock()) {
-        registerConnectionCloseCallback(connPtr, std::move(onDisconnectedCallback));
-    } else if (onDisconnectedCallback) {
-        onDisconnectedCallback();
-    }
-}
-
-void registerConnectionCloseCallback(const trantor::TcpConnectionPtr& connPtr, std::function<void()> onDisconnectedCallback) {
-    // trantor reads and invokes the close callback on the connection's loop without any locking
-    connPtr->getLoop()->runInLoop([connPtr, onDisconnectedCallback = std::move(onDisconnectedCallback)]() mutable {
-        if (connPtr->disconnected()) {
-            // The close callback has already been invoked and will not be invoked again
-            if (onDisconnectedCallback) {
-                onDisconnectedCallback();
-            }
-            return;
-        }
-        // Get the original callback set by TcpServer (does connSet_.erase())
-        auto originalCallback = connPtr->getCloseCallback();
-        connPtr->setCloseCallback([originalCallback = std::move(originalCallback), onDisconnectedCallback = std::move(onDisconnectedCallback)](const trantor::TcpConnectionPtr& conn) {
-            // Run original callback first to ensure proper cleanup
-            if (originalCallback) {
-                originalCallback(conn);
-            }
-
-            // Run custom callback to stop ongoing processing
-            if (onDisconnectedCallback) {
-                onDisconnectedCallback();
-            }
-        });
-    });
+    this->disconnectionNotifier.registerHandler(std::move(onDisconnectedCallback));
 }
 
 }  // namespace ovms

@@ -1863,6 +1863,8 @@ ovms_cc_library(
         "drogon_http_server.cpp",
         "drogon_http_async_writer_impl.hpp",
         "drogon_http_async_writer_impl.cpp",
+        "http_disconnection_notifier.hpp",
+        "http_disconnection_notifier.cpp",
         "timer.hpp"
     ],
     deps = [
