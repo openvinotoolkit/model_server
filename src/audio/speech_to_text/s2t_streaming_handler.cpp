@@ -93,8 +93,7 @@ absl::Status S2tStreamingHandler::start(std::shared_ptr<ovms::SttServable> pipe,
         }
     };
     auto executionContext = std::make_shared<ovms::SttServableExecutionContext>(
-        std::move(rawSpeech),
-        config,
+        ovms::SttPipelineInput{std::move(rawSpeech), config},
         std::move(guardedStreamerCallback),
         [queue = streamingQueue_]() { queue->endStreaming(); });
     try {

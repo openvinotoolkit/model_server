@@ -282,13 +282,13 @@ TEST_F(LLMChatTemplateTest, MissingTemplateRejectsChatInputButAllowsCompletionIn
     auto chatContext = servable->createExecutionContext();
     ov::genai::ChatHistory history;
     history.push_back({{"role", "user"}, {"content", "Hello"}});
-    chatContext->inputRequest.input = std::move(history);
+    chatContext->request = ConversationRequest{std::move(history), ConversationRequest::Options{}};
     const auto chatStatus = servable->validateInputCompatibility(chatContext);
     EXPECT_EQ(chatStatus.code(), absl::StatusCode::kInvalidArgument);
     EXPECT_EQ(chatStatus.message(), "Chat requests are unavailable because the model has no chat template.");
 
     auto completionContext = servable->createExecutionContext();
-    completionContext->inputRequest.input = std::string("Hello");
+    completionContext->request = CompletionRequest{std::string("Hello"), CompletionRequest::Options{}};
     EXPECT_TRUE(servable->validateInputCompatibility(completionContext).ok());
 }
 
@@ -300,8 +300,8 @@ TEST_F(LLMChatTemplateTest, VlmWithoutAudioCapabilityRejectsAudioInput) {
 
     auto context = servable->createExecutionContext();
     ov::genai::ChatHistory history;
-    history.push_back({{"role", "user"}, {"content", ov::genai::JsonContainer::from_json_string(R"([{"type":"input_audio","input_audio":{"data":"audio"}}])")}});
-    context->inputRequest.input = std::move(history);
+    history.push_back({{"role", "user"}, {"content", ov::genai::JsonContainer::from_json_string(R"([{"type":"input_audio","input_audio":{"data":"AA==","format":"wav"}}])")}});
+    context->request = ConversationRequest{std::move(history), ConversationRequest::Options{}};
 
     const auto status = servable->validateInputCompatibility(context);
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
