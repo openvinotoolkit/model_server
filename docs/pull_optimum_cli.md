@@ -1,5 +1,7 @@
 # OVMS Pull mode with optimum cli {#ovms_docs_pull_optimum}
 
+>-Note: This feature is deprecated and will be removed in the future. It is recommended to use models in IR or GGUF format which are already quantaized. It might be unreliable due to confiicting requirements for transformers versions between different models.
+
 This document describes how to leverage OpenVINO Model Server (OVMS) pull feature to automate deployment of generative models from HF with conversion and quantization in runtime.
 
 You have to use docker image with optimum-cli `openvino/model_server:latest-py` or install additional python dependencies to the baremetal package. Follow the steps described below.

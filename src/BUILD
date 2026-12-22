@@ -85,7 +85,6 @@ cc_binary(
     }),
     deps = [
         "//src:ovms_lib",
-        "@libgit2_engine//:libgit2_engine",
     ],
 )
 
@@ -2231,10 +2230,8 @@ cc_test(
             # mediapipeflow_test.cpp directly includes OpenCV headers.
             ":opencv_dep",
             "@com_google_googletest//:gtest",
-            ":libgit2_test",
-            ":pull_hf_model_test",
+            ":test_file_utils",
             ":pull_gguf_hf_model_test",
-            ":listdirectorymodels_test",
             ":graph_export_test",
             ":lora_graph_export_test",
             ":config_export_test",
@@ -2765,49 +2762,58 @@ cc_library(
     copts = COPTS_TESTS,
     local_defines = COMMON_LOCAL_DEFINES,
 )
-cc_library(
-    name = "libgit2_test",
+
+cc_test(
+    name = "model_source_test",
+    size = "small",
     linkstatic = 1,
-    alwayslink = True,
-    srcs = ["test/libgit2_test.cpp"],
+    srcs = ["test/model_source_test.cpp"],
     linkopts = [],
     deps = [
-        ":test_utils",
-        ":test_file_utils",
-        ":test_platform_utils",
-        ":test_test_models",
-        ":libtest_environment",
-        "//src:ovms_lib",
-        "@com_google_googletest//:gtest",
+        "//src/pull_module:model_source",
+        "//src/pull_module:pull_manifest",
+        "//src/pull_module:pull_lock",
+        "//src/pull_module:file_digest",
+        "//src/pull_module:pull_transaction",
+        "//src/pull_module:oci_downloader",
+        "@nlohmann_json//:json",
+        "@com_google_googletest//:gtest_main",
     ],
     local_defines = COMMON_LOCAL_DEFINES,
     copts = COPTS_TESTS,
 )
-        
-cc_library(
-    name = "pull_hf_model_test",
+
+cc_test(
+    name = "live_pull_provider_test",
+    size = "medium",
     linkstatic = 1,
-    alwayslink = True,
-    srcs = ["test/pull_hf_model_test.cpp"],
-    linkopts = [],
+    srcs = ["test/live_pull_provider_test.cpp"],
     deps = [
-        "//src/servables_config_manager_module:listmodels",
-        "//src/utils:env_guard",
-        ":test_utils",
-        ":test_file_utils",
-        ":libtest_environment",
-        ":test_platform_utils",
-        ":test_test_with_temp_dir",
-        "//src/pull_module:libgit2",
-        "//src/pull_module:hf_pull_model_module",
-        "//src:ovms_lib",
-        "libovmsstring_utils",
+        "//src/pull_module:hf_snapshot_downloader",
+        "//src/pull_module:oci_downloader",
+        "//src:libovmsstatus",
+        "@com_google_googletest//:gtest_main",
+    ],
+    local_defines = COMMON_LOCAL_DEFINES,
+    copts = COPTS_TESTS,
+)
+
+cc_test(
+    name = "curl_range_test",
+    size = "small",
+    linkstatic = 1,
+    srcs = ["test/curl_range_test.cpp"],
+    deps = [
+        "//src/pull_module:curl_downloader",
+        "//src:test_test_with_temp_dir",
+        "//src:libovmsstatus",
         "@cpp_httplib//:cpp_httplib",
-        "@com_google_googletest//:gtest",
+        "@com_google_googletest//:gtest_main",
     ],
     local_defines = COMMON_LOCAL_DEFINES,
     copts = COPTS_TESTS,
 )
+
 cc_library(
     name = "pull_gguf_hf_model_test",
     linkstatic = 1,
@@ -2815,7 +2821,6 @@ cc_library(
     srcs = ["test/pull_gguf_hf_model_test.cpp"],
     linkopts = [],
     deps = [
-        "@libgit2_engine//:libgit2_engine",
         "//src/servables_config_manager_module:listmodels",
         ":test_platform_utils",
         ":test_utils",
@@ -2824,21 +2829,6 @@ cc_library(
         "//src/utils:env_guard",
         "//src/pull_module:gguf_downloader",
         "//src:ovms_lib",
-        "libovmsstring_utils",
-        "@com_google_googletest//:gtest",
-    ],
-    local_defines = COMMON_LOCAL_DEFINES,
-    copts = COPTS_TESTS,
-)
-cc_library(
-    name = "listdirectorymodels_test",
-    srcs = ["test/listdirectorymodels_test.cpp"],
-    alwayslink = True,
-    linkopts = [],
-    deps = [
-        "//src/servables_config_manager_module:listmodels",
-        ":test_utils",
-        ":test_test_with_temp_dir",
         "libovmsstring_utils",
         "@com_google_googletest//:gtest",
     ],

@@ -26,6 +26,25 @@ ovms_cc_library(
 )
 
 ovms_cc_library(
+    name = "model_source",
+    srcs = ["model_source.cpp"],
+    hdrs = ["model_source.hpp"],
+    deps = [],
+    visibility = ["//visibility:public"],
+)
+
+ovms_cc_library(
+    name = "pull_lock",
+    srcs = ["pull_lock.cpp"],
+    hdrs = ["pull_lock.hpp"],
+    deps = [
+        "@ovms//src:libovmslogging",
+        "@ovms//src:libovmsstatus",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+ovms_cc_library(
     name = "model_downloader",
     srcs = ["model_downloader.cpp"],
     hdrs = ["model_downloader.hpp"],
@@ -38,23 +57,6 @@ ovms_cc_library(
     visibility = ["//visibility:public"],
 )
 
-ovms_cc_library(
-    name = "libgit2",
-    srcs = ["libgit2.cpp"],
-    hdrs = ["libgit2.hpp"],
-    deps =  [
-        "@libgit2_engine//:libgit2_engine",
-        "@ovms//src:libovmslogging",
-        "@ovms//src:libovms_shutdown_state",
-        "@ovms//src/filesystem:libovmsfilesystem",
-        "@ovms//src/filesystem:libovmslocalfilesystem",
-        "@ovms//src:libovmsstatus",
-        "@ovms//src:libovmsstring_utils",
-        ":cmd_exec",
-        ":model_downloader",
-    ],
-    visibility = ["//visibility:public"],
-)
 ovms_cc_library(
     name = "curl_downloader",
     srcs = ["curl_downloader.cpp"],
@@ -76,12 +78,85 @@ ovms_cc_library(
 )
 
 ovms_cc_library(
+    name = "file_digest",
+    srcs = ["file_digest.cpp"],
+    hdrs = ["file_digest.hpp"],
+    deps = ["@ovms//src:libovmsstatus"],
+    linkopts = select({
+        "//src:windows": ["bcrypt.lib"],
+        "//conditions:default": ["-lcrypto"],
+    }),
+    visibility = ["//visibility:public"],
+)
+
+ovms_cc_library(
+    name = "pull_transaction",
+    srcs = ["pull_transaction.cpp"],
+    hdrs = ["pull_transaction.hpp"],
+    deps = [
+        "@ovms//src:libovmslogging",
+        "@ovms//src:libovmsstatus",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+ovms_cc_library(
+    name = "pull_manifest",
+    srcs = ["pull_manifest.cpp"],
+    hdrs = ["pull_manifest.hpp"],
+    deps = [
+        "@nlohmann_json//:json",
+        "@ovms//src:libovmsstatus",
+        ":file_digest",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+ovms_cc_library(
+    name = "hf_snapshot_downloader",
+    srcs = ["hf_snapshot_downloader.cpp"],
+    hdrs = ["hf_snapshot_downloader.hpp"],
+    deps = [
+        ":curl_downloader",
+        ":model_downloader",
+        ":model_source",
+        ":pull_lock",
+        ":pull_manifest",
+        ":file_digest",
+        ":pull_transaction",
+        "@nlohmann_json//:json",
+        "@ovms//src:libovmslogging",
+        "@ovms//src:libovmsstatus",
+        "@ovms//src/filesystem:libovmsfilesystem",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+ovms_cc_library(
+    name = "oci_downloader",
+    srcs = ["oci_downloader.cpp"],
+    hdrs = ["oci_downloader.hpp"],
+    deps = [
+        ":curl_downloader",
+        ":model_downloader",
+        ":model_source",
+        ":pull_lock",
+        ":file_digest",
+        "@nlohmann_json//:json",
+        "@ovms//src:libovmslogging",
+        "@ovms//src:libovmsstatus",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+ovms_cc_library(
     name = "gguf_downloader",
     srcs = ["gguf_downloader.cpp"],
     hdrs = ["gguf_downloader.hpp"],
     deps =  [
         ":curl_downloader",
         ":model_downloader",
+        ":hf_env_vars",
         "@ovms//src:libovmslogging",
         "@ovms//src:libovmsstatus",
         "@ovms//src:libovmsstring_utils",
@@ -118,8 +193,9 @@ ovms_cc_library(
     deps =  [
         ":hf_env_vars",
         ":curl_downloader",
-        ":libgit2",
-        "gguf_downloader",
+        ":gguf_downloader",
+        ":hf_snapshot_downloader",
+        ":oci_downloader",
         ":optimum_export",
         "@ovms//src/graph_export:graph_export_paths",
         "@ovms//src:cpp_headers",

@@ -275,6 +275,42 @@ std::variant<bool, std::pair<int, std::string>> CLIParser::parse(int argc, const
             "Overwrite the model if it already exists in the models repository",
             cxxopts::value<bool>()->default_value("false"),
             "OVERWRITE_MODELS")
+            ("source_revision",
+            "Repository branch, tag, or commit to pull (default: main)",
+            cxxopts::value<std::string>()->default_value("main"),
+            "SOURCE_REVISION")
+            ("download_workers",
+            "Maximum number of concurrent model file downloads",
+            cxxopts::value<uint32_t>()->default_value("4"),
+            "DOWNLOAD_WORKERS")
+            ("source_include",
+            "Repository-relative source file or glob pattern to include; may be repeated",
+            cxxopts::value<std::vector<std::string>>(),
+            "SOURCE_INCLUDE")
+            ("source_exclude",
+            "Repository-relative source file or glob pattern to exclude; may be repeated",
+            cxxopts::value<std::vector<std::string>>(),
+            "SOURCE_EXCLUDE")
+            ("source_subfolder",
+            "Repository source subfolder to use as the model root",
+            cxxopts::value<std::string>(),
+            "SOURCE_SUBFOLDER")
+            ("include",
+            "Deprecated compatibility alias for --source_include",
+            cxxopts::value<std::vector<std::string>>(),
+            "INCLUDE")
+            ("exclude",
+            "Deprecated compatibility alias for --source_exclude",
+            cxxopts::value<std::vector<std::string>>(),
+            "EXCLUDE")
+            ("model_subfolder",
+            "Deprecated compatibility alias for --source_subfolder",
+            cxxopts::value<std::string>(),
+            "MODEL_SUBFOLDER")
+            ("update_models",
+            "Incrementally update managed model files without replacing the whole repository",
+            cxxopts::value<bool>()->default_value("false"),
+            "UPDATE_MODELS")
             ("model_repository_path",
             "HF model destination download path",
             cxxopts::value<std::string>()->default_value(defaultModelRepoPath),
@@ -842,7 +878,11 @@ void CLIParser::prepareGraph(ServerSettingsImpl& serverSettings, HFSettingsImpl&
         } else if (isInMemoryGraphMode(this->result)) {
             serverSettings.serverMode = IN_MEMORY_GRAPH_MODE;
         } else if (result->count("pull")) {
-            serverSettings.serverMode = HF_PULL_MODE;
+            const uint32_t port = result->operator[]("port").as<uint32_t>();
+            const uint32_t restPort = result->operator[]("rest_port").as<uint32_t>();
+            serverSettings.serverMode = (port != 0 || restPort != 0)
+                ? HF_PULL_AND_START_MODE
+                : HF_PULL_MODE;
         } else {
             serverSettings.serverMode = HF_PULL_AND_START_MODE;
         }
@@ -853,9 +893,70 @@ void CLIParser::prepareGraph(ServerSettingsImpl& serverSettings, HFSettingsImpl&
         if (result->count("overwrite_models")) {
             hfSettings.overwriteModels = result->operator[]("overwrite_models").as<bool>();
         }
+        if (result->count("update_models")) {
+            hfSettings.updateModels = result->operator[]("update_models").as<bool>();
+        }
+        if (result->count("pull") && !hfSettings.overwriteModels) {
+            hfSettings.updateModels = true;
+        }
+        if (result->count("source_revision")) {
+            hfSettings.sourceRevision = result->operator[]("source_revision").as<std::string>();
+            if (hfSettings.sourceRevision.empty()) {
+                throw std::logic_error("--source_revision must not be empty");
+            }
+        }
+        if (result->count("download_workers")) {
+            hfSettings.downloadWorkers = result->operator[]("download_workers").as<uint32_t>();
+            if (hfSettings.downloadWorkers == 0) {
+                throw std::logic_error("--download_workers must be greater than zero");
+            }
+        }
+        if (result->count("source_include") || result->count("include")) {
+            if (result->count("source_include")) {
+                hfSettings.includePatterns = result->operator[]("source_include").as<std::vector<std::string>>();
+            } else {
+                hfSettings.includePatterns = result->operator[]("include").as<std::vector<std::string>>();
+            }
+        }
+        if (result->count("source_exclude") || result->count("exclude")) {
+            if (result->count("source_exclude")) {
+                hfSettings.excludePatterns = result->operator[]("source_exclude").as<std::vector<std::string>>();
+            } else {
+                hfSettings.excludePatterns = result->operator[]("exclude").as<std::vector<std::string>>();
+            }
+        }
+        if (result->count("source_subfolder") || result->count("model_subfolder")) {
+            if (result->count("source_subfolder")) {
+                hfSettings.modelSubfolder = result->operator[]("source_subfolder").as<std::string>();
+            } else {
+                hfSettings.modelSubfolder = result->operator[]("model_subfolder").as<std::string>();
+            }
+            std::filesystem::path subfolder(*hfSettings.modelSubfolder);
+            if (hfSettings.modelSubfolder->empty() || subfolder.is_absolute() || subfolder.has_root_path()) {
+                throw std::logic_error("--source_subfolder must be a safe relative repository path");
+            }
+            for (const auto& component : subfolder) {
+                if (component == "..") {
+                    throw std::logic_error("--source_subfolder must be a safe relative repository path");
+                }
+            }
+        }
+        for (const auto& pattern : hfSettings.includePatterns) {
+            if (std::filesystem::path(pattern).is_absolute()) {
+                throw std::logic_error("--source_include patterns must be repository-relative");
+            }
+        }
+        for (const auto& pattern : hfSettings.excludePatterns) {
+            if (std::filesystem::path(pattern).is_absolute()) {
+                throw std::logic_error("--source_exclude patterns must be repository-relative");
+            }
+        }
         if (result->count("source_model")) {
             // Already set above, but keep the original flow for downloadType logic
             hfSettings.sourceModel = result->operator[]("source_model").as<std::string>();
+            if (hfSettings.sourceModel.compare(0, 6, "oci://") == 0) {
+                hfSettings.downloadType = OCI_DOWNLOAD;
+            }
         } else if (result->count("model_name") && !result->count("model_path")) {
             // Only use model_name as source_model when model_path is not set
             // (when model_path is set, user wants to use local model without HF pull)

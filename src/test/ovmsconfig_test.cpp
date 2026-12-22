@@ -433,6 +433,104 @@ TEST_F(OvmsConfigDeathTest, hfWrongTask) {
     EXPECT_EXIT(ovms::Config::instance().parse(arg_count, n_argv), ::testing::ExitedWithCode(OVMS_EX_USAGE), "error parsing options - --task parameter unsupported value: bad_task");
 }
 
+TEST(OvmsConfigTest, hfPullUpdatesExistingManagedSnapshot) {
+    const char* n_argv[] = {
+        "ovms",
+        "--pull",
+        "--source_model",
+        "some/model",
+        "--model_repository_path",
+        "/some/path",
+        "--task",
+        "text_generation",
+    };
+    int arg_count = 8;
+    ovms::Config::instance().parse(arg_count, n_argv);
+    const auto& hfSettings = ovms::Config::instance().getServerSettings().hfSettings;
+    EXPECT_TRUE(hfSettings.updateModels);
+    EXPECT_EQ(ovms::Config::instance().getServerSettings().serverMode, ovms::HF_PULL_MODE);
+}
+
+TEST(OvmsConfigTest, hfPullWithPortStartsServer) {
+    const char* n_argv[] = {
+        "ovms",
+        "--pull",
+        "--source_model",
+        "some/model",
+        "--model_repository_path",
+        "/some/path",
+        "--task",
+        "text_generation",
+        "--port",
+        "9000",
+    };
+    int arg_count = 10;
+    ovms::Config::instance().parse(arg_count, n_argv);
+    EXPECT_EQ(ovms::Config::instance().getServerSettings().serverMode, ovms::HF_PULL_AND_START_MODE);
+}
+
+TEST(OvmsConfigTest, hfPullRenamedSourceSelectionOptions) {
+    const char* n_argv[] = {
+        "ovms",
+        "--pull",
+        "--source_model",
+        "some/model",
+        "--model_repository_path",
+        "/some/path",
+        "--task",
+        "text_generation",
+        "--source_include",
+        "*.xml",
+        "--source_exclude",
+        "*.bin",
+        "--source_subfolder",
+        "weights",
+    };
+    int arg_count = 14;
+    ovms::Config::instance().parse(arg_count, n_argv);
+    const auto& hfSettings = ovms::Config::instance().getServerSettings().hfSettings;
+    ASSERT_EQ(hfSettings.includePatterns.size(), 1);
+    EXPECT_EQ(hfSettings.includePatterns[0], "*.xml");
+    ASSERT_EQ(hfSettings.excludePatterns.size(), 1);
+    EXPECT_EQ(hfSettings.excludePatterns[0], "*.bin");
+    ASSERT_TRUE(hfSettings.modelSubfolder.has_value());
+    EXPECT_EQ(hfSettings.modelSubfolder.value(), "weights");
+}
+
+TEST_F(OvmsConfigDeathTest, hfRejectsZeroDownloadWorkers) {
+    const char* n_argv[] = {
+        "ovms",
+        "--pull",
+        "--source_model",
+        "some/model",
+        "--model_repository_path",
+        "/some/path",
+        "--task",
+        "text_generation",
+        "--download_workers",
+        "0",
+    };
+    int arg_count = 10;
+    EXPECT_THROW(ovms::Config::instance().parse(arg_count, n_argv), std::logic_error);
+}
+
+TEST_F(OvmsConfigDeathTest, hfRejectsUnsafeSourceSubfolder) {
+    const char* n_argv[] = {
+        "ovms",
+        "--pull",
+        "--source_model",
+        "some/model",
+        "--model_repository_path",
+        "/some/path",
+        "--task",
+        "text_generation",
+        "--source_subfolder",
+        "../weights",
+    };
+    int arg_count = 10;
+    EXPECT_THROW(ovms::Config::instance().parse(arg_count, n_argv), std::logic_error);
+}
+
 TEST_F(OvmsConfigDeathTest, hfNoTaskParameter) {
     const char* n_argv[] = {
         "ovms",
@@ -946,16 +1044,14 @@ TEST_F(OvmsConfigDeathTest, hfSourceModelWithoutTask) {
 
 TEST_F(OvmsConfigDeathTest, hfSourceModelWithoutTaskUnreachableEndpoint) {
     EnvGuard envGuard;
-    envGuard.set("https_proxy", "");
+    envGuard.set("no_proxy", "127.0.0.1");
     envGuard.set("HF_ENDPOINT", "https://127.0.0.1:1/");
     const char* n_argv[] = {
         "ovms",
         "--source_model",
         "some/model",
-        "--model_repository_path",
-        "/some/path",
     };
-    int arg_count = 5;
+    int arg_count = 3;
     EXPECT_EXIT(ovms::Config::instance().parse(arg_count, n_argv), ::testing::ExitedWithCode(OVMS_EX_USAGE), "could not reach the model endpoint");
 }
 

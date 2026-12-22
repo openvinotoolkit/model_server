@@ -80,29 +80,10 @@ using grpc::ServerBuilder;
 
 namespace ovms {
 
-// On Windows the import declarations must be marked dllimport so MSVC binds
-// them to the git2.dll exports rather than (silently) to a duplicate
-// static-archive copy with its own backing storage for g_lfs_cancel_requested.
-#if defined(_WIN32)
-#define OVMS_LIBGIT2_LFS_IMPORT __declspec(dllimport)
-#else
-#define OVMS_LIBGIT2_LFS_IMPORT
-#endif
-extern "C" {
-OVMS_LIBGIT2_LFS_IMPORT void git_lfs_cancel_set(int value);
-OVMS_LIBGIT2_LFS_IMPORT int git_lfs_cancel_get(void);
-}
-
-static void setLfsCancelRequestedFromSignal(int value) {
-    git_lfs_cancel_set(value != 0 ? 1 : 0);
-}
-
 static void requestShutdownFromSignal(int value) {
     // setShutdownRequestValue is an std::atomic store — async-signal-safe on POSIX
     // and safe on Windows where CTRL_C_EVENT fires in a dedicated OS thread.
-    // git_lfs_cancel_set is likewise a single atomic store.
     setShutdownRequestValue(value);
-    setLfsCancelRequestedFromSignal(value);
 }
 
 Server& Server::instance() {
@@ -282,7 +263,6 @@ void Server::setShutdownRequest(int i) {
     }
     if (counter) {
         setShutdownRequestValue(i);
-        setLfsCancelRequestedFromSignal(i);
         SPDLOG_TRACE("Ovms shutdown request set to: {}", i);
     } else {
         SPDLOG_ERROR("Server shutdown mutex lock failed.");
