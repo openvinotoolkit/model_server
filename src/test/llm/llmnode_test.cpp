@@ -28,6 +28,8 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <fmt/ranges.h>
@@ -6941,28 +6943,48 @@ TEST(BaseGenerationConfigBuilderTest, TopKNotChangedWhenSamplingDisabled) {
     EXPECT_EQ(builder.getConfig().top_k, std::numeric_limits<size_t>::max());
 }
 
-TEST(BaseGenerationConfigBuilderTest, PromptCacheOptionsMapsToGenAiRetentionConfig) {
-    ov::genai::GenerationConfig baseConfig;
-    for (const int64_t retentionPriority : {int64_t{-7}, int64_t{0}, int64_t{5}}) {
+template <typename Config, typename = void>
+struct TestHasCacheRetention : std::false_type {};
+
+template <typename Config>
+struct TestHasCacheRetention<Config, std::void_t<decltype(std::declval<Config&>().cache_retention)>> : std::true_type {};
+
+template <typename Config>
+void testPromptCacheOptions() {
+    Config baseConfig;
+    if constexpr (!TestHasCacheRetention<Config>::value) {
         BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
         OpenAIRequest request;
-        request.promptCacheOptions = PromptCacheOptions{std::chrono::minutes(30), "agent-1", retentionPriority};
-        builder.applyGenerationOptions(request.toTokenGenerationOptions());
-        ASSERT_TRUE(builder.getConfig().cache_retention.has_value());
-        EXPECT_EQ(builder.getConfig().cache_retention->priority, retentionPriority);
-        EXPECT_EQ(builder.getConfig().cache_retention->scope, "agent-1");
-        ASSERT_TRUE(builder.getConfig().cache_retention->ttl.has_value());
-        EXPECT_EQ(builder.getConfig().cache_retention->ttl.value(), std::chrono::minutes(30));
-    }
+        request.promptCacheOptions = PromptCacheOptions{};
+        EXPECT_THROW(builder.applyGenerationOptions(request.toTokenGenerationOptions()), std::invalid_argument);
+    } else {
+        for (const int64_t retentionPriority : {int64_t{-7}, int64_t{0}, int64_t{5}}) {
+            BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
+            OpenAIRequest request;
+            request.promptCacheOptions = PromptCacheOptions{std::chrono::minutes(30), "agent-1", retentionPriority};
+            builder.applyGenerationOptions(request.toTokenGenerationOptions());
+            const Config& config = builder.getConfig();
+            ASSERT_TRUE(config.cache_retention.has_value());
+            EXPECT_EQ(config.cache_retention->priority, retentionPriority);
+            EXPECT_EQ(config.cache_retention->scope, "agent-1");
+            ASSERT_TRUE(config.cache_retention->ttl.has_value());
+            EXPECT_EQ(config.cache_retention->ttl.value(), std::chrono::minutes(30));
+        }
 
-    BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
-    OpenAIRequest request;
-    request.promptCacheOptions = PromptCacheOptions{};
-    builder.applyGenerationOptions(request.toTokenGenerationOptions());
-    ASSERT_TRUE(builder.getConfig().cache_retention.has_value());
-    EXPECT_EQ(builder.getConfig().cache_retention->priority, 0);
-    EXPECT_TRUE(builder.getConfig().cache_retention->scope.empty());
-    EXPECT_FALSE(builder.getConfig().cache_retention->ttl.has_value());
+        BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
+        OpenAIRequest request;
+        request.promptCacheOptions = PromptCacheOptions{};
+        builder.applyGenerationOptions(request.toTokenGenerationOptions());
+        const Config& config = builder.getConfig();
+        ASSERT_TRUE(config.cache_retention.has_value());
+        EXPECT_EQ(config.cache_retention->priority, 0);
+        EXPECT_TRUE(config.cache_retention->scope.empty());
+        EXPECT_FALSE(config.cache_retention->ttl.has_value());
+    }
+}
+
+TEST(BaseGenerationConfigBuilderTest, PromptCacheOptionsMapsToGenAiRetentionConfig) {
+    testPromptCacheOptions<ov::genai::GenerationConfig>();
 }
 
 TEST(BaseGenerationConfigBuilderTest, SeedRandomizedWhenOmittedDuringSampling) {
