@@ -1044,16 +1044,14 @@ TEST_F(OvmsConfigDeathTest, hfSourceModelWithoutTask) {
 
 TEST_F(OvmsConfigDeathTest, hfSourceModelWithoutTaskUnreachableEndpoint) {
     EnvGuard envGuard;
-    envGuard.set("https_proxy", "");
+    envGuard.set("no_proxy", "127.0.0.1");
     envGuard.set("HF_ENDPOINT", "https://127.0.0.1:1/");
     const char* n_argv[] = {
         "ovms",
         "--source_model",
         "some/model",
-        "--model_repository_path",
-        "/some/path",
     };
-    int arg_count = 5;
+    int arg_count = 3;
     EXPECT_EXIT(ovms::Config::instance().parse(arg_count, n_argv), ::testing::ExitedWithCode(OVMS_EX_USAGE), "could not reach the model endpoint");
 }
 
