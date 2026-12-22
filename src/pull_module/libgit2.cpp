@@ -32,6 +32,7 @@
 #include <assert.h>
 #include <fcntl.h>
 #include <git2.h>
+#include <git2/sys/errors.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,6 +69,10 @@
 extern "C" {
 OVMS_LIBGIT2_LFS_IMPORT void git_lfs_cancel_set(int value);
 OVMS_LIBGIT2_LFS_IMPORT int git_lfs_cancel_get(void);
+OVMS_LIBGIT2_LFS_IMPORT void git_lfs_credentials_set(const char* username, const char* password);
+OVMS_LIBGIT2_LFS_IMPORT void git_lfs_credentials_clear(void);
+typedef void (*git_lfs_error_cb)(const char* path, const char* oid, const char* message, void* payload);
+OVMS_LIBGIT2_LFS_IMPORT void git_lfs_error_callback_set(git_lfs_error_cb cb, void* payload);
 }
 
 namespace ovms {
@@ -143,6 +148,81 @@ static void clearStaleErrorFile(const std::string& repositoryPath) {
     }
 }
 
+/**
+ * Durably persists the current pending LFS filter error (if any) to lfs_error.txt in
+ * the given repository/workdir path.
+ *
+ * This provides feature parity with the old libgit2 patch, which wrote this file
+ * synchronously from inside the LFS filter itself before returning control to OVMS, so
+ * that even an abrupt crash immediately afterwards (OOM kill, power loss, external
+ * kill signal) still left durable, on-disk evidence for a later `--pull` invocation to
+ * detect. The current upstream fork logs LFS filter errors to stderr only, which does
+ * not survive a crash or a lost/rotated log. This function restores that durability
+ * from the OVMS side: it must be called immediately after the clone/checkout call that
+ * may have triggered the LFS filter's error, before any other libgit2 call overwrites
+ * the thread-local git_error_last() state.
+ *
+ * Only persists when the pending error is filter-class (GIT_ERROR_FILTER), i.e. an
+ * actual LFS filter failure (bad pointer file, checksum mismatch, HTTP error, etc.), not
+ * a generic git error or a user-requested cancellation. Does not log or clear the
+ * error; callers already do that via their own git_error_last() read.
+ *
+ * @param repositoryPath Path to the git repository working directory (or repo root).
+ */
+static void persistLfsFilterErrorMarker(const std::string& repositoryPath) {
+    if (repositoryPath.empty())
+        return;
+    const git_error* err = git_error_last();
+    if (err == nullptr || err->klass != GIT_ERROR_FILTER)
+        return;
+    std::error_code ec;
+    if (!fs::exists(repositoryPath, ec) || ec)
+        return;
+    const fs::path errorFilePath = fs::path(repositoryPath) / "lfs_error.txt";
+    std::ofstream errorFile(errorFilePath, std::ios::trunc);
+    if (!errorFile) {
+        SPDLOG_WARN("Failed to persist LFS filter error marker at {}", errorFilePath.string());
+        return;
+    }
+    errorFile << err->message << "\n";
+}
+
+/**
+ * Synchronous, durable LFS transfer-failure notification callback, registered via
+ * git_lfs_error_callback_set() for the duration of a single clone/checkout call.
+ *
+ * Unlike persistLfsFilterErrorMarker() (which reads git_error_last() only after the
+ * enclosing git_clone()/git_checkout_head() call has fully returned), this callback is
+ * invoked by the LFS filter itself at the exact moment a transfer fails, before any
+ * later, unrelated, successful libgit2-internal operation performed by the same call
+ *
+ * @param path absolute path of the file that failed to transfer (may be null/empty).
+ * @param oid the LFS object id involved (may be null/empty).
+ * @param message a human-readable description of the failure.
+ * @param payload the repository/workdir path this transfer belongs to, as a `const char*`
+ *        (set via git_lfs_error_callback_set() immediately before the triggering call).
+ */
+static void lfsTransferErrorCallback(const char* path, const char* oid, const char* message, void* payload) {
+    const char* repositoryPath = static_cast<const char*>(payload);
+    if (!repositoryPath || !*repositoryPath)
+        return;
+    std::error_code ec;
+    if (!fs::exists(repositoryPath, ec) || ec)
+        return;
+    const fs::path errorFilePath = fs::path(repositoryPath) / "lfs_error.txt";
+    std::ofstream errorFile(errorFilePath, std::ios::trunc);
+    if (!errorFile) {
+        SPDLOG_WARN("Failed to persist LFS filter error marker at {}", errorFilePath.string());
+        return;
+    }
+    errorFile << (message && *message ? message : "lfs: transfer failed");
+    if (path && *path)
+        errorFile << " for '" << path << "'";
+    if (oid && *oid)
+        errorFile << " (oid=" << oid << ")";
+    errorFile << "\n";
+}
+
 }  // namespace libgit2
 
 namespace {
@@ -154,6 +234,24 @@ std::atomic<int> g_activeLibgit2Guards{0};
  */
 static void setLfsCancelRequested(int value) {
     git_lfs_cancel_set(value != 0 ? 1 : 0);
+}
+
+/**
+ * Configures credentials for the LFS filter's own batch/transfer curl requests from the
+ * HF_TOKEN environment variable. These requests bypass libgit2's transport layer (and thus
+ * cred_acquire_cb), so they need their own, separate credential-setting call.
+ */
+static void configureLfsCredentials() {
+    const char* token = std::getenv("HF_TOKEN");
+    if (token && *token) {
+        std::string trimmedToken(token);
+        libgit2::rtrimCrLfWhitespace(trimmedToken);
+        if (!trimmedToken.empty()) {
+            git_lfs_credentials_set(trimmedToken.c_str(), trimmedToken.c_str());
+            return;
+        }
+    }
+    git_lfs_credentials_clear();
 }
 
 #define RETURN_IF_OVMS_CLONE_CANCELLED()                         \
@@ -214,7 +312,8 @@ int checkCloneCancellationCheckoutNotifyCallback(git_checkout_notify_t,
  * @param payload User-supplied payload pointer (unused).
  * @return 0 on success, -1 on error, 1 if credential type not supported.
  * @note Connects to internet for authentication; reads HF_TOKEN environment variable.
- * @note Limited LFS support: LFS downloads may fail if HF_TOKEN is not set.
+ * @note Only authenticates the git smart-protocol clone/fetch transport. The LFS filter's
+ *       own batch/transfer requests are authenticated separately, see configureLfsCredentials().
  */
 int cred_acquire_cb(git_credential** out,
     const char* /*url*/,
@@ -224,19 +323,27 @@ int cred_acquire_cb(git_credential** out,
     char *username = NULL, *password = NULL;
     int error = -1;
 
-    fprintf(stdout, "Authentication is required for repository clone or model is missing.\n");
     if (allowed_types & GIT_CREDENTIAL_USERPASS_PLAINTEXT) {
         const char* env_cred = std::getenv("HF_TOKEN");
+        std::string trimmedCred;
         if (env_cred) {
+            trimmedCred = env_cred;
+            libgit2::rtrimCrLfWhitespace(trimmedCred);
+        }
+        if (!trimmedCred.empty()) {
+            fprintf(stdout, "The repository requires authentication. Using HF_TOKEN from the environment.\n");
 #ifdef __linux__
-            username = strdup(env_cred);
+            username = strdup(trimmedCred.c_str());
             password = strdup(username);
 #elif _WIN32
-            username = _strdup(env_cred);
+            username = _strdup(trimmedCred.c_str());
             password = _strdup(username);
 #endif
         } else {
-            fprintf(stderr, "[ERROR] HF_TOKEN env variable is not set.\n");
+            fprintf(stderr,
+                "[ERROR] The repository requires authentication, but the HF_TOKEN environment variable is not set.\n"
+                "[ERROR] If the model is gated or private, create a token at https://huggingface.co/settings/tokens\n"
+                "[ERROR] and set it via the HF_TOKEN environment variable, then retry.\n");
             return -1;
         }
         error = git_credential_userpass_plaintext_new(out, username, password);
@@ -303,12 +410,6 @@ Libgt2InitGuard::Libgt2InitGuard(const Libgit2Options& opts) {
         IF_ERROR_SET_MSG_AND_RETURN();
         this->status = git_libgit2_opts(GIT_OPT_SET_SEARCH_PATH, GIT_CONFIG_LEVEL_GLOBAL, "");
         IF_ERROR_SET_MSG_AND_RETURN();
-#if defined(_WIN32)
-        // On Windows, GIT_CONFIG_LEVEL_PROGRAMDATA covers %PROGRAMDATA%\Git\config.
-        // Keep it isolated unless explicit opt-in via GIT_OPT_SET_ENABLE_SEARCH_PATHS=1.
-        this->status = git_libgit2_opts(GIT_OPT_SET_SEARCH_PATH, GIT_CONFIG_LEVEL_PROGRAMDATA, "");
-        IF_ERROR_SET_MSG_AND_RETURN();
-#endif
     }
     // Skip .keep file existence checks when reading packfiles.  libgit2 performs one
     // stat() per pack per operation to honour .keep files (which prevent gc from
@@ -933,6 +1034,29 @@ bool ifHasLfsErrorFileLogContentAndRemove(const std::string& repositoryRootPath)
 
     return true;
 }
+
+/**
+ * Checks for a pending LFS filter error recorded by libgit2 patch via git_error_set()
+ * during this process' most recent clone/checkout. Logs and clears it if present.
+ *
+ * This is a same-process, real-time complement to ifHasLfsErrorFileLogContentAndRemove():
+ * the lfs_error.txt file is the authoritative, on-disk marker used to detect an
+ * interrupted download across process restarts (e.g. after a crash) for resume
+ * decisions, and must not be replaced. git_error_last() cannot survive process
+ * restarts (it is thread-local, in-process state), so it only augments - never
+ * replaces - the file-based mechanism.
+ *
+ * @note Must be called promptly after the clone/checkout call that may have triggered
+ *       the LFS filter's cleanup callback, before any other libgit2 call overwrites
+ *       the thread-local error state.
+ */
+void logAndClearPendingLfsFilterError() {
+    const git_error* err = git_error_last();
+    if (err != nullptr && err->klass == GIT_ERROR_FILTER) {
+        SPDLOG_ERROR("Libgit2 LFS filter error: {}", err->message);
+        git_error_clear();
+    }
+}
 }  // namespace libgit2
 
 /**
@@ -959,6 +1083,8 @@ Status restoreMissingTrackedNonLfsFiles(git_repository* repo, const std::vector<
         }
         const git_error* e = git_error_last();
         SPDLOG_ERROR("Pull restore failed for non-lfs files in {} rc:{} msg:{}", callName, rc, e && e->message ? e->message : "no message");
+        if (const char* workdir = git_repository_workdir(repo))
+            libgit2::persistLfsFilterErrorMarker(workdir);
         return StatusCode::HF_GIT_STATUS_FAILED;
     };
 
@@ -1029,6 +1155,8 @@ Status restoreMissingTrackedNonLfsFiles(git_repository* repo, const std::vector<
 
     const git_error* e = git_error_last();
     SPDLOG_ERROR("Pull restore failed for non-LFS file rc:{} msg:{}", rc, e && e->message ? e->message : "no message");
+    if (const char* workdir = git_repository_workdir(repo))
+        libgit2::persistLfsFilterErrorMarker(workdir);
     return StatusCode::HF_GIT_STATUS_FAILED;
 }
 
@@ -1047,6 +1175,7 @@ Status restoreMissingTrackedNonLfsFiles(git_repository* repo, const std::vector<
  */
 Status resumeLfsDownloadForFile(git_repository* repo, const char* filePathInRepo) {
     setLfsCancelRequested(0);
+    configureLfsCredentials();
     if (libgit2::isCloneCancellationRequestedFromServer()) {
         setLfsCancelRequested(1);
         return StatusCode::HF_GIT_CLONE_CANCELLED;
@@ -1063,6 +1192,8 @@ Status resumeLfsDownloadForFile(git_repository* repo, const char* filePathInRepo
         }
         const git_error* e = git_error_last();
         SPDLOG_ERROR("Pull resume failed in {} for path: {} rc:{} msg:{}", callName, filePathInRepo, rc, e && e->message ? e->message : "no message");
+        if (const char* workdir = git_repository_workdir(repo))
+            libgit2::persistLfsFilterErrorMarker(workdir);
         return StatusCode::HF_GIT_LIBGIT2_LFS_DOWNLOAD_FAILED;
     };
 
@@ -1124,7 +1255,14 @@ Status resumeLfsDownloadForFile(git_repository* repo, const char* filePathInRepo
     checkoutOptions.notify_cb = checkCloneCancellationCheckoutNotifyCallback;
     checkoutOptions.paths = pathspec;
 
-    auto status = runGitCall(git_checkout_head(repo, &checkoutOptions), "git_checkout_head");
+    if (workdir)
+        git_lfs_error_callback_set(&libgit2::lfsTransferErrorCallback, const_cast<void*>(static_cast<const void*>(workdir)));
+    int checkoutRc = git_checkout_head(repo, &checkoutOptions);
+    git_lfs_error_callback_set(nullptr, nullptr);
+    if (workdir)
+        libgit2::persistLfsFilterErrorMarker(workdir);
+
+    auto status = runGitCall(checkoutRc, "git_checkout_head");
     if (!status.ok())
         return status;
 
@@ -1199,6 +1337,8 @@ Status restoreGitIndexToHead(git_repository* repo) {
         }
         const git_error* e = git_error_last();
         SPDLOG_ERROR("Pull resume failed for index normalization in {} rc:{} msg:{}", callName, rc, e && e->message ? e->message : "no message");
+        if (const char* workdir = git_repository_workdir(repo))
+            libgit2::persistLfsFilterErrorMarker(workdir);
         return StatusCode::HF_GIT_STATUS_FAILED;
     };
 
@@ -1266,6 +1406,7 @@ Status resumeExistingRepository(git_repository* repo,
     }
 
     // Checking if git status is ok but we are left with LFS errors recorded by libgit2 patch in repository root.
+    libgit2::logAndClearPendingLfsFilterError();
     if (libgit2::ifHasLfsErrorFileLogContentAndRemove(downloadPath)) {
         SPDLOG_ERROR("Model download resume failed: LFS errors recorded above. Re-run the same command to retry, or use --overwrite_models to restart from scratch.");
         return StatusCode::HF_GIT_LIBGIT2_LFS_DOWNLOAD_FAILED;
@@ -1420,8 +1561,12 @@ Status executeClone(const std::string& downloadPath, const std::string& repoUrl,
         SPDLOG_WARN("Failed to create .lfswip marker before clone at {}", libgit2::getLfsWipMarkerPath(downloadPath).string());
     }
     setLfsCancelRequested(0); /* reset for this operation */
+    configureLfsCredentials();
+    git_lfs_error_callback_set(&libgit2::lfsTransferErrorCallback, const_cast<void*>(static_cast<const void*>(path)));
     int error = git_clone(&clonedRepo, url, path, &cloneOptions);
+    git_lfs_error_callback_set(nullptr, nullptr);
     SPDLOG_TRACE("Ended git clone");
+    libgit2::persistLfsFilterErrorMarker(downloadPath);
     if (error != 0) {
         if (libgit2::isCloneCancellationRequestedFromServer() || error == GIT_EUSER) {
             SPDLOG_INFO("Model download cancelled by shutdown request. Re-run the same command to resume.");
@@ -1444,6 +1589,7 @@ Status finalizeAfterClone(const std::string& downloadPath,
     const std::function<Status(bool)>& checkRepositoryStatusFn,
     const std::function<Status(const std::string&)>& removeReadonlyFn) {
     // Checking if git status is ok but we are left with LFS errors recorded by libgit2 patch in repository root.
+    libgit2::logAndClearPendingLfsFilterError();
     if (libgit2::ifHasLfsErrorFileLogContentAndRemove(downloadPath)) {
         SPDLOG_ERROR("Model download failed: LFS errors recorded above. Re-run the same command to resume, or use --overwrite_models to restart from scratch.");
         return StatusCode::HF_GIT_LIBGIT2_LFS_DOWNLOAD_FAILED;

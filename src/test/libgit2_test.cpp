@@ -867,7 +867,7 @@ protected:
 
     static std::vector<std::string> getCurrentSearchPaths() {
         std::vector<std::string> paths;
-        paths.reserve(4);
+        paths.reserve(3);
 
         git_buf systemBuf = GIT_BUF_INIT;
         EXPECT_EQ(git_libgit2_opts(GIT_OPT_GET_SEARCH_PATH, GIT_CONFIG_LEVEL_SYSTEM, &systemBuf), 0);
@@ -883,13 +883,6 @@ protected:
         EXPECT_EQ(git_libgit2_opts(GIT_OPT_GET_SEARCH_PATH, GIT_CONFIG_LEVEL_GLOBAL, &globalBuf), 0);
         paths.push_back((globalBuf.ptr != nullptr) ? globalBuf.ptr : "");
         git_buf_dispose(&globalBuf);
-
-#if defined(_WIN32)
-        git_buf programdataBuf = GIT_BUF_INIT;
-        EXPECT_EQ(git_libgit2_opts(GIT_OPT_GET_SEARCH_PATH, GIT_CONFIG_LEVEL_PROGRAMDATA, &programdataBuf), 0);
-        paths.push_back((programdataBuf.ptr != nullptr) ? programdataBuf.ptr : "");
-        git_buf_dispose(&programdataBuf);
-#endif
 
         return paths;
     }
@@ -918,10 +911,6 @@ protected:
             EXPECT_EQ(currentPaths[0], "");
             EXPECT_EQ(currentPaths[1], "");
             EXPECT_EQ(currentPaths[2], "");
-#if defined(_WIN32)
-            ASSERT_EQ(currentPaths.size(), 4u);
-            EXPECT_EQ(currentPaths[3], "");
-#endif
         }
     }
 };

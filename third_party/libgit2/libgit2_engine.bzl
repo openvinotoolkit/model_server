@@ -14,24 +14,21 @@
 # limitations under the License.
 #
 
-load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+load("@bazel_tools//tools/build_defs/repo:git.bzl", "git_repository")
 
-_LIBGIT2_COMMIT = "1f34e2a57a3d03f174771203b64aed2b17e8522c" # Tue Mar 31 20:34:06 2026 main
+_LIBGIT2_FORK_REMOTE = "https://github.com/rasapala/libgit2.git"
+_LIBGIT2_FORK_BRANCH = "lfs_upstream"
 
 def _is_windows(ctx):
     return ctx.os.name.lower().find("windows") != -1
 
 def libgit2_engine():
     libgit2_repository(name="_libgit2_engine")
-    http_archive(
+    git_repository(
         name = "libgit2_engine",
-        url = "https://github.com/libgit2/libgit2/archive/" + _LIBGIT2_COMMIT + ".tar.gz",
-        sha256 = "3a6ad71d33d8c1dd8af9fc2a79a872cbf590c6a83ce5051c8c60c184d5bcdcc8",
-        strip_prefix = "libgit2-" + _LIBGIT2_COMMIT,
+        remote = _LIBGIT2_FORK_REMOTE,
+        branch = _LIBGIT2_FORK_BRANCH,
         build_file = "@_libgit2_engine//:BUILD",
-        patch_args = ["-p1"],
-        # Patch implements git-lfs filter, required for HF models download
-        patches = ["@ovms//third_party/libgit2:lfs.patch"],
     )
 
     #native.new_local_repository(
@@ -39,6 +36,7 @@ def libgit2_engine():
     #    path = "/libgit2_engine",
     #    build_file = "@_libgit2_engine//:BUILD",
     #)
+
 
 def _impl(repository_ctx):
     http_proxy = repository_ctx.os.environ.get("http_proxy", "")
@@ -54,7 +52,6 @@ def _impl(repository_ctx):
         out_static = "out_interface_libs = [\"{lib_name}.lib\"],".format(lib_name=lib_name)
         out_libs = "out_shared_libs = [\"{lib_name}.dll\"],".format(lib_name=lib_name)
         cache_entries = """
-        "EXPERIMENTAL_SHA256": "ON",
         "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
         "CMAKE_CXX_FLAGS": " /guard:cf /GS -s -D_GLIBCXX_USE_CXX11_ABI=1",
         "CMAKE_LIBRARY_OUTPUT_DIRECTORY": "Debug",
@@ -63,14 +60,16 @@ def _impl(repository_ctx):
         "BUILD_EXAMPLES": "OFF",
         "BUILD_TESTS": "OFF",
         "BUILD_CLI": "OFF",
-        "CURL_DEPENDENCIES_DIR": "C:/opt/curl-8.22.0_2-win64-mingw",
+        "USE_LFS": "ON",
+        "USE_LFS_PROGRESS": "ON",
+        "CURL_INCLUDE_DIR": "C:/opt/curl-8.22.0_2-win64-mingw/include",
+        "CURL_LIBRARY": "C:/opt/curl-8.22.0_2-win64-mingw/lib/libcurl.dll.a",
         """
     else:
         lib_name = "libgit2"
         out_static = ""
-        out_libs = "out_shared_libs = [\"{lib_name}.so\"],".format(lib_name=lib_name)
+        out_libs = "out_shared_libs = [\"{lib_name}.so\", \"{lib_name}.so.2.0\", \"{lib_name}.so.2.0.0\"],".format(lib_name=lib_name)
         cache_entries = """
-        "EXPERIMENTAL_SHA256": "ON",
         "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
         "CMAKE_CXX_FLAGS": " /guard:cf -s -D_GLIBCXX_USE_CXX11_ABI=1 -Wno-error=deprecated-declarations -Wuninitialized",
         "CMAKE_ARCHIVE_OUTPUT_DIRECTORY": "lib",
@@ -78,6 +77,8 @@ def _impl(repository_ctx):
         "BUILD_EXAMPLES": "OFF",
         "BUILD_TESTS": "OFF",
         "BUILD_CLI": "OFF",
+        "USE_LFS": "ON",
+        "USE_LFS_PROGRESS": "ON",
         """
 
     # Note that we need to escape '{/}' by doubling them due to call to format

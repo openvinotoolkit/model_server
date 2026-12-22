@@ -36,7 +36,7 @@ find /ovms/bazel-out/k8-*/bin -iname '*.so*' ! -type d \
     ! -name "libazure-*" ! -name "pyovms.so" ! -name "*.repo_mapping" \
 	! -name "libexternal_Sjsoncpp_Slibjsoncpp.so" \
     ! -path "*/_solib_k8/*" ! -path "*test_python_binding*" \
-    ! -name "libpython[0-9]*.so*" \
+    ! -name "libpython[0-9]*.so*" ! -name "libgit2.so*" \
 	-exec cp -vLf --remove-destination {} /ovms_release/lib/ \;
 
 # Copy pyovms.so directly as a file (not symlink) to avoid broken Bazel cache paths.
@@ -54,6 +54,19 @@ if find -L /ovms_release/lib -type l -print -quit | grep -q .; then
 	echo "Release staging contains broken symbolic links."
 	find -L /ovms_release/lib -type l -printf '%p -> %l\n'
 	exit 1
+fi
+
+LIBGIT2_REAL=$(find /ovms/bazel-out/k8-*/bin -type f -iname 'libgit2.so.2.0.0' | head -n 1 || true)
+if [ -n "$LIBGIT2_REAL" ]; then
+    rm -f /ovms_release/lib/libgit2.so /ovms_release/lib/libgit2.so.2.0 /ovms_release/lib/libgit2.so.2.0.0
+    cp -v "$LIBGIT2_REAL" /ovms_release/lib/libgit2.so.2.0.0
+    cd /ovms_release/lib
+    ln -s libgit2.so.2.0.0 libgit2.so.2.0
+    ln -s libgit2.so.2.0 libgit2.so
+    cd - >/dev/null
+else
+    echo "Missing libgit2.so.2.0.0 in bazel outputs; cannot stage libgit2 shared library."
+    exit 1
 fi
 
 # Bundle espeak-ng data files when espeak was enabled in the Bazel build.
