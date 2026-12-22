@@ -23,7 +23,6 @@
 #include <cctype>
 
 #include "../../../llm/io_processing/base_output_parser.hpp"
-#include "../../../llm/io_processing/lfm2/lfm25_reasoning_parser.hpp"
 #include "../../../llm/io_processing/output_parser.hpp"
 #include "output_parser_test_utils.hpp"
 #include "../../platform_utils.hpp"
@@ -60,7 +59,7 @@ protected:
 
     void SetUp() override {
         // For LFM2 model there is only tool parser available
-        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*lfm25Tokenizer, "lfm2", "lfm2", EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
+        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*lfm25Tokenizer, ovms::test::detectedOutputParserSettings(*lfm25Tokenizer, "lfm2", "lfm2"), EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
     }
 
     void assertChunkEqual(const std::optional<ovms::Delta>& doc, const std::optional<std::string>& expectedDelta, const std::string& chunk) {
@@ -135,16 +134,12 @@ protected:
     }
 };
 
-TEST_F(LFM25OutputParserTest, ReasoningParserTreatsPlainThinkTagsAsText) {
-    EXPECT_FALSE(isSingleSpecialToken(*lfm25Tokenizer, "<think>"));  // added token, but not special
-    ovms::ModelGenerationContext context;
-    context.reasoning.tagsAreSpecialTokens = hasSingleSpecialTokenTags(*lfm25Tokenizer, Lfm25ReasoningParser::getDefaultReasoningParsingConfig());
-    EXPECT_FALSE(*context.reasoning.tagsAreSpecialTokens);
-    Lfm25ReasoningParser parser(*lfm25Tokenizer, std::nullopt, context);
-    EXPECT_TRUE(parser.getParsingConfig().tokenIdStartTags.empty());
-    EXPECT_FALSE(parser.getParsingConfig().needsSpecialTokens);
-    EXPECT_TRUE(parser.getParsingConfig().defaultDecodingWithSpecialTokens);
-    EXPECT_TRUE(parser.getResolvedStartTokenToTag().empty());
+TEST_F(LFM25OutputParserTest, PlainTextTagsAreNotDetectedAsSpecial) {
+    EXPECT_FALSE(isSingleSpecialToken(*lfm25Tokenizer, "<think>"));
+    EXPECT_FALSE(isSingleSpecialToken(*lfm25Tokenizer, "<|tool_call_start|>"));
+    const auto settings = ovms::test::detectedOutputParserSettings(*lfm25Tokenizer, "lfm2", "lfm2");
+    EXPECT_FALSE(settings.toolTagsAreSpecialTokens.value_or(true));
+    EXPECT_FALSE(settings.reasoningTagsAreSpecialTokens.value_or(true));
 }
 
 TEST_F(LFM25OutputParserTest, ParseToolCallOutputWithSingleToolCall) {

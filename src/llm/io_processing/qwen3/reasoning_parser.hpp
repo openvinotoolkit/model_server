@@ -50,9 +50,9 @@ public:
     }
 
     explicit Qwen3ReasoningParser(ov::genai::Tokenizer& tokenizer,
-        std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
+        std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context, const OutputParserSettings& settings = {}) :
         BaseOutputParser(tokenizer,
-            configOverride.has_value() ? std::move(*configOverride) : withDetectedSpecialTokens(getDefaultReasoningParsingConfig(), context.reasoning.tagsAreSpecialTokens), context) {}
+            configOverride.has_value() ? std::move(*configOverride) : getDefaultReasoningParsingConfig(), context, settings.reasoningTagsAreSpecialTokens) {}
 
     void resetState() override { phaseEntryTagConsumed_ = false; }
 

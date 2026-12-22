@@ -30,14 +30,9 @@ namespace ovms {
 //
 // Phase detection:
 //   startTags          — text-based start-boundary strings (matched against decoded text).
-//   tokenIdStartTags   — start-boundary strings that are single special tokens.
-//                        On construction the base class encodes each via the tokenizer
-//                        (add_special_tokens=false). If the encoding resolves to exactly
-//                        one token the ID is stored in resolvedStartTokenToTag and checked
-//                        against incoming token IDs BEFORE any string matching.
-//                        A start-tag token detected this way is synthesised as text before
-//                        being passed to parseChunk(), so the sub-parser state machine
-//                        receives the expected boundary string.
+//                        When start tags are special tokens, the base class resolves each
+//                        single-token start tag to its ID (resolvedStartTokenToTag); such a
+//                        token is synthesised as text before being passed to parseChunk().
 //   unknownPhaseStartTags — additional starts checked while phase detection is UNKNOWN.
 //                           UNKNOWN is re-entered after a phase ends, so these may identify
 //                           later reasoning/tool segments, not only the first output tokens.
@@ -80,7 +75,6 @@ namespace ovms {
 //                                      devstral, minicpm5).
 struct OutputParsingConfig {
     std::vector<std::string> startTags;
-    std::vector<std::string> tokenIdStartTags;
     std::vector<std::string> unknownPhaseStartTags;
     std::vector<std::string> promptContinuationStartTags;
     std::vector<std::string> endTags;
@@ -95,6 +89,9 @@ struct OutputParsingConfig {
 
 /** Returns default reasoning boundaries without constructing a parser or resolving token IDs. */
 OutputParsingConfig getDefaultReasoningParsingConfig(const std::string& parserName);
+
+/** Returns default tool-call boundaries without constructing a parser or resolving token IDs. */
+OutputParsingConfig getDefaultToolParsingConfig(const std::string& parserName);
 
 /** Determines the generation's reasoning state from parser metadata and the rendered prompt. */
 ModelGenerationContext determineModelGenerationContext(const OutputParsingConfig& config, const std::string& renderedPrompt);

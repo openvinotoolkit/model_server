@@ -35,6 +35,20 @@
 namespace ovms {
 namespace test {
 
+// Mirrors GenAiServableInitializer::selectOutputParsers detection of special tags for the given parsers.
+inline OutputParserSettings detectedOutputParserSettings(ov::genai::Tokenizer& tokenizer, const std::string& toolParserName, const std::string& reasoningParserName) {
+    OutputParserSettings settings;
+    settings.toolParserName = toolParserName;
+    settings.reasoningParserName = reasoningParserName;
+    if (!toolParserName.empty()) {
+        settings.toolTagsAreSpecialTokens = hasSingleSpecialTokenTags(tokenizer, getDefaultToolParsingConfig(toolParserName));
+    }
+    if (!reasoningParserName.empty()) {
+        settings.reasoningTagsAreSpecialTokens = hasSingleSpecialTokenTags(tokenizer, getDefaultReasoningParsingConfig(reasoningParserName));
+    }
+    return settings;
+}
+
 // Serialize a Delta to a rapidjson::Document for use in test assertions that compare
 // JSON strings.  Re-parses the serializer output so tests can use HasMember() etc.
 inline rapidjson::Document deltaToDocument(const Delta& d) {

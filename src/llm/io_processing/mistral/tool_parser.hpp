@@ -70,15 +70,14 @@ public:
 
     static OutputParsingConfig defaultParsingConfig() {
         OutputParsingConfig cfg;
-        cfg.tokenIdStartTags = {"[TOOL_CALLS]"};
         cfg.startTags = {"[TOOL_CALLS]", "[{\""};  // [TOOL_CALLS] for direct text, [{" as fallback
         return cfg;
     }
 
     explicit MistralToolParser(ov::genai::Tokenizer& tokenizer,
-        std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
+        std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context, const OutputParserSettings& settings = {}) :
         BaseOutputParser(tokenizer,
-            configOverride.has_value() ? std::move(*configOverride) : defaultParsingConfig(), context) {}
+            configOverride.has_value() ? std::move(*configOverride) : defaultParsingConfig(), context, settings.toolTagsAreSpecialTokens) {}
 
     void resetState() override {
         internalState = AWAITING_START_TAG;

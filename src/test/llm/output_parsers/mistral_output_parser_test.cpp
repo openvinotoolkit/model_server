@@ -56,7 +56,7 @@ protected:
     }
 
     void SetUp() override {
-        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*mistralTokenizer, "mistral", "", EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
+        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*mistralTokenizer, ovms::test::detectedOutputParserSettings(*mistralTokenizer, "mistral", ""), EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
     }
 };
 TEST_F(MistralOutputParserTest, ToolGuidanceValidatesAndParsesWithReasoning) {
@@ -71,7 +71,7 @@ TEST_F(MistralOutputParserTest, ToolGuidanceValidatesAndParsesWithReasoning) {
         builder.build(request, context, "qwen3", *mistralTokenizer);
         ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
 
-        OutputParser parser(*mistralTokenizer, "mistral", "qwen3", EMPTY_TOOLS_SCHEMA, context);
+        OutputParser parser(*mistralTokenizer, OutputParserSettings{"mistral", "qwen3"}, EMPTY_TOOLS_SCHEMA, context);
         const std::string call = R"({"name": "example_tool", "arguments": {"arg1":"value1","arg2":42}})";
         const std::string calls = choice == ToolChoiceMode::Required ? call + ", " + call : call;
         const auto encoded = mistralTokenizer->encode("thinking</think>[TOOL_CALLS][" + calls + "]", ov::genai::add_special_tokens(false)).input_ids;
@@ -285,7 +285,7 @@ TEST_F(MistralOutputParserTest, HolisticStreaming) {
 
     for (auto lastFinishReason : {ov::genai::GenerationFinishReason::NONE, ov::genai::GenerationFinishReason::STOP, ov::genai::GenerationFinishReason::LENGTH}) {
         // Need to have new output parser per case to simulate separate request processing
-        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*mistralTokenizer, "mistral", "", EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
+        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*mistralTokenizer, OutputParserSettings{"mistral", ""}, EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
         auto chunkToDeltaVecCopy = chunkToDeltaVec;
         if (lastFinishReason == ov::genai::GenerationFinishReason::NONE) {
             chunkToDeltaVecCopy.push_back({"Paris\"}}", ov::genai::GenerationFinishReason::NONE, R"({"delta":{"tool_calls":[{"index":2,"function":{"arguments":"Paris\"}"}}]}})"});
@@ -408,7 +408,7 @@ TEST_F(MistralOutputParserTest, StreamingToolWithComplexArguments) {
             "{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"}}\"}}]}}"},
     };
 
-    auto outputParser = std::make_unique<OutputParser>(*mistralTokenizer, "mistral", "", EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
+    auto outputParser = std::make_unique<OutputParser>(*mistralTokenizer, ovms::test::detectedOutputParserSettings(*mistralTokenizer, "mistral", ""), EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
     for (const auto& [chunk, expectedDelta] : chunkToDeltaVec) {
         std::optional<ovms::Delta> doc = outputParser->parseChunk(chunk, {}, true, ov::genai::GenerationFinishReason::NONE);
         if (!expectedDelta.has_value() && !doc.has_value()) {

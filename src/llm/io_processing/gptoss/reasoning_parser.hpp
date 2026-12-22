@@ -59,7 +59,7 @@ public:
 
     explicit GptOssReasoningParser(ov::genai::Tokenizer& tokenizer,
         std::optional<OutputParsingConfig> configOverride,
-        const ModelGenerationContext& context);
+        const ModelGenerationContext& context, const OutputParserSettings& settings = {});
 
     void resetState() override;
 

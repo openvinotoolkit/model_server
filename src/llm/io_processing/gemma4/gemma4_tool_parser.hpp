@@ -55,16 +55,15 @@ public:
     static OutputParsingConfig defaultParsingConfig() {
         OutputParsingConfig cfg;
         cfg.startTags = {"<|tool_call>"};
-        cfg.tokenIdStartTags = {"<|tool_call>"};
         cfg.endTags = {"<tool_call|>"};
         cfg.needsSpecialTokens = true;
         return cfg;
     }
 
     explicit Gemma4ToolParser(ov::genai::Tokenizer& tokenizer,
-        std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
+        std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context, const OutputParserSettings& settings = {}) :
         BaseOutputParser(tokenizer,
-            configOverride.has_value() ? std::move(*configOverride) : defaultParsingConfig(), context) {}
+            configOverride.has_value() ? std::move(*configOverride) : defaultParsingConfig(), context, settings.toolTagsAreSpecialTokens) {}
 
     void resetState() override {
         streamingContent.clear();

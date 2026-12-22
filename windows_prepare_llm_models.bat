@@ -30,8 +30,7 @@ IF /I EXIST c:\opt\llm_testing (
   )
   mklink /d "%~1" c:\opt\llm_testing
   if !errorlevel! neq 0 exit /b !errorlevel!
-  echo Created link to existing in c:\opt\llm_testing. Skipping downloading models.
-  exit /b 0
+  echo Created link to existing in c:\opt\llm_testing. Downloading only missing models.
 )
 
 set "EMBEDDING_MODEL=OpenVINO/bge-base-en-v1.5-int8-ov"
@@ -55,6 +54,7 @@ set "LFM25_MODEL=OpenVINO/LFM2.5-8B-A1B-int4-ov"
 set "GEMMA4_MODEL=OpenVINO/gemma-4-E4B-it-int4-ov"
 set "MINICPM5_MODEL=OpenVINO/MiniCPM5-1B-int4-ov"
 set "ONYX_MODEL=OpenVINO/Muse-Glimmer-30B-int4-ov"
+set "QWEN4_MODEL=OpenVINO/Qwen4-35B-A3B-int4-ov"
 
 echo Downloading LLM testing models to directory %~1
 set "PIP_EXTRA_INDEX_URL=https://download.pytorch.org/whl/cpu https://storage.openvinotoolkit.org/simple/wheels/nightly"
@@ -120,6 +120,8 @@ if !errorlevel! neq 0 exit /b !errorlevel!
 call :download_openvino_tokenizer "%ONYX_MODEL%" "%~1"
 if !errorlevel! neq 0 exit /b !errorlevel!
 call :download_openvino_tokenizer "%GEMMA4_MODEL%" "%~1"
+if !errorlevel! neq 0 exit /b !errorlevel!
+call :download_openvino_tokenizer "%QWEN4_MODEL%" "%~1"
 if !errorlevel! neq 0 exit /b !errorlevel!
 
 exit /b 0

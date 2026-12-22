@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "delta.hpp"
+#include "output_parser_settings.hpp"
 #include "output_parsing_config.hpp"
 #include "src/port/rapidjson_document.hpp"
 
@@ -68,7 +69,6 @@ ToolsParameterTypeMap_t createToolsParametersTypesMap(const ToolsSchemas_t& tool
 
 bool isSingleSpecialToken(ov::genai::Tokenizer& tokenizer, const std::string& tag);
 bool hasSingleSpecialTokenTags(ov::genai::Tokenizer& tokenizer, const OutputParsingConfig& config);
-OutputParsingConfig withDetectedSpecialTokens(OutputParsingConfig config, std::optional<bool> tagsAreSpecialTokens);
 
 class BaseOutputParser {
 protected:
@@ -77,9 +77,6 @@ protected:
     // Parsing configuration set by sub-class constructors.
     OutputParsingConfig parsingConfig;
 
-    // Token IDs resolved from parsingConfig.tokenIdStartTags on construction.
-    // Maps token_id -> tag_string so the OutputParser can synthesise the boundary
-    // text when a token-ID-based phase transition fires.
     std::unordered_map<int64_t, std::string> resolvedStartTokenToTag;
 
     // When true, the chat template has already emitted the parser's start tag as the
@@ -87,27 +84,21 @@ protected:
     // inside the parsed segment (e.g. reasoning) without producing the start tag itself.
     bool implicitStart = false;
 
-    // Called once from the constructor.
-    void resolveSpecialTokenIds() {
-        for (const auto& tag : parsingConfig.tokenIdStartTags) {
-            if (tag.empty())
-                continue;
-            const auto tensor = tokenizer.encode(tag, ov::genai::add_special_tokens(false)).input_ids;
-            if (tensor.get_size() == 1) {
-                resolvedStartTokenToTag[tensor.data<int64_t>()[0]] = tag;
-            }
-        }
-    }
+    void resolveStartTagTokenIds();
 
 public:
     BaseOutputParser() = delete;
     explicit BaseOutputParser(ov::genai::Tokenizer& tokenizer, const ModelGenerationContext&) :
         tokenizer(tokenizer) {}
 
-    explicit BaseOutputParser(ov::genai::Tokenizer& tokenizer, OutputParsingConfig config, const ModelGenerationContext&) :
+    explicit BaseOutputParser(ov::genai::Tokenizer& tokenizer, OutputParsingConfig config, const ModelGenerationContext&,
+        std::optional<bool> startTagsAreSpecialTokens = std::nullopt) :
         tokenizer(tokenizer),
         parsingConfig(std::move(config)) {
-        resolveSpecialTokenIds();
+        const bool alreadyDecodedWithSpecialTokens = parsingConfig.needsSpecialTokens && parsingConfig.defaultDecodingWithSpecialTokens;
+        if (startTagsAreSpecialTokens.value_or(false) && !alreadyDecodedWithSpecialTokens) {
+            resolveStartTagTokenIds();
+        }
     }
 
     virtual ~BaseOutputParser() = default;

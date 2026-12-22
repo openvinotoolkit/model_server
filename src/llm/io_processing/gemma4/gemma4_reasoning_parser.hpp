@@ -41,19 +41,18 @@ public:
         OutputParsingConfig cfg;
         cfg.startTags = {"<|channel>", "<|channel>thought"};
         cfg.unknownPhaseStartTags = {"thought\n"};
-        cfg.tokenIdStartTags = {"<|channel>"};
         cfg.endTags = {"<channel|>"};
         cfg.needsSpecialTokens = true;
         return cfg;
     }
 
     explicit Gemma4ReasoningParser(ov::genai::Tokenizer& tokenizer,
-        std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
+        std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context, const OutputParserSettings& settings = {}) :
         Qwen3ReasoningParser(tokenizer,
-            configOverride.has_value() ? std::move(*configOverride) : withDetectedSpecialTokens(getDefaultReasoningParsingConfig(), context.reasoning.tagsAreSpecialTokens), context) {
+            configOverride.has_value() ? std::move(*configOverride) : getDefaultReasoningParsingConfig(), context, settings) {
         promptHeaderComplete = context.reasoning.begin == "<|channel>thought";
         phase = promptHeaderComplete ? Phase::Body : Phase::AwaitingOpener;
-        resolveSpecialTokenIds();
+        resolveStartTagTokenIds();
     }
 
     void resetState() override {
