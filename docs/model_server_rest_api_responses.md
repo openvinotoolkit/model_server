@@ -136,6 +136,7 @@ curl http://localhost:8000/v1/responses \
 |-----|----------|----------|---------|-----|
 | model | ✅ | ✅ | string (required) | Name of the model to use. From administrator point of view it is the name assigned to a MediaPipe graph configured to schedule generation using desired model. |
 | input | ✅ | ✅ | string or array (required) | The input to generate a response for. Accepts a plain string or an array of message items with `input_text`, `input_image`, and `input_audio` types. OVMS additionally accepts the `input_video` content part. |
+| instructions | ✅ | ✅ | string or null (optional) | A system message inserted at the start of the conversation, ahead of `input`. Any system or developer messages in `input` are kept after it. |
 | stream | ✅ | ✅ | bool (optional, default: `false`) | If set to true, partial message deltas will be sent to the client as [server-sent events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events#event_stream_format) as they become available, with the stream terminated by a `data: [DONE]` message. See [Streaming events](#streaming-events) section for details. |
 | max_output_tokens | ✅ | ✅ | integer (optional) | An upper bound for the number of tokens that can be generated. If not set, the generation will stop once `EOS` token is generated. If `max_tokens_limit` is set in `graph.pbtxt` it will be the default value. |
 | stop | ✅ | ❌ | string/array of strings (optional) | Up to 4 sequences where the API will stop generating further tokens. If `stream` is set to `false` matched stop string **is not** included in the output by default. If `stream` is set to `true` matched stop string **is** included in the output by default. It can be changed with `include_stop_str_in_output` parameter, but for `stream=true` setting `include_stop_str_in_output=false` is invalid. |
@@ -188,7 +189,6 @@ Note that below parameters are valid only for prompt lookup pipeline. Add `"prom
 | max_ngram_size | ✅ | ❌ | int | The maximum ngram to use when looking for matches in the prompt |
 
 #### Unsupported params from OpenAI Responses API:
-- instructions
 - previous_response_id
 - conversation
 - context_management
@@ -219,6 +219,7 @@ Note that below parameters are valid only for prompt lookup pipeline. Add `"prom
 | incomplete_details | ✅ | ✅ | object or null | Details about why the response is incomplete. Contains `{"reason": "max_tokens"}` when generation was truncated due to token limit. `null` otherwise. |
 | error | ✅ | ✅ | object or null | Error information. `null` when no error occurred. |
 | model | ✅ | ✅ | string | The model used for the response. |
+| instructions | ✅ | ✅ | string or null | Echoed back from the request. `null` when not provided. |
 | status | ✅ | ✅ | string | `completed` or `incomplete` for unary requests; transitions from `in_progress` to `completed`/`incomplete` during streaming. |
 | output | ✅ | ✅ | array | A list of output items. May include items of type `message`, `function_call`, or `reasoning`. See [Output item types](#output-item-types) below. |
 | output[].content[].text | ✅ | ✅ | string | The generated text content (for `message` type items). |
@@ -247,7 +248,6 @@ The `output` array may contain the following item types:
 
 #### Unsupported response fields from OpenAI service:
 
-- instructions (echoed back)
 - output_text (convenience field)
 
 ## Streaming events

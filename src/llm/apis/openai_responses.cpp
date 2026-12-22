@@ -810,6 +810,18 @@ absl::Status OpenAIResponsesHandler::parseInput(std::optional<std::string> allow
         return absl::InvalidArgumentError("input missing in request");
     }
 
+    // instructions: string; optional. Inserted as a system message ahead of the input, as OpenAI does.
+    auto instructionsIt = doc.FindMember("instructions");
+    if (instructionsIt != doc.MemberEnd() && !instructionsIt->value.IsNull()) {
+        if (!instructionsIt->value.IsString()) {
+            return absl::InvalidArgumentError("instructions is not a string");
+        }
+        instructions = std::string(instructionsIt->value.GetString(), instructionsIt->value.GetStringLength());
+        request.chatHistory.push_back({});
+        request.chatHistory.last()["role"] = "system";
+        request.chatHistory.last()["content"] = instructions.value();
+    }
+
     if (inputIt->value.IsString()) {
         request.prompt = inputIt->value.GetString();
         if (request.prompt.value().empty()) {
@@ -998,6 +1010,12 @@ void OpenAIResponsesHandler::serializeCommonResponseParameters(Writer<StringBuff
     }
     writer.String("model");
     writer.String(request.model.c_str());
+    writer.String("instructions");
+    if (instructions.has_value()) {
+        writer.String(instructions.value().c_str(), static_cast<rapidjson::SizeType>(instructions.value().size()));
+    } else {
+        writer.Null();
+    }
     writer.String("status");
     writer.String(status.c_str());
 

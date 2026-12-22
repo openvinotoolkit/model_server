@@ -7207,3 +7207,95 @@ TEST_F(HttpOpenAIHandlerParsingTest, ParsingModalitiesWorksForResponsesEndpoint)
     EXPECT_EQ(apiHandler->getRequest().audioVoice, "f245");
     EXPECT_EQ(apiHandler->getRequest().audioFormat, ovms::OpenAIRequest::AudioFormat::PCM16);
 }
+
+// --- instructions ---
+
+TEST_F(HttpOpenAIHandlerParsingTest, ResponsesInstructionsWithStringInputBecomeLeadingSystemMessage) {
+    expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
+        R"({
+            "model": "llama",
+            "instructions": "Answer in one word.",
+            "input": "What is the capital of France?"
+        })",
+        R"({
+            "messages": [
+                {"role":"system","content":"Answer in one word."},
+                {"role":"user","content":"What is the capital of France?"}
+            ]
+        })");
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ResponsesInstructionsGoBeforeSystemMessageFromInput) {
+    expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
+        R"({
+            "model": "llama",
+            "instructions": "Answer in one word.",
+            "input": [
+                {"role": "system", "content": "You are helpful."},
+                {"role": "user", "content": "What is the capital of France?"}
+            ]
+        })",
+        R"({
+            "messages": [
+                {"role":"system","content":"Answer in one word."},
+                {"role":"system","content":"You are helpful."},
+                {"role":"user","content":"What is the capital of France?"}
+            ]
+        })");
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ResponsesNullInstructionsAddNoMessage) {
+    expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
+        R"({
+            "model": "llama",
+            "instructions": null,
+            "input": "hi"
+        })",
+        R"({
+            "messages": [
+                {"role":"user","content":"hi"}
+            ]
+        })");
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ResponsesInstructionsNotAStringIsRejected) {
+    std::string json = R"({
+        "model": "llama",
+        "instructions": ["Answer in one word."],
+        "input": "hi"
+    })";
+    auto status = tryParseResponses(doc, *tokenizer, json);
+    EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
+    EXPECT_THAT(std::string(status.message()), ::testing::HasSubstr("instructions is not a string"));
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, serializeUnaryResponseForResponsesEchoesInstructions) {
+    std::string json = R"({
+        "model": "llama",
+        "instructions": "Answer in one word.",
+        "input": "What is the capital of France?"
+    })";
+    auto apiHandler = parseResponses(doc, *tokenizer, json);
+    ASSERT_NE(apiHandler, nullptr);
+
+    std::vector<ovms::Delta> deltas;
+    deltas.push_back(makeContentDelta("Paris"));
+    deltas.push_back(makeFinishChunk());
+    std::string serialized = apiHandler->serializeUnaryResponse(deltas, ov::genai::GenerationFinishReason::STOP);
+    EXPECT_NE(serialized.find("\"instructions\":\"Answer in one word.\""), std::string::npos) << serialized;
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, serializeUnaryResponseForResponsesInstructionsNullWhenAbsent) {
+    std::string json = R"({
+        "model": "llama",
+        "input": "What is the capital of France?"
+    })";
+    auto apiHandler = parseResponses(doc, *tokenizer, json);
+    ASSERT_NE(apiHandler, nullptr);
+
+    std::vector<ovms::Delta> deltas;
+    deltas.push_back(makeContentDelta("Paris"));
+    deltas.push_back(makeFinishChunk());
+    std::string serialized = apiHandler->serializeUnaryResponse(deltas, ov::genai::GenerationFinishReason::STOP);
+    EXPECT_NE(serialized.find("\"instructions\":null"), std::string::npos) << serialized;
+}
