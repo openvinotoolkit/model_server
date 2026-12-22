@@ -48,6 +48,7 @@ public:
     std::unordered_map<std::string, std::string> builtinSpeakerAliases;
     std::mutex ttsPipelineMutex;
     std::filesystem::path parsedModelsPath;
+    bool isQwen3 = false;
 
     TtsServable(const std::string& modelDir, const std::string& targetDevice, const google::protobuf::RepeatedPtrField<mediapipe::T2sCalculatorOptions_SpeakerEmbeddings>& graphVoices, const std::string& pluginConfig, const std::string& graphPath);
 

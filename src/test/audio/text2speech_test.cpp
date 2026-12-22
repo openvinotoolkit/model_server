@@ -69,6 +69,31 @@ public:
 };
 std::unique_ptr<std::thread> Text2SpeechHttpTest::t;
 
+TEST_F(Text2SpeechHttpTest, pcmStreamingUsesBinaryResponse) {
+    const std::string requestBody = R"({"model":"text2speech","input":"Hello","stream_format":"audio","response_format":"pcm"})";
+    EXPECT_CALL(*writer, OverwriteResponseHeader(::testing::_, ::testing::_)).Times(::testing::AnyNumber());
+    EXPECT_CALL(*writer, OverwriteResponseHeader("Content-Type", "application/octet-stream"));
+    EXPECT_CALL(*writer, PartialReplyBegin(::testing::_));
+    EXPECT_EQ(handler->dispatchToProcessor(endpoint, requestBody, &response, comp, responseComponents, writer, multiPartParser), ovms::StatusCode::PARTIAL_END);
+}
+
+TEST_F(Text2SpeechHttpTest, streamingRequiresPcm) {
+    for (const std::string& requestBody : {
+             R"({"model":"text2speech","input":"Hello","stream_format":"audio"})",
+             R"({"model":"text2speech","input":"Hello","stream_format":"audio","response_format":"wav"})",
+             R"({"model":"text2speech","input":"Hello","stream_format":"audio","response_format":null})"}) {
+        EXPECT_EQ(handler->dispatchToProcessor(endpoint, requestBody, &response, comp, responseComponents, writer, multiPartParser), ovms::StatusCode::JSON_INVALID);
+    }
+}
+
+TEST_F(Text2SpeechHttpTest, invalidStreamFormatRejected) {
+    for (const std::string& requestBody : {
+             R"({"model":"text2speech","input":"Hello","stream_format":"sse","response_format":"pcm"})",
+             R"({"model":"text2speech","input":"Hello","stream_format":true,"response_format":"pcm"})"}) {
+        EXPECT_EQ(handler->dispatchToProcessor(endpoint, requestBody, &response, comp, responseComponents, writer, multiPartParser), ovms::StatusCode::JSON_INVALID);
+    }
+}
+
 TEST_F(Text2SpeechHttpTest, simplePositive) {
     std::string requestBody = R"(
         {
