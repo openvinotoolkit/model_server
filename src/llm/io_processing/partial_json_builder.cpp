@@ -14,6 +14,7 @@
 // limitations under the License.
 //*****************************************************************************
 
+#include <cctype>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,115 @@
 
 using namespace rapidjson;
 namespace ovms {
+namespace {
+
+enum class PartialNumberFix {
+    NONE,
+    REPLACE_WITH_NULL,
+    ROLLBACK_TO_SEPARATOR,
+    ERASE_TAIL
+};
+
+struct PartialNumberResolution {
+    PartialNumberFix fix = PartialNumberFix::NONE;
+    size_t offset = 0;
+};
+
+bool isJsonDelimiterOrSpace(char c) {
+    return std::isspace(static_cast<unsigned char>(c)) != 0 ||
+           c == ':' || c == ',' || c == '[' || c == '{' || c == '}' || c == ']' || c == '"';
+}
+
+// Inspect the trailing number token and return how to turn a valid incomplete JSON number
+// prefix ("-", "12.", "1e", "1e-", "1e+", etc.) into valid partial JSON before closing brackets.
+PartialNumberResolution analyzeIncompleteNumber(const std::string& input) {
+    if (input.empty()) {
+        return {};
+    }
+    const char lastChar = input.back();
+    if (lastChar != '-' && lastChar != '+' && lastChar != '.' && lastChar != 'e' && lastChar != 'E') {
+        return {};
+    }
+
+    const size_t end = input.size();
+    size_t tokenStart = end;
+    while (tokenStart > 0 && !isJsonDelimiterOrSpace(input[tokenStart - 1])) {
+        --tokenStart;
+    }
+
+    size_t pos = tokenStart;
+    if (input[pos] == '-') {
+        ++pos;
+        if (pos == end) {
+            // Bare '-' with no digits yet: recover according to the enclosing delimiter.
+            size_t ctx = tokenStart;
+            while (ctx > 0 && std::isspace(static_cast<unsigned char>(input[ctx - 1])) != 0) {
+                --ctx;
+            }
+            if (ctx > 0) {
+                const char prev = input[ctx - 1];
+                if (prev == ':') {
+                    return {PartialNumberFix::REPLACE_WITH_NULL, tokenStart};
+                }
+                if (prev == '[') {
+                    return {PartialNumberFix::ERASE_TAIL, tokenStart};
+                }
+                if (prev == ',') {
+                    return {PartialNumberFix::ROLLBACK_TO_SEPARATOR, 0};
+                }
+            }
+            return {};
+        }
+    }
+
+    // RFC 8259 int: "0" or ([1-9][0-9]*).
+    if (!std::isdigit(static_cast<unsigned char>(input[pos]))) {
+        return {};
+    }
+    if (input[pos] == '0') {
+        ++pos;
+        if (pos < end && std::isdigit(static_cast<unsigned char>(input[pos]))) {
+            return {};
+        }
+    } else {
+        while (pos < end && std::isdigit(static_cast<unsigned char>(input[pos]))) {
+            ++pos;
+        }
+    }
+
+    // Optional fraction: "." followed by one or more digits.
+    if (pos < end && input[pos] == '.') {
+        ++pos;
+        if (pos == end) {
+            return {PartialNumberFix::ERASE_TAIL, pos - 1};
+        }
+        if (!std::isdigit(static_cast<unsigned char>(input[pos]))) {
+            return {};
+        }
+        while (pos < end && std::isdigit(static_cast<unsigned char>(input[pos]))) {
+            ++pos;
+        }
+    }
+
+    // Optional exponent: ("e" | "E") ["+" | "-"] followed by digits.
+    if (pos < end && (input[pos] == 'e' || input[pos] == 'E')) {
+        const size_t expPos = pos;
+        ++pos;
+        if (pos == end) {
+            return {PartialNumberFix::ERASE_TAIL, expPos};
+        }
+        if (input[pos] == '+' || input[pos] == '-') {
+            ++pos;
+            if (pos == end) {
+                return {PartialNumberFix::ERASE_TAIL, expPos};
+            }
+        }
+    }
+
+    return {};
+}
+
+}  // namespace
 
 Document computeDeltaImpl(const Value::ConstObject& previous, const Value::ConstObject& current) {
     Document delta;
@@ -116,8 +226,8 @@ Document PartialJsonBuilder::add(const std::string& chunk) {
             } else if (state == IteratorState::AWAITING_COLON && c != ':') {
                 throw std::runtime_error("Invalid JSON: Expected ':' after key.");
             } else if (state == IteratorState::AWAITING_VALUE && c != '{' && c != '[' && c != '"' && !std::isdigit(static_cast<unsigned char>(c)) &&
-                       c != 't' && c != 'f' && c != 'n') {
-                throw std::runtime_error("Invalid JSON: Expected value to start with '{', '[', '\"', digit, 't', 'f', or 'n'.");
+                       c != '-' && c != 't' && c != 'f' && c != 'n') {
+                throw std::runtime_error("Invalid JSON: Expected value to start with '{', '[', '\"', digit, '-', 't', 'f', or 'n'.");
             }
 
             if (state == IteratorState::AWAITING_VALUE || state == IteratorState::AWAITING_ARRAY_ELEMENT || state == IteratorState::PROCESSING_ARRAY) {
@@ -246,10 +356,7 @@ Document PartialJsonBuilder::add(const std::string& chunk) {
     // Change is required so we need a copy of the buffer
     std::string closedInput = buffer;
 
-    if (state == IteratorState::AWAITING_VALUE) {
-        closedInput += "null";
-    } else if (state == IteratorState::AWAITING_KEY || state == IteratorState::PROCESSING_KEY || state == IteratorState::AWAITING_COLON ||
-               state == IteratorState::AWAITING_VALUE || state == IteratorState::AWAITING_ARRAY_ELEMENT || state == IteratorState::PROCESSING_KEYWORD) {
+    auto rollbackToLastSeparator = [&]() {
         if (lastSeparator.position != std::string::npos && lastSeparator.position < closedInput.size()) {
             while (!openCloseStack.empty() && openCloseStack.back().second >= lastSeparator.position) {
                 openCloseStack.pop_back();
@@ -259,12 +366,32 @@ Document PartialJsonBuilder::add(const std::string& chunk) {
             currentPosition = lastSeparator.position;
             state = lastSeparator.state;
         }
-    } else if ((state == IteratorState::PROCESSING_STRING && finishedWithEscapeCharacter) ||
-               (state == IteratorState::PROCESSING_NUMBER && closedInput.back() == '.')) {
+    };
+
+    if (state == IteratorState::AWAITING_VALUE) {
+        closedInput += "null";
+    } else if (state == IteratorState::AWAITING_KEY || state == IteratorState::PROCESSING_KEY || state == IteratorState::AWAITING_COLON ||
+               state == IteratorState::AWAITING_ARRAY_ELEMENT || state == IteratorState::PROCESSING_KEYWORD) {
+        rollbackToLastSeparator();
+    } else if (state == IteratorState::PROCESSING_STRING && finishedWithEscapeCharacter) {
         // If we are processing a string value and we finished with an escape character, we need to remove, so we can close the string properly
-        // also if we are processing a number and the last character is a dot, we need to remove it so as we close JSON the entire object is valid
-        // (e.g. we are processing a float value and we finished with a dot)
         closedInput.erase(closedInput.size() - 1);
+    } else if (state == IteratorState::PROCESSING_NUMBER) {
+        const auto resolution = analyzeIncompleteNumber(closedInput);
+        switch (resolution.fix) {
+        case PartialNumberFix::REPLACE_WITH_NULL:
+            closedInput.erase(resolution.offset);
+            closedInput += "null";
+            break;
+        case PartialNumberFix::ROLLBACK_TO_SEPARATOR:
+            rollbackToLastSeparator();
+            break;
+        case PartialNumberFix::ERASE_TAIL:
+            closedInput.erase(resolution.offset);
+            break;
+        case PartialNumberFix::NONE:
+            break;
+        }
     }
 
     for (auto it = openCloseStack.rbegin(); it != openCloseStack.rend(); ++it) {
