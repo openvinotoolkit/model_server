@@ -18,8 +18,6 @@
 #include "src/port/rapidjson_stringbuffer.hpp"
 #include "src/port/rapidjson_writer.hpp"
 
-#include <algorithm>
-#include <cmath>
 #include <string>
 #include "openai_completions.hpp"
 
@@ -91,8 +89,7 @@ public:
     /*
     API specific methods. Following convention:
     - regular name methods (e.g., FinishReason) write a key-value pair
-    - methods with Object suffix (e.g., LogprobObject) write a JSON object
-    - methods with Value suffix (e.g., LogprobValue) write a single value directly
+    - methods with Object suffix (e.g., MessageObject) write a JSON object
     */
 
     bool FinishReason(const std::string& reason = "") {
@@ -108,50 +105,6 @@ public:
     bool Index(int index) {
         String("index");
         Writer<StringBuffer>::Int(index);
-        return true;
-    }
-
-    bool TextOffsetValue(size_t offset) {
-        Writer<StringBuffer>::Uint(offset);
-        return true;
-    }
-
-    bool LogprobValue(const float logprob) {
-        // GenAI marks "no logprob available" (e.g. the first echoed prompt token, which has
-        // no preceding context) with the exact sentinel value 1.0 - a value no real
-        // log-probability can ever take, since probabilities cannot exceed 1.0.
-        if (logprob == 1.0f || std::isnan(logprob)) {
-            Null();
-        } else {
-            // Any other positive value is float32 log-sum-exp rounding noise for near-certain
-            // (probability ~1) predictions, not missing data, so clamp it instead of nulling it out.
-            Writer<StringBuffer>::Double(std::min(logprob, 0.0f));
-        }
-        return true;
-    }
-
-    bool Logprob(const std::string& name, const float logprob) {
-        String(name);
-        LogprobValue(logprob);
-        return true;
-    }
-
-    bool LogprobObject(const std::string& token, const float logprob) {
-        StartObject();
-        String("token", token);
-
-        Logprob("logprob", logprob);
-        const unsigned char* tokenBytes = reinterpret_cast<const unsigned char*>(token.c_str());
-        StartArray("bytes");
-        for (int j = 0; tokenBytes[j] != 0; j++)
-            Writer<StringBuffer>::Int(tokenBytes[j]);
-        Writer<StringBuffer>::EndArray();
-
-        StartArray("top_logprobs");
-        // See comment in original code
-        Writer<StringBuffer>::EndArray();
-
-        Writer<StringBuffer>::EndObject();
         return true;
     }
 

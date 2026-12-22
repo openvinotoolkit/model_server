@@ -377,6 +377,7 @@ public:
     LegacyServableBase(const LegacyServableBase&) = delete;
     LegacyServableBase& operator=(const LegacyServableBase&) = delete;
 
+    absl::Status validateInputCompatibility(std::shared_ptr<GenAiServableExecutionContext>& executionContext) override;
     absl::Status preparePartialResponse(std::shared_ptr<GenAiServableExecutionContext>& executionContext) override;
 };
 
