@@ -116,11 +116,11 @@ libraries = {
         'libovmspython.so',
         'libpython_calculators.so',
         'libtbb.so',
+        'libopenvino_intel_npu_vm_runtime.so',
     },
     OvmsBaseType.UBUNTU: {
         'libopenvino_intel_npu_compiler.so',
         'libopenvino_intel_npu_compiler_loader.so',
-        'libopenvino_intel_npu_vm_runtime.so',
     },
     OvmsBaseType.UBUNTU24: set(),
     OvmsBaseType.UBUNTU26: set(),
