@@ -128,7 +128,8 @@ if [ "$RUN_TESTS" == "1" ] ; then
             test_filter_args=(--test_filter="${OVMS_TEST_FILTER}")
         fi
         if [[ " ${WEBRTC_TEST_TARGETS} " == *" ${target} "* ]]; then
-            if [[ " ${debug_bazel_flags} " != *"--define=BUILD_WITH_WEBRTC=1"* ]]; then
+            if [[ ! "${debug_bazel_flags}" =~ (^|[[:space:]])--define=BUILD_WITH_WEBRTC=1([[:space:]]|$) ]] &&
+               [[ ! "${debug_bazel_flags}" =~ (^|[[:space:]])--define[[:space:]]+BUILD_WITH_WEBRTC=1([[:space:]]|$) ]]; then
                 echo "Skipping ${target}: WebRTC is not enabled in the production build" >> ${TEST_LOG}
                 continue
             fi

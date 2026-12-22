@@ -371,6 +371,11 @@ void WebRtcPeerConnection::TrackState::configureRemoteAudioTrack(
         if (codecName != audioCodecName(AudioCodec::Opus))
             trackDescription.removeRtpMap(payloadType);
     }
+    if (trackDescription.direction() == rtc::Description::Direction::SendOnly ||
+        trackDescription.direction() == rtc::Description::Direction::SendRecv) {
+        trackDescription.clearSSRCs();
+        trackDescription.addSSRC(kOutboundAudioSsrc, kAudioTrackName, kAudioTrackName, kAudioTrackName);
+    }
     track->setDescription(trackDescription);
 
     const auto negotiatedCodec = findNegotiatedAudioCodec(trackDescription);
@@ -570,6 +575,7 @@ void WebRtcPeerConnection::setRemoteDescription(const std::string& sdp, const st
 void WebRtcPeerConnection::setRemoteDescription(const rtc::Description& description) {
     SPDLOG_LOGGER_DEBUG(webrtc_logger, "Setting remote description, type: {}", description.typeString());
     validateRemoteAudioCodecs(description);
+    configureAudioTrackCallbacks();
     peerConnection_->setRemoteDescription(description);
 }
 
