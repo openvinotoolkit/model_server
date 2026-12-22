@@ -486,7 +486,7 @@ When using `tools`, we need to distil `tool_calls` from model output and for rea
 There are several known limitations which are expected to be addressed in the coming releases:
 
 - Metrics related to text generation are not exposed via `metrics` endpoint. Key metrics from LLM calculators are included in the server logs with information about active requests, scheduled for text generation and KV Cache usage. It is possible to track in the metrics the number of active generation requests using metric called `ovms_current_graphs`. Also tracking statistics for request and responses is possible. [Learn more](../metrics.md)
-- Streaming `logprobs` returns only the selected token's log probability and requires a continuous-batching servable. Log probabilities cover all generated tokens, including reasoning and tool-call tokens, and accompany the chunk carrying their output; when an output parser buffers text, they arrive with a later chunk. Responses API streaming events carry log probabilities only for `output_text` content.
+- Streaming `logprobs` returns only the selected token's log probability and requires a continuous-batching servable. Log probabilities describe raw generated tokens and may not align with parsed output. When an output parser buffers text, logprobs arrive with a later delta. Responses API streaming events expose log probabilities only on `output_text` events, not on reasoning or tool-call events.
 - using `tools` is not supported in configuration without Python
 
 Some servable types introduce additional limitations:

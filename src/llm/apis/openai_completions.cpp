@@ -63,7 +63,7 @@ Value OpenAIChatCompletionsHandler::serializeChoiceLogprobs(const std::vector<To
     Value textOffsets(kArrayType);
     for (const auto& entry : logprobs) {
         const std::string token = tokenizer.decode(std::vector<int64_t>{entry.tokenId},
-            ov::genai::skip_special_tokens(request.skipSpecialTokens));
+            ov::genai::skip_special_tokens(false));
         const auto tokenLength = static_cast<SizeType>(token.size());
         tokens.PushBack(Value(token.data(), tokenLength, allocator), allocator);
         tokenLogprobs.PushBack(serializeLogprobValue(entry.logprob), allocator);
