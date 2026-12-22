@@ -141,6 +141,24 @@ absl::Status ContinuousBatchingServable::scheduleExecution(std::shared_ptr<GenAi
         return absl::CancelledError();
     }
 
+    const auto& request = cbExecutionContext->apiHandler->getRequest();
+    if (request.executionPlan.has_value()) {
+        const auto& plan = *request.executionPlan;
+        try {
+            if (plan.action == ExecutionPlanAction::EVICT) {
+                properties->pipeline->get_prefix_cache().release_retention(plan.planId);
+            } else if (plan.action == ExecutionPlanAction::RETAIN) {
+                if (!cbExecutionContext->pipelineInput.generationConfig.cache_retention.has_value()) {
+                    return absl::InternalError("Execution plan cache retention was not configured");
+                }
+                properties->pipeline->get_prefix_cache().update_retention(*cbExecutionContext->pipelineInput.generationConfig.cache_retention);
+            }
+        } catch (const std::exception& exception) {
+            SPDLOG_LOGGER_ERROR(llm_calculator_logger, "Failed to apply execution plan: {}", exception.what());
+            return absl::InternalError("Failed to apply execution plan cache retention");
+        }
+    }
+
     auto status = addRequestToPipeline(cbExecutionContext);
     if (!status.ok()) {
         return status;

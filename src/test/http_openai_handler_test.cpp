@@ -17,9 +17,11 @@
 #include <algorithm>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -968,6 +970,32 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, PromptCacheOptionsAcceptsZe
     }
 }
 
+TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, PromptCacheOptionsParsesSessionAndPriority) {
+    auto apiHandler = parseCurrentRequest(createTextRequest("hello", R"(,"prompt_cache_options":{"session":"agent-1","priority":-7,"ttl":"30m"})"));
+    ASSERT_NE(apiHandler, nullptr);
+    ASSERT_TRUE(apiHandler->getRequest().promptCacheOptions.has_value());
+    EXPECT_EQ(apiHandler->getRequest().promptCacheOptions->session, "agent-1");
+    EXPECT_EQ(apiHandler->getRequest().promptCacheOptions->priority, -7);
+
+    auto maxHandler = parseCurrentRequest(createTextRequest("hello", R"(,"prompt_cache_options":{"session":"","priority":9223372036854775807})"));
+    ASSERT_NE(maxHandler, nullptr);
+    ASSERT_TRUE(maxHandler->getRequest().promptCacheOptions.has_value());
+    EXPECT_TRUE(maxHandler->getRequest().promptCacheOptions->session.empty());
+    EXPECT_EQ(maxHandler->getRequest().promptCacheOptions->priority, std::numeric_limits<int64_t>::max());
+
+    auto minHandler = parseCurrentRequest(createTextRequest("hello", R"(,"prompt_cache_options":{"session":"a\u0000b","priority":-9223372036854775808})"));
+    ASSERT_NE(minHandler, nullptr);
+    ASSERT_TRUE(minHandler->getRequest().promptCacheOptions.has_value());
+    EXPECT_EQ(minHandler->getRequest().promptCacheOptions->session, std::string("a\0b", 3));
+    EXPECT_EQ(minHandler->getRequest().promptCacheOptions->priority, std::numeric_limits<int64_t>::min());
+
+    auto nullHandler = parseCurrentRequest(createTextRequest("hello", R"(,"prompt_cache_options":{"session":null,"priority":null})"));
+    ASSERT_NE(nullHandler, nullptr);
+    ASSERT_TRUE(nullHandler->getRequest().promptCacheOptions.has_value());
+    EXPECT_TRUE(nullHandler->getRequest().promptCacheOptions->session.empty());
+    EXPECT_EQ(nullHandler->getRequest().promptCacheOptions->priority, 0);
+}
+
 TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, PromptCacheOptionsRejectsInvalidValues) {
     std::shared_ptr<ovms::OpenAIApiHandler> apiHandler;
     auto status = parseCurrentRequestWithMediaAuth(apiHandler,
@@ -985,6 +1013,93 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, PromptCacheOptionsRejectsIn
     status = parseCurrentRequestWithMediaAuth(apiHandler,
         createTextRequest("hello", R"(,"prompt_cache_options":{"ttl":-1})"));
     EXPECT_FALSE(status.ok());
+
+    for (const char* options : {R"({"session":123})", R"({"session":false})", R"({"priority":"1"})",
+             R"({"priority":1.5})", R"({"priority":true})", R"({"priority":9223372036854775808})",
+             R"({"priority":-9223372036854775809})"}) {
+        SCOPED_TRACE(options);
+        status = parseCurrentRequestWithMediaAuth(apiHandler,
+            createTextRequest("hello", std::string(R"(,"prompt_cache_options":)") + options));
+        EXPECT_FALSE(status.ok());
+    }
+}
+
+TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ExecutionPlanMapsCacheRetention) {
+    if (endpoint() != ovms::Endpoint::CHAT_COMPLETIONS) {
+        std::shared_ptr<ovms::OpenAIApiHandler> apiHandler;
+        auto status = parseCurrentRequestWithMediaAuth(apiHandler,
+            createTextRequest("hello", R"(,"execution_plan":{"plan_id":"plan-agent","placement_hints":[{"object_class":"kv_prefix","action":"pin","priority":3,"ttl_ms":60000}]})"));
+        EXPECT_FALSE(status.ok());
+        return;
+    }
+
+    for (const auto& [hint, expectedAction, expectedPriority, expectedTtl] : {
+             std::tuple{R"({"object_class":"kv_prefix","action":"pin","priority":3,"ttl_ms":60000,"share_scope":"SESSION","requirement":"advisory"})", ovms::ExecutionPlanAction::PIN, int64_t{30}, std::optional<std::chrono::milliseconds>{std::chrono::milliseconds{60000}}},
+             std::tuple{R"({"action":"pin","priority":1,"ttl_ms":1000})", ovms::ExecutionPlanAction::PIN, int64_t{10}, std::optional<std::chrono::milliseconds>{std::chrono::milliseconds{1000}}},
+             std::tuple{R"({"object_class":"kv_prefix","action":"retain","priority":2,"ttl_ms":0})", ovms::ExecutionPlanAction::RETAIN, int64_t{20}, std::optional<std::chrono::milliseconds>{std::chrono::milliseconds{0}}},
+             std::tuple{R"({"object_class":"kv_prefix","action":"evict","priority":0,"ttl_ms":0})", ovms::ExecutionPlanAction::EVICT, int64_t{-1}, std::optional<std::chrono::milliseconds>{}}}) {
+        SCOPED_TRACE(hint);
+        const std::string fields = std::string(R"(,"execution_plan":{"plan_id":"plan-agent","idempotency_key":"key-1","placement_hints":[)") + hint + "]}";
+        auto apiHandler = parseCurrentRequest(createTextRequest("hello", fields));
+        ASSERT_NE(apiHandler, nullptr);
+        const auto& request = apiHandler->getRequest();
+        ASSERT_TRUE(request.executionPlan.has_value());
+        EXPECT_EQ(request.executionPlan->planId, "plan-agent");
+        EXPECT_EQ(request.executionPlan->action, expectedAction);
+        ASSERT_TRUE(request.promptCacheOptions.has_value());
+        EXPECT_EQ(request.promptCacheOptions->session, "plan-agent");
+        EXPECT_EQ(request.promptCacheOptions->priority, expectedPriority);
+        EXPECT_EQ(request.promptCacheOptions->ttl, expectedTtl);
+        const auto generationOptions = request.toTokenGenerationOptions();
+        EXPECT_EQ(generationOptions.cacheRetentionScope, "plan-agent");
+        EXPECT_EQ(generationOptions.cacheRetentionPriority, expectedPriority);
+        EXPECT_EQ(generationOptions.cacheRetentionTtl, expectedTtl);
+    }
+}
+
+TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ExecutionPlanRejectsInvalidHintsAndConflicts) {
+    for (const char* fields : {
+             R"(,"execution_plan":{"plan_id":"","placement_hints":[]})",
+             R"(,"execution_plan":{"plan_id":"agent","placement_hints":[]})",
+             R"(,"execution_plan":{"plan_id":"agent","placement_hints":[{"object_class":"kv_prefix","action":"pin","priority":1}]})",
+             R"(,"execution_plan":{"plan_id":"agent","placement_hints":[{"object_class":"kv_prefix","action":"other","priority":1,"ttl_ms":1}]})",
+             R"(,"execution_plan":{"plan_id":"agent","placement_hints":[{"object_class":"kv_prefix","action":"retain","priority":1,"ttl_ms":-1}]})",
+             R"(,"execution_plan":{"plan_id":"agent","placement_hints":[{"object_class":"kv_prefix","action":"pin","priority":922337203685477581,"ttl_ms":1}]})",
+             R"(,"execution_plan":{"plan_id":"agent","placement_hints":[{},{}]})",
+             R"(,"prompt_cache_options":{"session":"other"},"execution_plan":{"plan_id":"agent","placement_hints":[{"object_class":"kv_prefix","action":"evict","priority":0}]})",
+             R"(,"prompt_cache_options":{"ttl":"2s"},"execution_plan":{"plan_id":"agent","placement_hints":[{"object_class":"kv_prefix","action":"pin","priority":1,"ttl_ms":1000}]})",
+             R"(,"prompt_cache_options":{"priority":1},"execution_plan":{"plan_id":"agent","placement_hints":[{"object_class":"kv_prefix","action":"pin","priority":1,"ttl_ms":1}]})"}) {
+        SCOPED_TRACE(fields);
+        std::shared_ptr<ovms::OpenAIApiHandler> apiHandler;
+        auto status = parseCurrentRequestWithMediaAuth(apiHandler, createTextRequest("hello", fields));
+        EXPECT_FALSE(status.ok());
+    }
+}
+
+TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ExecutionPlanIgnoresOtherFields) {
+    if (endpoint() != ovms::Endpoint::CHAT_COMPLETIONS) {
+        return;
+    }
+    auto apiHandler = parseCurrentRequest(createTextRequest("hello",
+        R"(,"execution_plan":{"plan_id":"agent","idempotency_key":42,"extra":false,"placement_hints":[{"action":"pin","priority":1,"ttl_ms":1000,"object_class":123,"share_scope":{},"requirement":"required","extra":null}]})"));
+    ASSERT_NE(apiHandler, nullptr);
+    ASSERT_TRUE(apiHandler->getRequest().promptCacheOptions.has_value());
+    EXPECT_EQ(apiHandler->getRequest().promptCacheOptions->session, "agent");
+    EXPECT_EQ(apiHandler->getRequest().promptCacheOptions->priority, 10);
+    EXPECT_EQ(apiHandler->getRequest().promptCacheOptions->ttl, std::chrono::seconds(1));
+}
+
+TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ExecutionPlanAcceptsMatchingPromptCacheOptions) {
+    if (endpoint() != ovms::Endpoint::CHAT_COMPLETIONS) {
+        return;
+    }
+    auto apiHandler = parseCurrentRequest(createTextRequest("hello",
+        R"(,"prompt_cache_options":{"session":"agent","priority":10,"ttl":"1s"},"execution_plan":{"plan_id":"agent","placement_hints":[{"object_class":"kv_prefix","action":"pin","priority":1,"ttl_ms":1000}]})"));
+    ASSERT_NE(apiHandler, nullptr);
+    ASSERT_TRUE(apiHandler->getRequest().promptCacheOptions.has_value());
+    EXPECT_EQ(apiHandler->getRequest().promptCacheOptions->session, "agent");
+    EXPECT_EQ(apiHandler->getRequest().promptCacheOptions->priority, 10);
+    EXPECT_EQ(apiHandler->getRequest().promptCacheOptions->ttl, std::chrono::seconds(1));
 }
 
 TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ResponseFormatContinuesImplicitReasoningBeforeFinalAnswer) {

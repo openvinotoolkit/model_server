@@ -87,9 +87,10 @@ struct StoppingOptions {
 };
 
 struct TokenGenerationOptions {
-    int64_t priority = 0;
     bool cacheRetentionSet = false;
     std::optional<std::chrono::milliseconds> cacheRetentionTtl;
+    std::string cacheRetentionScope;
+    int64_t cacheRetentionPriority = 0;
     SamplingOptions sampling;
     DecodingOptions decoding;
     StoppingOptions stopping;

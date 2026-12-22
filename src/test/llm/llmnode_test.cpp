@@ -3242,6 +3242,20 @@ static uint64_t extractUsageField(const std::string& response, const std::string
     return std::stoull(match[1].str());
 }
 
+TEST_F(LLMPrefixCachingHttpTest, ChatExecutionPlanRetentionLifecycle) {
+    const std::string content = prefixCachingPrompt();
+    for (const char* hint : {
+             R"({"object_class":"kv_prefix","action":"pin","priority":3,"ttl_ms":60000})",
+             R"({"object_class":"kv_prefix","action":"retain","priority":2,"ttl_ms":60000})",
+             R"({"object_class":"kv_prefix","action":"evict","priority":0,"ttl_ms":0})"}) {
+        SCOPED_TRACE(hint);
+        const std::string request = R"({"model":"lm_cb_prefix_caching","max_tokens":5,"ignore_eos":true,"messages":[{"role":"user","content":")" +
+                                    content + R"("}],"execution_plan":{"plan_id":"lifecycle-agent","idempotency_key":"key-1","placement_hints":[)" + hint + "]}}";
+        response.clear();
+        ASSERT_EQ(handler->dispatchToProcessor(endpointChatCompletions, request, &response, comp, responseComponents, writer, multiPartParser), ovms::StatusCode::OK) << response;
+    }
+}
+
 TEST_F(LLMPrefixCachingHttpTest, unaryChatCompletionsReportsPrefixCacheHit) {
     const std::string content = prefixCachingPrompt();
     const std::string unaryRequest = R"({"model": "lm_cb_prefix_caching", "max_tokens": 5, "ignore_eos": true, "messages": [{"role": "user", "content": ")" + content + R"("}]})";
@@ -6929,19 +6943,26 @@ TEST(BaseGenerationConfigBuilderTest, TopKNotChangedWhenSamplingDisabled) {
 
 TEST(BaseGenerationConfigBuilderTest, PromptCacheOptionsMapsToGenAiRetentionConfig) {
     ov::genai::GenerationConfig baseConfig;
-    for (const auto& [serviceTier, expectedRetentionPriority] : {
-             std::pair{OpenAIServiceTier::NORMAL, int64_t{0}},
-             std::pair{OpenAIServiceTier::FAST, int64_t{1}}}) {
+    for (const int64_t retentionPriority : {int64_t{-7}, int64_t{0}, int64_t{5}}) {
         BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
         OpenAIRequest request;
-        request.serviceTier = serviceTier;
-        request.promptCacheOptions = PromptCacheOptions{std::chrono::minutes(30)};
+        request.promptCacheOptions = PromptCacheOptions{std::chrono::minutes(30), "agent-1", retentionPriority};
         builder.applyGenerationOptions(request.toTokenGenerationOptions());
         ASSERT_TRUE(builder.getConfig().cache_retention.has_value());
-        EXPECT_EQ(builder.getConfig().cache_retention->priority, expectedRetentionPriority);
+        EXPECT_EQ(builder.getConfig().cache_retention->priority, retentionPriority);
+        EXPECT_EQ(builder.getConfig().cache_retention->scope, "agent-1");
         ASSERT_TRUE(builder.getConfig().cache_retention->ttl.has_value());
         EXPECT_EQ(builder.getConfig().cache_retention->ttl.value(), std::chrono::minutes(30));
     }
+
+    BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
+    OpenAIRequest request;
+    request.promptCacheOptions = PromptCacheOptions{};
+    builder.applyGenerationOptions(request.toTokenGenerationOptions());
+    ASSERT_TRUE(builder.getConfig().cache_retention.has_value());
+    EXPECT_EQ(builder.getConfig().cache_retention->priority, 0);
+    EXPECT_TRUE(builder.getConfig().cache_retention->scope.empty());
+    EXPECT_FALSE(builder.getConfig().cache_retention->ttl.has_value());
 }
 
 TEST(BaseGenerationConfigBuilderTest, SeedRandomizedWhenOmittedDuringSampling) {

@@ -323,8 +323,9 @@ void BaseGenerationConfigBuilder::applyGenerationOptions(const TokenGenerationOp
     if constexpr (HasCacheRetention<ov::genai::GenerationConfig>::value) {
         if (requestOptions.cacheRetentionSet) {
             typename decltype(config.cache_retention)::value_type cacheRetention;
-            cacheRetention.priority = requestOptions.priority;
+            cacheRetention.priority = requestOptions.cacheRetentionPriority;
             cacheRetention.ttl = requestOptions.cacheRetentionTtl;
+            cacheRetention.scope = requestOptions.cacheRetentionScope;
             config.cache_retention = cacheRetention;
         }
     }

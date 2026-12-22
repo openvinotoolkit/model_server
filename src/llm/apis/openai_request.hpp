@@ -42,6 +42,19 @@ enum class OpenAIServiceTier {
 
 struct PromptCacheOptions {
     std::optional<std::chrono::milliseconds> ttl;
+    std::string session;
+    int64_t priority = 0;
+};
+
+enum class ExecutionPlanAction {
+    PIN,
+    RETAIN,
+    EVICT,
+};
+
+struct ExecutionPlan {
+    std::string planId;
+    ExecutionPlanAction action;
 };
 
 struct StreamOptions {
@@ -55,6 +68,7 @@ struct OpenAIRequest {
     StreamOptions streamOptions;
     OpenAIServiceTier serviceTier{OpenAIServiceTier::NORMAL};
     std::optional<PromptCacheOptions> promptCacheOptions;
+    std::optional<ExecutionPlan> executionPlan;
     std::string model;
     std::optional<uint32_t> maxTokens{std::nullopt};
     bool logprobs{false};
@@ -113,10 +127,11 @@ struct OpenAIRequest {
 
     TokenGenerationOptions toTokenGenerationOptions() const {
         TokenGenerationOptions options;
-        options.priority = serviceTier == OpenAIServiceTier::FAST ? 1 : 0;
         if (promptCacheOptions.has_value()) {
             options.cacheRetentionSet = true;
             options.cacheRetentionTtl = promptCacheOptions->ttl;
+            options.cacheRetentionScope = promptCacheOptions->session;
+            options.cacheRetentionPriority = promptCacheOptions->priority;
         }
         options.stopping.maxTokens = maxTokens;
         options.returnLogprobs = logprobs || logprobschat;

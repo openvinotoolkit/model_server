@@ -710,12 +710,98 @@ absl::Status OpenAIApiHandler::parseCommonPart(std::optional<uint32_t> maxTokens
             }
         }
 
+        const auto sessionIt = promptCacheOptionsIt->value.FindMember("session");
+        if (sessionIt != promptCacheOptionsIt->value.MemberEnd() && !sessionIt->value.IsNull()) {
+            if (!sessionIt->value.IsString()) {
+                return absl::InvalidArgumentError("prompt_cache_options.session must be a string");
+            }
+            options.session.assign(sessionIt->value.GetString(), sessionIt->value.GetStringLength());
+        }
+
+        const auto priorityIt = promptCacheOptionsIt->value.FindMember("priority");
+        if (priorityIt != promptCacheOptionsIt->value.MemberEnd() && !priorityIt->value.IsNull()) {
+            if (!priorityIt->value.IsInt64()) {
+                return absl::InvalidArgumentError("prompt_cache_options.priority must be a signed 64-bit integer");
+            }
+            options.priority = priorityIt->value.GetInt64();
+        }
+
         if (promptCacheOptionsIt->value.MemberCount() != static_cast<rapidjson::SizeType>(
                                                              (modeIt != promptCacheOptionsIt->value.MemberEnd() ? 1 : 0) +
-                                                             (ttlIt != promptCacheOptionsIt->value.MemberEnd() ? 1 : 0))) {
-            return absl::InvalidArgumentError("prompt_cache_options supports only: mode, ttl");
+                                                             (ttlIt != promptCacheOptionsIt->value.MemberEnd() ? 1 : 0) +
+                                                             (sessionIt != promptCacheOptionsIt->value.MemberEnd() ? 1 : 0) +
+                                                             (priorityIt != promptCacheOptionsIt->value.MemberEnd() ? 1 : 0))) {
+            return absl::InvalidArgumentError("prompt_cache_options supports only: mode, ttl, session, priority");
         }
         request.promptCacheOptions = options;
+    }
+
+    const auto executionPlanIt = doc.FindMember("execution_plan");
+    if (executionPlanIt != doc.MemberEnd() && !executionPlanIt->value.IsNull()) {
+        if (endpoint != Endpoint::CHAT_COMPLETIONS) {
+            return absl::InvalidArgumentError("execution_plan is supported only for chat/completions");
+        }
+        if (!executionPlanIt->value.IsObject()) {
+            return absl::InvalidArgumentError("execution_plan must be an object");
+        }
+        const auto& plan = executionPlanIt->value;
+        const auto planIdIt = plan.FindMember("plan_id");
+        if (planIdIt == plan.MemberEnd() || !planIdIt->value.IsString() || planIdIt->value.GetStringLength() == 0) {
+            return absl::InvalidArgumentError("execution_plan.plan_id must be a non-empty string");
+        }
+        ExecutionPlan executionPlan;
+        executionPlan.planId.assign(planIdIt->value.GetString(), planIdIt->value.GetStringLength());
+        const auto hintsIt = plan.FindMember("placement_hints");
+        if (hintsIt == plan.MemberEnd() || !hintsIt->value.IsArray() || hintsIt->value.Size() != 1 || !hintsIt->value[0].IsObject()) {
+            return absl::InvalidArgumentError("execution_plan.placement_hints must contain exactly one object");
+        }
+        const auto& hint = hintsIt->value[0];
+        const auto actionIt = hint.FindMember("action");
+        if (actionIt == hint.MemberEnd() || !actionIt->value.IsString()) {
+            return absl::InvalidArgumentError("execution_plan placement hint action must be pin, retain, or evict");
+        }
+        const std::string_view action(actionIt->value.GetString(), actionIt->value.GetStringLength());
+        if (action == "pin") {
+            executionPlan.action = ExecutionPlanAction::PIN;
+        } else if (action == "retain") {
+            executionPlan.action = ExecutionPlanAction::RETAIN;
+        } else if (action == "evict") {
+            executionPlan.action = ExecutionPlanAction::EVICT;
+        } else {
+            return absl::InvalidArgumentError("execution_plan placement hint action must be pin, retain, or evict");
+        }
+        const auto priorityIt = hint.FindMember("priority");
+        if (priorityIt == hint.MemberEnd() || !priorityIt->value.IsInt64()) {
+            return absl::InvalidArgumentError("execution_plan placement hint priority must be a signed 64-bit integer");
+        }
+        const int64_t priority = priorityIt->value.GetInt64();
+        if (executionPlan.action != ExecutionPlanAction::EVICT &&
+            (priority > std::numeric_limits<int64_t>::max() / 10 || priority < std::numeric_limits<int64_t>::min() / 10)) {
+            return absl::InvalidArgumentError("execution_plan placement hint priority is out of range");
+        }
+        const auto ttlIt = hint.FindMember("ttl_ms");
+        if ((executionPlan.action != ExecutionPlanAction::EVICT && ttlIt == hint.MemberEnd()) ||
+            (ttlIt != hint.MemberEnd() && (!ttlIt->value.IsInt64() || ttlIt->value.GetInt64() < 0))) {
+            return absl::InvalidArgumentError("execution_plan placement hint ttl_ms must be a non-negative integer and is required for pin and retain");
+        }
+        PromptCacheOptions options;
+        options.session = executionPlan.planId;
+        options.priority = executionPlan.action == ExecutionPlanAction::EVICT ? -1 : priority * 10;
+        if (executionPlan.action != ExecutionPlanAction::EVICT) {
+            options.ttl = std::chrono::milliseconds(ttlIt->value.GetInt64());
+        }
+        if (request.promptCacheOptions.has_value()) {
+            const auto& existing = *request.promptCacheOptions;
+            const auto& explicitOptions = promptCacheOptionsIt->value;
+            const auto explicitPriority = explicitOptions.FindMember("priority");
+            if ((!existing.session.empty() && existing.session != options.session) ||
+                (existing.ttl.has_value() && existing.ttl != options.ttl) ||
+                (explicitPriority != explicitOptions.MemberEnd() && !explicitPriority->value.IsNull() && existing.priority != options.priority)) {
+                return absl::InvalidArgumentError("execution_plan conflicts with prompt_cache_options");
+            }
+        }
+        request.promptCacheOptions = std::move(options);
+        request.executionPlan = std::move(executionPlan);
     }
 
     // model: string; required
