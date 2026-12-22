@@ -68,6 +68,10 @@ typedef struct {
     void (*data_message)(void* context, uint64_t channel_id, const uint8_t* data, size_t size, int is_text);
 } OVMS_WebRtcCallbacks;
 
+// On success, create_peer and create_codec return handles owned by the caller.
+// Release them exactly once with destroy_peer and destroy_codec, respectively.
+// close_peer stops peer activity but does not release its handle. Handles must
+// not be used after their matching destroy function returns.
 // Operations return zero on success, otherwise a nonzero value and a diagnostic
 // in the caller-owned error buffer. No runtime-owned buffers cross the boundary.
 // String queries include the terminating NUL in their required sizes. A query

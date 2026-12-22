@@ -300,7 +300,8 @@ int createPeer(const OVMS_WebRtcPeerConfig* config, const OVMS_WebRtcCallbacks* 
             configuration.portRangeBegin = config->port_range_begin;
             configuration.portRangeEnd = config->port_range_end;
         }
-        *result = new OVMS_WebRtcPeer(std::move(configuration), *callbacks, context);
+        auto peer = std::make_unique<OVMS_WebRtcPeer>(std::move(configuration), *callbacks, context);
+        *result = peer.release();
     });
 }
 
@@ -443,7 +444,8 @@ int createCodec(uint32_t rate, size_t channels, OVMS_WebRtcCodec** result, char*
         *result = nullptr;
     return execute(error, capacity, [&] {
         require(result, "Invalid codec result");
-        *result = new OVMS_WebRtcCodec(rate, channels);
+        auto codec = std::make_unique<OVMS_WebRtcCodec>(rate, channels);
+        *result = codec.release();
     });
 }
 void destroyCodec(OVMS_WebRtcCodec* codec) { delete codec; }

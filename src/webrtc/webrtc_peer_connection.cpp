@@ -153,6 +153,7 @@ struct WebRtcPeerConnection::TrackState {
     std::mutex mutex;
     std::mutex sendMutex;
     std::shared_ptr<rtc::Track> audioTrack;
+    // Retained until peer teardown; repeated renegotiation should remove closed or replaced tracks.
     std::vector<std::shared_ptr<rtc::Track>> remoteAudioTracks;
     bool callbacksConfigured = false;
     bool callbacksActive = true;
