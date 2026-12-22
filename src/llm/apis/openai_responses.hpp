@@ -52,6 +52,7 @@ struct ResponsesStreamingState {
 // Implements Responses-specific request parsing and response serialization.
 class OpenAIResponsesHandler : public OpenAITextGenerationHandler {
     ResponsesStreamingState responsesState;
+    std::optional<std::string> instructions;
 
     // Responses-specific request parsing
     absl::Status parseInput(std::optional<std::string> allowedLocalMediaPath, std::optional<std::vector<std::string>> allowedMediaDomains);
