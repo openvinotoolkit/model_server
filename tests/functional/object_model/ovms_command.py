@@ -88,6 +88,7 @@ def create_ovms_command(
         "max_image_decode_pixels": parameters.max_image_decode_pixels,
         "pooling": pooling,
         "max_length": max_length,
+        "cache_dir": parameters.cache_dir,
     }
     pull_parameters = {
         "pull": pull,
@@ -169,6 +170,7 @@ class OvmsCommand:
     remove_from_config: bool = False
     resolution: str = None
     cache_size: int = None
+    cache_dir: str = None
     pooling: str = None
     max_length: int = None
 
@@ -220,6 +222,10 @@ class OvmsCommand:
             if self.cache_size is not None:
                 command_parts.append("--cache_size")
                 command_parts.append(str(self.cache_size))
+
+            if self.cache_dir is not None:
+                command_parts.append("--cache_dir")
+                command_parts.append(self.cache_dir)
 
             if self.model_path and self.config_path:
                 logger.debug("Both config_path and model_path with model_name not set!!!")
