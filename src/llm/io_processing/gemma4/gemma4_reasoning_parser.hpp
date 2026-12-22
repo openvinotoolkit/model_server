@@ -52,7 +52,7 @@ public:
             configOverride.has_value() ? std::move(*configOverride) : getDefaultReasoningParsingConfig(), context, settings) {
         promptHeaderComplete = context.reasoning.begin == "<|channel>thought";
         phase = promptHeaderComplete ? Phase::Body : Phase::AwaitingOpener;
-        applySpecialTokenTags();
+        resolveStartTagTokenIds();
     }
 
     void resetState() override {

@@ -1094,7 +1094,7 @@ TEST_P(HttpOpenAIHandlerChatAndResponsesParsingTest, ResponseFormatWithoutParser
     ASSERT_TRUE(std::holds_alternative<ovms::ConversationRequest>(*requestResult));
     builder.build(std::get<ovms::ConversationRequest>(*requestResult), {}, "", *tokenizer);
     const auto generationConfig = builder.getConfig();
-    apiHandler->initOutputParser({});
+    apiHandler->initOutputParser({}, ovms::OutputParserSettings{});
     EXPECT_EQ(apiHandler->getOutputParser(), nullptr);
     ASSERT_TRUE(generationConfig.structured_output_config.has_value());
     using SOC = ov::genai::StructuredOutputConfig;
@@ -6950,7 +6950,7 @@ TEST_F(HttpOpenAIHandlerParsingTest, ParserToolAvailabilityMatchesExtractedHisto
     const auto tools = ovms::PreparedToolInputs::fromChatHistory(conversation.chatHistory, conversation.options.toolCalling);
     ASSERT_EQ(tools.schemas.size(), 1u);
 
-    apiHandler->initOutputParser({});
+    apiHandler->initOutputParser({}, ovms::OutputParserSettings{});
     EXPECT_TRUE(apiHandler->areToolsAvailable());
 }
 

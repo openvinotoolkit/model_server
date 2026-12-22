@@ -77,9 +77,6 @@ protected:
     // Parsing configuration set by sub-class constructors.
     OutputParsingConfig parsingConfig;
 
-    // Token IDs of single-token startTags, resolved on construction when start tags are special tokens.
-    // Maps token_id -> tag_string so the OutputParser can synthesise the boundary
-    // text when a token-ID-based phase transition fires.
     std::unordered_map<int64_t, std::string> resolvedStartTokenToTag;
 
     // When true, the chat template has already emitted the parser's start tag as the
@@ -87,7 +84,7 @@ protected:
     // inside the parsed segment (e.g. reasoning) without producing the start tag itself.
     bool implicitStart = false;
 
-    void applySpecialTokenTags();
+    void resolveStartTagTokenIds();
 
 public:
     BaseOutputParser() = delete;
@@ -100,7 +97,7 @@ public:
         parsingConfig(std::move(config)) {
         const bool alreadyDecodedWithSpecialTokens = parsingConfig.needsSpecialTokens && parsingConfig.defaultDecodingWithSpecialTokens;
         if (startTagsAreSpecialTokens.value_or(false) && !alreadyDecodedWithSpecialTokens) {
-            applySpecialTokenTags();
+            resolveStartTagTokenIds();
         }
     }
 

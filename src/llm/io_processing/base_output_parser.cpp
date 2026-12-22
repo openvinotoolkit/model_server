@@ -45,7 +45,7 @@ bool hasSingleSpecialTokenTags(ov::genai::Tokenizer& tokenizer, const OutputPars
     return false;
 }
 
-void BaseOutputParser::applySpecialTokenTags() {
+void BaseOutputParser::resolveStartTagTokenIds() {
     parsingConfig.needsSpecialTokens = true;
     for (const auto& tag : parsingConfig.startTags) {
         if (tag.empty())
