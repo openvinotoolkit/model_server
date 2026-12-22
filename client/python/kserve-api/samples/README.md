@@ -63,7 +63,7 @@ docker run --rm -d -u $(id -u) -v ${HOME}/models:/models -p 9000:9000 -p 8000:80
   --port 9000 --rest_port 8000
 ```
 
-> Note: The model default setting is to accept inputs in layout NCHW, but we change it to NHWC to make it work with samples using either regular, array-like input data or JPEG encoded images. The model has a dynamic batch dimension, so `--batch_size 1` is set to enable resizing JPEG images to the model resolution.
+> Note: The model accepts NCHW RGB input. The NumPy samples reverse the BGR channels in their input arrays, while JPEG inputs are decoded by the server. The layout option converts NHWC arrays to NCHW. The mean and scale values match the model's Hugging Face config. The model has a dynamic batch dimension, so `--batch_size 1` enables resizing JPEG images to the model resolution.
 
 Once you finish above steps, you are ready to run the samples.
 
@@ -332,6 +332,10 @@ Classification accuracy: 100.00
 ### Run the Client to perform inference with binary encoded image
 - Command
 
+Encoded JPEG inputs are decoded and resized by the server, so their predictions
+can differ from the prepared NumPy inputs. The example below classifies 9 of the
+10 images correctly with the current model.
+
 ```Bash
 python grpc_infer_binary_resnet.py --help
 usage: grpc_infer_binary_resnet.py [-h] [--images_list IMAGES_LIST] [--grpc_address GRPC_ADDRESS] [--grpc_port GRPC_PORT] [--input_name INPUT_NAME] [--output_name OUTPUT_NAME] [--batchsize BATCHSIZE]
@@ -377,7 +381,7 @@ imagenet top results in a single batch:
          0 bee 309 ; Correct match.
 Iteration 3; Processing time: 23.54 ms; speed 42.47 fps
 imagenet top results in a single batch:
-         0 golden retriever 207 ; Correct match.
+         0 clumber, clumber spaniel 216 ; Incorrect match. Should be 207 golden retriever
 Iteration 4; Processing time: 21.62 ms; speed 46.25 fps
 imagenet top results in a single batch:
          0 gorilla, Gorilla gorilla 366 ; Correct match.
@@ -406,7 +410,7 @@ time percentile 90: 27.50 ms; speed percentile 90: 36.36 fps
 time percentile 50: 24.50 ms; speed percentile 50: 40.82 fps
 time standard deviation: 2.88
 time variance: 8.29
-Classification accuracy: 100.00
+Classification accuracy: 90.00
 ```
 
 
@@ -629,7 +633,7 @@ optional arguments:
 
 ```Bash
 python ./http_model_metadata.py --http_port 8000 --http_address localhost --model_name resnet
-{'name': 'resnet', 'versions': ['1'], 'platform': 'OpenVINO', 'inputs': [{'name': 'image', 'datatype': 'FP32', 'shape': [1, 224, 224, 3]}], 'outputs': [{'name': 'output', 'datatype': 'FP32', 'shape': [1, 1000]}]}
+{'name': 'resnet', ...
 ```
 
 ### Run the Client to perform inference
@@ -846,7 +850,7 @@ imagenet top results in a single batch:
          0 bee 309 ; Correct match.
 Iteration 3; Processing time: 31.36 ms; speed 31.89 fps
 imagenet top results in a single batch:
-         0 golden retriever 207 ; Correct match.
+         0 clumber, clumber spaniel 216 ; Incorrect match. Should be 207 golden retriever
 Iteration 4; Processing time: 30.21 ms; speed 33.10 fps
 imagenet top results in a single batch:
          0 gorilla, Gorilla gorilla 366 ; Correct match.
@@ -875,7 +879,7 @@ time percentile 90: 44.20 ms; speed percentile 90: 22.62 fps
 time percentile 50: 32.50 ms; speed percentile 50: 30.77 fps
 time standard deviation: 5.47
 time variance: 29.96
-Classification accuracy: 100.00
+Classification accuracy: 90.00
 ```
 
 ### Run the Client to perform asynchronous inference

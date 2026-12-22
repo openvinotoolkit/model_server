@@ -16,7 +16,6 @@
 
 import cv2
 import numpy as np
-import json
 import requests
 import argparse
 
@@ -42,9 +41,14 @@ def getJpeg(path):
 my_image = getJpeg(args["image_input_path"])
 
 
-data_obj = {'inputs':  my_image.tolist()}
-data_json = json.dumps(data_obj)
+base_url = f'http://{args["rest_address"]}:{args["rest_port"]}/v2/models/{args["model_name"]}'
+metadata = requests.get(base_url, timeout=15)
+metadata.raise_for_status()
+input_metadata = metadata.json()['inputs'][0]
+data_obj = {'inputs': [{'name': input_metadata['name'], 'shape': list(my_image.shape),
+                        'datatype': input_metadata['datatype'], 'data': my_image.astype(np.float32).flatten().tolist()}]}
 
-result = requests.post(f'http://{args["rest_address"]}:{args["rest_port"]}/v1/models/{args["model_name"]}:predict', data=data_json, timeout=15)
-result_dict = json.loads(result.text)
-print(result_dict)
+result = requests.post(f'{base_url}/infer', json=data_obj, timeout=15)
+result.raise_for_status()
+result_dict = result.json()
+print({output['name']: output['data'] for output in result_dict['outputs']})

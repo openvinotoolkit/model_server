@@ -57,31 +57,29 @@ Some of the exceptions include:
 When `--target_device` is omitted, no device field is written to the graph configuration and OVMS auto-detects the best available device at startup. Pass `--target_device` explicitly to pin execution to a specific device.
 
 #### Text Generation (Auto-detected Device)
-```console
+```text
 python export_model.py text_generation --source_model meta-llama/Meta-Llama-3-8B-Instruct --weight-format fp16 --kv_cache_precision u8 --config_file_path models/config_all.json --model_repository_path models
 ```
 
 #### GPU Deployment (Low Concurrency, Limited Memory)
 Text generation for GPU target device with limited memory without dynamic split fuse algorithm (recommended for usage in low concurrency):
-```console
+```text
 python export_model.py text_generation --source_model meta-llama/Meta-Llama-3-8B-Instruct --weight-format int4 --config_file_path models/config_all.json --model_repository_path models --target_device GPU --disable_dynamic_split_fuse --max_num_batched_tokens 8192
 ```
 #### GPU Deployment (High Concurrency, Dynamic Split Fuse Enabled)
 Text generation for GPU target device with limited memory with enabled dynamic split fuse algorithm (recommended for usage in high concurrency):
-```console
+```text
 python export_model.py text_generation --source_model meta-llama/Meta-Llama-3-8B-Instruct --weight-format int4 --config_file_path models/config_all.json --model_repository_path models --target_device GPU
 ```
 #### NPU Deployment
 Text generation for NPU target device. Command below sets max allowed prompt size and configures model compilation directory to speedup initialization time:
-```console
+```text
 python export_model.py text_generation --source_model meta-llama/Llama-3.2-3B-Instruct --config_file_path models/config_all.json --model_repository_path models --target_device NPU --max_prompt_len 2048 --ov_cache_dir ./models/.ov_cache
 ```
 > **Note:** Some models like `mistralai/Mistral-7B-Instruct-v0.3` might fail to export because the task can't be determined automatically. In such situation it can be set in `--extra_quantization_parameters`. For example:
 ```console
 python export_model.py text_generation --source_model mistralai/Mistral-7B-Instruct-v0.3 --model_repository_path models --extra_quantization_params "--task text-generation-with-past"
 ```
-> **Note:** Model `microsoft/Phi-3.5-vision-instruct` requires one manual adjustments after export in the file `generation_config.json` like in the [PR](https://huggingface.co/microsoft/Phi-3.5-vision-instruct/discussions/40/files).
-It will ensure, the generation stops after eos token.
 
 > **Note:** In order to export GPTQ models, you need to install also package `auto_gptq` via command `BUILD_CUDA_EXT=0 pip install auto_gptq` on Linux and `set BUILD_CUDA_EXT=0 && pip install auto_gptq` on Windows. 
 
@@ -108,30 +106,18 @@ python export_model.py embeddings_ov --source_model Qwen/Qwen3-Embedding-0.6B --
 By default, embeddings endpoint returns an error when the input exceed the maximum model context length.
 It is possible to change the behavior to truncate prompts automatically to fit the model. Add `--truncate` option in the export command.
 ```console
-python export_model.py embeddings_ov \
-    --source_model BAAI/bge-large-en-v1.5 \
-    --weight-format int8 \
-    --config_file_path models/config_all.json \
-    --truncate
+python export_model.py embeddings_ov --source_model BAAI/bge-large-en-v1.5 --weight-format int8 --config_file_path models/config_all.json --truncate
 ```
 > **Note:** When using `--truncate`, inputs exceeding the model's context length will be automatically shortened rather than producing an error. While this prevents failures, it may impact accuracy as only a portion of the input is analyzed.
 
 ### Reranking Models
 ```console
-python export_model.py rerank_ov \
-    --source_model BAAI/bge-reranker-large \
-    --weight-format int8 \
-    --config_file_path models/config_all.json \
-    --num_streams 2
+python export_model.py rerank_ov --source_model BAAI/bge-reranker-large --weight-format int8 --config_file_path models/config_all.json --num_streams 2
 ```
 
 ### Image Generation Models
 ```console
-python export_model.py image_generation \
-    --source_model dreamlike-art/dreamlike-anime-1.0 \
-    --weight-format int8 \
-    --config_file_path models/config_all.json \
-    --max_resolution 2048x2048
+python export_model.py image_generation --source_model dreamlike-art/dreamlike-anime-1.0 --weight-format int8 --config_file_path models/config_all.json --max_resolution 2048x2048
 ```
 
 ### Speech Generation Models
@@ -165,7 +151,7 @@ docker run -d --rm -p 8000:8000 \
     --device /dev/dri \
     --group-add=$(stat -c "%g" /dev/dri/render* | head -n 1) \
     -v $(pwd)/models:/workspace:ro \
-    openvino/model_server:latest-gpu \
+    openvino/model_server:latest \
     --port 9000 --rest_port 8000 \
     --config_path /workspace/config_all.json
 ```
