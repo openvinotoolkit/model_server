@@ -320,6 +320,29 @@ TEST_F(LFM2OutputParserTest, ParseToolCallWithStringWithSingleQuotesArguments) {
     }
 }
 
+// Tool-guided generation writes argument values as JSON; apostrophes inside containers must survive.
+TEST_F(LFM2OutputParserTest, ParseToolCallWithApostrophesInsideJsonArrayAndObject) {
+    std::string input = R"(<|tool_call_start|>[note(tags=["it's", "ok"], meta={"text": "it's"})]<|tool_call_end|>)";
+    auto generatedTensor = lfm2Tokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
+    std::vector<int64_t> generatedTokens(generatedTensor.data<int64_t>(), generatedTensor.data<int64_t>() + generatedTensor.get_size());
+    ParsedOutput parsedOutput = ovms::test::parseWithStreamer(*lfm2Tokenizer, *outputParserWithRegularToolParsing, generatedTokens, true, true);
+
+    ASSERT_EQ(parsedOutput.toolCalls.size(), 1);
+    EXPECT_EQ(parsedOutput.toolCalls[0].name, "note");
+    EXPECT_EQ(parsedOutput.toolCalls[0].arguments, R"({"tags":["it's","ok"],"meta":{"text":"it's"}})");
+}
+
+// Tool guidance allows JSON null wherever the schema does; it must reach the client as null, not "".
+TEST_F(LFM2OutputParserTest, ParseToolCallWithNullArguments) {
+    std::string input = R"(<|tool_call_start|>[note(text=null, tags=["a", null], meta={"k": null})]<|tool_call_end|>)";
+    auto generatedTensor = lfm2Tokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
+    std::vector<int64_t> generatedTokens(generatedTensor.data<int64_t>(), generatedTensor.data<int64_t>() + generatedTensor.get_size());
+    ParsedOutput parsedOutput = ovms::test::parseWithStreamer(*lfm2Tokenizer, *outputParserWithRegularToolParsing, generatedTokens, true, true);
+
+    ASSERT_EQ(parsedOutput.toolCalls.size(), 1);
+    EXPECT_EQ(parsedOutput.toolCalls[0].arguments, R"({"text":null,"tags":["a",null],"meta":{"k":null}})");
+}
+
 TEST_F(LFM2OutputParserTest, ParseToolCallOutputWithThreeToolCalls) {
     std::string inputWithProperClosure = "<|tool_call_start|>[example_tool(arg1=\"value1\", arg2=42)]<|tool_call_end|>"
                                          "<|tool_call_start|>[another_tool(param1=\"data\", param2=true)]<|tool_call_end|>"
@@ -803,6 +826,17 @@ TEST_F(LFM2OutputParserTest, ParseToolCallWithStringArgumentsContainingBackslash
     ASSERT_EQ(parsedOutput.toolCalls.size(), 1);
     EXPECT_EQ(parsedOutput.toolCalls[0].name, "read_file");
     EXPECT_EQ(parsedOutput.toolCalls[0].arguments, R"({"path":"C:\\Users\\test\\file.txt","encoding":"utf-8"})");
+}
+
+TEST_F(LFM2OutputParserTest, ParseToolCallWithStringArgumentEndingWithEscapedBackslash) {
+    std::string input = R"(<|tool_call_start|>[list_dir(path="C:\\", depth=1)]<|tool_call_end|>)";
+    auto generatedTensor = lfm2Tokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
+    std::vector<int64_t> generatedTokens(generatedTensor.data<int64_t>(), generatedTensor.data<int64_t>() + generatedTensor.get_size());
+    ParsedOutput parsedOutput = ovms::test::parseWithStreamer(*lfm2Tokenizer, *outputParserWithRegularToolParsing, generatedTokens, true, true);
+    EXPECT_EQ(parsedOutput.content, "");
+    ASSERT_EQ(parsedOutput.toolCalls.size(), 1);
+    EXPECT_EQ(parsedOutput.toolCalls[0].name, "list_dir");
+    EXPECT_EQ(parsedOutput.toolCalls[0].arguments, R"({"path":"C:\\","depth":1})");
 }
 
 TEST_F(LFM2OutputParserTest, ParseToolCallWithStringArgumentsArrayWithStringsContainingQuotes) {

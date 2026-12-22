@@ -100,23 +100,27 @@ std::string normalizeArgStr(const std::string& arg) {
 
     const char first = normalized.front();
     const char last = normalized.back();
-    if (first == '{' && last == '}') {
-        normalized = parseObjectParameter(normalized);
-        SPDLOG_LOGGER_TRACE(llm_calculator_logger, "Argument is an object, replaced single quotes: {}", normalized);
-    }
-    if (first == '[' && last == ']') {
-        normalized = parseArrayParameter(normalized);
-        SPDLOG_LOGGER_TRACE(llm_calculator_logger, "Argument is an array, normalised quotes: {}", normalized);
-    }
-    if (first == '\'' && last == '\'') {
-        normalized[0] = '"';
-        normalized[normalized.size() - 1] = '"';
-        SPDLOG_LOGGER_TRACE(llm_calculator_logger, "Argument enclosed in single quotes, replaced with double quotes: {}", normalized);
+    rapidjson::Document tempDoc;
+    tempDoc.Parse(normalized.c_str());
+    // Python-style quote rewriting would corrupt apostrophes inside values that are already valid JSON.
+    if (tempDoc.HasParseError()) {
+        if (first == '{' && last == '}') {
+            normalized = parseObjectParameter(normalized);
+            SPDLOG_LOGGER_TRACE(llm_calculator_logger, "Argument is an object, replaced single quotes: {}", normalized);
+        }
+        if (first == '[' && last == ']') {
+            normalized = parseArrayParameter(normalized);
+            SPDLOG_LOGGER_TRACE(llm_calculator_logger, "Argument is an array, normalised quotes: {}", normalized);
+        }
+        if (first == '\'' && last == '\'') {
+            normalized[0] = '"';
+            normalized[normalized.size() - 1] = '"';
+            SPDLOG_LOGGER_TRACE(llm_calculator_logger, "Argument enclosed in single quotes, replaced with double quotes: {}", normalized);
+        }
+        tempDoc.Parse(normalized.c_str());
     }
 
-    rapidjson::Document tempDoc;
     rapidjson::Value finalValue;
-    tempDoc.Parse(normalized.c_str());
     if (tempDoc.HasParseError()) {
         SPDLOG_LOGGER_TRACE(llm_calculator_logger, "Argument not valid JSON ({}), treating as string: {}",
             rapidjson::GetParseError_En(tempDoc.GetParseError()), normalized);

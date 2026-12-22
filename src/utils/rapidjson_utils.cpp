@@ -39,6 +39,13 @@ std::string documentToString(const rapidjson::Document& doc) {
     return buffer.GetString();
 }
 
+std::string valueToString(const rapidjson::Value& value) {
+    rapidjson::StringBuffer buffer;
+    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+    value.Accept(writer);
+    return buffer.GetString();
+}
+
 void addJsonOrStringMember(rapidjson::Value& obj, const char* key, const std::string& value, rapidjson::Document::AllocatorType& alloc) {
     rapidjson::Document parsed(&alloc);
     if (!parsed.Parse(value.c_str()).HasParseError() && parsed.IsObject()) {
