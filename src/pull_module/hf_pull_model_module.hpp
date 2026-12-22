@@ -21,16 +21,18 @@
 #include "../capi_frontend/server_settings.hpp"
 
 namespace ovms {
+struct ExecutionEngine;
 struct Libgt2InitGuard;
 class HfPullModelModule : public Module {
 protected:
+    ExecutionEngine& executionEngine;
     HFSettingsImpl hfSettings;
     const std::string GetProxy() const;
     const std::string GetHfToken() const;
     const std::string GetHfEndpoint() const;
 
 public:
-    HfPullModelModule();
+    explicit HfPullModelModule(ExecutionEngine& executionEngine);
     ~HfPullModelModule();
     Status start(const ovms::Config& config) override;
     void shutdown() override;

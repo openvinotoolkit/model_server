@@ -59,6 +59,20 @@ TEST(SchemaTest, PipelineConfigRejected) {
     EXPECT_EQ(result, ovms::StatusCode::JSON_INVALID);
 }
 
+TEST(SchemaTest, ModelExecutionPriorityRange) {
+    for (const auto& [priority, expected] : std::array<std::pair<const char*, ovms::StatusCode>, 5>{{{"-2147483649", ovms::StatusCode::JSON_INVALID},
+             {"-2147483648", ovms::StatusCode::OK},
+             {"5", ovms::StatusCode::OK},
+             {"2147483647", ovms::StatusCode::OK},
+             {"2147483648", ovms::StatusCode::JSON_INVALID}}}) {
+        std::string config = R"({"model_config_list": [{"config": {"name": "model", "execution_priority": )" + std::string(priority) + R"(}}]})";
+        rapidjson::Document configDoc;
+        configDoc.Parse(config.c_str());
+        ASSERT_FALSE(configDoc.HasParseError());
+        EXPECT_EQ(ovms::validateJsonAgainstSchema(configDoc, ovms::MODELS_CONFIG_SCHEMA.c_str()), expected) << priority;
+    }
+}
+
 TEST(SchemaTest, parseModelMappingWhenJsonMatchSchema) {
     const char* mappingConfigMatchSchema = R"({
        "inputs":{
@@ -725,6 +739,20 @@ TEST(SchemaTest, CustomNodeLibraryConfigRejected) {
 }
 
 #if (MEDIAPIPE_DISABLE == 0)
+TEST(SchemaTest, MediapipeExecutionPriorityRange) {
+    for (const auto& [priority, expected] : std::array<std::pair<const char*, ovms::StatusCode>, 5>{{{"-2147483649", ovms::StatusCode::JSON_INVALID},
+             {"-2147483648", ovms::StatusCode::OK},
+             {"5", ovms::StatusCode::OK},
+             {"2147483647", ovms::StatusCode::OK},
+             {"2147483648", ovms::StatusCode::JSON_INVALID}}}) {
+        std::string config = R"({"model_config_list": [], "mediapipe_config_list": [{"name": "graph", "execution_priority": )" + std::string(priority) + R"(}]})";
+        rapidjson::Document configDoc;
+        configDoc.Parse(config.c_str());
+        ASSERT_FALSE(configDoc.HasParseError());
+        EXPECT_EQ(ovms::validateJsonAgainstSchema(configDoc, ovms::MODELS_CONFIG_SCHEMA.c_str()), expected) << priority;
+    }
+}
+
 TEST(SchemaTest, MediapipeConfigPositive) {
     const char* mediapipeConfigPositive = R"(
     {
@@ -845,6 +873,46 @@ TEST(SchemaTest, ModelConfigGroupNameValidString) {
     EXPECT_EQ(result, ovms::StatusCode::OK);
 }
 
+TEST(SchemaTest, ModelConfigExecutionPriorityValidInteger) {
+    const char* config = R"(
+    {
+        "model_config_list": [
+        {
+            "config": {
+                "name": "dummy_model",
+                "base_path": "dummy_path",
+                "execution_priority": 10
+            }
+        }
+        ]
+    })";
+
+    rapidjson::Document configDoc;
+    configDoc.Parse(config);
+    auto result = ovms::validateJsonAgainstSchema(configDoc, ovms::MODELS_CONFIG_SCHEMA.c_str());
+    EXPECT_EQ(result, ovms::StatusCode::OK);
+}
+
+TEST(SchemaTest, ModelConfigExecutionPriorityInvalidType) {
+    const char* config = R"(
+    {
+        "model_config_list": [
+        {
+            "config": {
+                "name": "dummy_model",
+                "base_path": "dummy_path",
+                "execution_priority": "high"
+            }
+        }
+        ]
+    })";
+
+    rapidjson::Document configDoc;
+    configDoc.Parse(config);
+    auto result = ovms::validateJsonAgainstSchema(configDoc, ovms::MODELS_CONFIG_SCHEMA.c_str());
+    EXPECT_EQ(result, ovms::StatusCode::JSON_INVALID);
+}
+
 TEST(SchemaTest, ModelConfigGroupNameInvalidType) {
     const char* config = R"(
     {
@@ -884,6 +952,46 @@ TEST(SchemaTest, MediapipeConfigGroupNameValidString) {
     configDoc.Parse(config);
     auto result = ovms::validateJsonAgainstSchema(configDoc, ovms::MODELS_CONFIG_SCHEMA.c_str());
     EXPECT_EQ(result, ovms::StatusCode::OK);
+}
+
+TEST(SchemaTest, MediapipeConfigExecutionPriorityValidInteger) {
+    const char* config = R"(
+    {
+        "model_config_list": [],
+        "mediapipe_config_list": [
+        {
+            "name": "dummy_graph",
+            "graph_path": "graph.pbtxt",
+            "base_path": "dummy_path",
+            "execution_priority": 10
+        }
+        ]
+    })";
+
+    rapidjson::Document configDoc;
+    configDoc.Parse(config);
+    auto result = ovms::validateJsonAgainstSchema(configDoc, ovms::MODELS_CONFIG_SCHEMA.c_str());
+    EXPECT_EQ(result, ovms::StatusCode::OK);
+}
+
+TEST(SchemaTest, MediapipeConfigExecutionPriorityInvalidType) {
+    const char* config = R"(
+    {
+        "model_config_list": [],
+        "mediapipe_config_list": [
+        {
+            "name": "dummy_graph",
+            "graph_path": "graph.pbtxt",
+            "base_path": "dummy_path",
+            "execution_priority": "high"
+        }
+        ]
+    })";
+
+    rapidjson::Document configDoc;
+    configDoc.Parse(config);
+    auto result = ovms::validateJsonAgainstSchema(configDoc, ovms::MODELS_CONFIG_SCHEMA.c_str());
+    EXPECT_EQ(result, ovms::StatusCode::JSON_INVALID);
 }
 
 TEST(SchemaTest, MediapipeConfigGroupNameInvalidType) {

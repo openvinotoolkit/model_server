@@ -15,6 +15,7 @@
 //*****************************************************************************
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <limits>
@@ -28,6 +29,7 @@
 #include <vector>
 
 #include <gmock/gmock.h>
+#include <rapidjson/document.h>
 #include <gtest/gtest.h>
 
 #include <openvino/runtime/core.hpp>
@@ -45,6 +47,7 @@
 #pragma GCC diagnostic pop
 
 #include "../config.hpp"
+#include "../filesystem/filesystem.hpp"
 #include "../grpcservermodule.hpp"
 #include "../http_frontend/http_graph_executor_impl.hpp"
 #include "../http_rest_api_handler.hpp"
@@ -1652,8 +1655,8 @@ TEST_F(MediapipeFlowTest, AdapterMetadataDynamicShape) {
 namespace {
 class MockModelInstance : public ovms::ModelInstance {
 public:
-    MockModelInstance(ov::Core& ieCore) :
-        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore) {
+    MockModelInstance(ov::Core& ieCore, ovms::ExecutionEngine& executionEngine) :
+        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore, executionEngine) {
     }
     ov::AnyMap getRTInfo() override {
         std::vector<std::string> mockLabels;
@@ -1671,24 +1674,24 @@ public:
 
 class MockModel : public ovms::Model {
 public:
-    MockModel(const std::string& name) :
-        Model(name) {}
+    MockModel(const std::string& name, ovms::ExecutionEngine& executionEngine) :
+        Model(name, executionEngine) {}
     std::shared_ptr<ovms::ModelInstance> modelInstanceFactory(const std::string& modelName, const ovms::model_version_t, ov::Core& ieCore, ovms::MetricRegistry* registry = nullptr, const ovms::MetricConfig* metricConfig = nullptr) override {
-        return std::make_shared<MockModelInstance>(ieCore);
+        return std::make_shared<MockModelInstance>(ieCore, executionEngine);
     }
 };
 
-class MockModelManager : public ovms::ModelManager {
+class MockModelManager : private TestExecutionEngineHolder, public ovms::ModelManager {
     ovms::MetricRegistry registry;
 
 public:
     std::shared_ptr<ovms::Model> modelFactory(const std::string& name) override {
-        return std::make_shared<MockModel>(name);
+        return std::make_shared<MockModel>(name, getExecutionEngine());
     }
 
 public:
     MockModelManager(const std::string& modelCacheDirectory = "") :
-        ovms::ModelManager(modelCacheDirectory, &registry) {
+        ovms::ModelManager(testExecutionEngine, modelCacheDirectory, &registry) {
     }
     ~MockModelManager() {
         spdlog::info("Destructor of modelmanager(Enabled one). Models #:{}", models.size());
@@ -1783,7 +1786,8 @@ TEST(Mediapipe, AdapterRTInfo) {
 TEST(Mediapipe, MetadataDummy) {
     ConstructorEnabledModelManager manager;
     ovms::MediapipeGraphConfig mgc{"mediaDummy", "", getGenericFullPathForSrcTest("/ovms/src/test/mediapipe/graphdummy.pbtxt").c_str()};
-    ovms::MediapipeGraphDefinition mediapipeDummy("mediaDummy", mgc);
+    ovms::ExecutionEngine executionEngine;
+    ovms::MediapipeGraphDefinition mediapipeDummy("mediaDummy", executionEngine, mgc);
     ASSERT_EQ(mediapipeDummy.validate(manager), StatusCode::OK);
     tensor_map_t inputs = mediapipeDummy.getInputsInfo();
     tensor_map_t outputs = mediapipeDummy.getOutputsInfo();
@@ -2126,7 +2130,8 @@ TEST_P(MediapipeConfig, MediapipeGraphDefinitionNonExistentFile) {
     std::string basePath = GetParam();
     std::replace(basePath.begin(), basePath.end(), 'X', '/');
     MediapipeGraphConfig mgc{"noname", basePath + "NONEXISTENT_FILE"};
-    MediapipeGraphDefinition mgd(NAME, mgc);
+    ovms::ExecutionEngine executionEngine;
+    MediapipeGraphDefinition mgd(NAME, executionEngine, mgc);
     EXPECT_EQ(mgd.validate(manager), StatusCode::FILE_INVALID);
 }
 
@@ -4029,7 +4034,8 @@ static std::string makePbtxtWithDirective(const std::string& directive) {
 TEST(MediapipeGraphQueueSizeDirective, NoDirectiveMeansDisabled) {
     ovms::MediapipeGraphConfig mgc;
     DummyMediapipeGraphDefinition def("test", mgc, MINIMAL_PBTXT_TEMPLATE);
-    ovms::ModelManager manager;
+    ovms::ExecutionEngine executionEngine;
+    ovms::ModelManager manager(executionEngine);
     auto status = def.validate(manager);
     ASSERT_EQ(status, ovms::StatusCode::OK);
     EXPECT_FALSE(mgc.getGraphQueueSize().has_value());
@@ -4043,7 +4049,8 @@ TEST(MediapipeGraphQueueSizeDirective, ExplicitPositiveValue) {
     std::string pbtxt = makePbtxtWithDirective("# OVMS_GRAPH_QUEUE_MAX_SIZE: 4");
     ovms::MediapipeGraphConfig mgc;
     DummyMediapipeGraphDefinition def("test", mgc, pbtxt);
-    ovms::ModelManager manager;
+    ovms::ExecutionEngine executionEngine;
+    ovms::ModelManager manager(executionEngine);
     auto status = def.validate(manager);
     ASSERT_EQ(status, ovms::StatusCode::OK);
     EXPECT_EQ(def.getMediapipeGraphConfig().getInitialQueueSize(), 4);
@@ -4055,7 +4062,8 @@ TEST(MediapipeGraphQueueSizeDirective, AutoValue) {
     std::string pbtxt = makePbtxtWithDirective("# OVMS_GRAPH_QUEUE_MAX_SIZE: AUTO");
     ovms::MediapipeGraphConfig mgc;
     DummyMediapipeGraphDefinition def("test", mgc, pbtxt);
-    ovms::ModelManager manager;
+    ovms::ExecutionEngine executionEngine;
+    ovms::ModelManager manager(executionEngine);
     auto status = def.validate(manager);
     ASSERT_EQ(status, ovms::StatusCode::OK);
     int queueSize = def.getMediapipeGraphConfig().getInitialQueueSize();
@@ -4071,7 +4079,8 @@ TEST(MediapipeGraphQueueSizeDirective, ZeroDisablesQueue) {
     std::string pbtxt = makePbtxtWithDirective("# OVMS_GRAPH_QUEUE_MAX_SIZE: 0");
     ovms::MediapipeGraphConfig mgc;
     DummyMediapipeGraphDefinition def("test", mgc, pbtxt);
-    ovms::ModelManager manager;
+    ovms::ExecutionEngine executionEngine;
+    ovms::ModelManager manager(executionEngine);
     auto status = def.validate(manager);
     ASSERT_EQ(status, ovms::StatusCode::OK);
     EXPECT_EQ(def.getMediapipeGraphConfig().getInitialQueueSize(), 0);
@@ -4083,7 +4092,8 @@ TEST(MediapipeGraphQueueSizeDirective, NegativeValueRejected) {
     std::string pbtxt = makePbtxtWithDirective("# OVMS_GRAPH_QUEUE_MAX_SIZE: -1");
     ovms::MediapipeGraphConfig mgc;
     DummyMediapipeGraphDefinition def("test", mgc, pbtxt);
-    ovms::ModelManager manager;
+    ovms::ExecutionEngine executionEngine;
+    ovms::ModelManager manager(executionEngine);
     auto status = def.validate(manager);
     EXPECT_EQ(status, ovms::StatusCode::MEDIAPIPE_GRAPH_CONFIG_FILE_INVALID);
 }
@@ -4097,7 +4107,8 @@ TEST(MediapipeGraphQueueSizeDirective, ExceedsHardwareThreads) {
     std::string pbtxt = makePbtxtWithDirective("# OVMS_GRAPH_QUEUE_MAX_SIZE: " + std::to_string(oversized));
     ovms::MediapipeGraphConfig mgc;
     DummyMediapipeGraphDefinition def("test", mgc, pbtxt);
-    ovms::ModelManager manager;
+    ovms::ExecutionEngine executionEngine;
+    ovms::ModelManager manager(executionEngine);
     auto status = def.validate(manager);
     // Queue size is clamped to hardware_concurrency with a warning, not rejected
     EXPECT_EQ(status, ovms::StatusCode::OK);
@@ -4109,7 +4120,8 @@ TEST(MediapipeGraphQueueSizeDirective, InvalidStringRejected) {
     std::string pbtxt = makePbtxtWithDirective("# OVMS_GRAPH_QUEUE_MAX_SIZE: INVALID");
     ovms::MediapipeGraphConfig mgc;
     DummyMediapipeGraphDefinition def("test", mgc, pbtxt);
-    ovms::ModelManager manager;
+    ovms::ExecutionEngine executionEngine;
+    ovms::ModelManager manager(executionEngine);
     auto status = def.validate(manager);
     EXPECT_EQ(status, ovms::StatusCode::MEDIAPIPE_GRAPH_CONFIG_FILE_INVALID);
 }
@@ -4136,7 +4148,8 @@ node: {
 )";
     ovms::MediapipeGraphConfig mgc;
     DummyMediapipeGraphDefinition def("test", mgc, PYTHON_LOOPBACK_PBTXT);
-    ovms::ModelManager manager;
+    ovms::ExecutionEngine executionEngine;
+    ovms::ModelManager manager(executionEngine);
     auto status = def.validate(manager);
     EXPECT_EQ(status, ovms::StatusCode::MEDIAPIPE_GRAPH_CONFIG_FILE_INVALID);
 }
@@ -4163,7 +4176,8 @@ node: {
 )";
     ovms::MediapipeGraphConfig mgc;
     DummyMediapipeGraphDefinition def("test", mgc, PYTHON_LOOPBACK_AUTO_PBTXT);
-    ovms::ModelManager manager;
+    ovms::ExecutionEngine executionEngine;
+    ovms::ModelManager manager(executionEngine);
     auto status = def.validate(manager);
     EXPECT_EQ(status, ovms::StatusCode::MEDIAPIPE_GRAPH_CONFIG_FILE_INVALID);
 }
@@ -4183,7 +4197,8 @@ node: {
 )";
     ovms::MediapipeGraphConfig mgc;
     DummyMediapipeGraphDefinition def("test", mgc, PYTHON_NO_LOOPBACK_PBTXT);
-    ovms::ModelManager manager;
+    ovms::ExecutionEngine executionEngine;
+    ovms::ModelManager manager(executionEngine);
     auto status = def.validate(manager);
     // resolveGraphQueueSize should pass; later stages may fail (calculator not registered)
     // but it should NOT be MEDIAPIPE_GRAPH_CONFIG_FILE_INVALID from our check
@@ -4211,7 +4226,8 @@ node: {
 )";
     ovms::MediapipeGraphConfig mgc;
     DummyMediapipeGraphDefinition def("test", mgc, PYTHON_LOOPBACK_DISABLED_PBTXT);
-    ovms::ModelManager manager;
+    ovms::ExecutionEngine executionEngine;
+    ovms::ModelManager manager(executionEngine);
     auto status = def.validate(manager);
     // Queue is disabled so the LOOPBACK check should not trigger
     EXPECT_NE(status, ovms::StatusCode::MEDIAPIPE_GRAPH_CONFIG_FILE_INVALID);
@@ -4222,7 +4238,8 @@ TEST(MediapipeGraphQueueSizeDirective, EnvVarOVMS_GRAPH_QUEUE_OFF_DisablesPool) 
     ovms::MediapipeGraphConfig mgc;
     SetEnvironmentVar("OVMS_GRAPH_QUEUE_OFF", "1");
     DummyMediapipeGraphDefinition def("test", mgc, pbtxt);
-    ovms::ModelManager manager;
+    ovms::ExecutionEngine executionEngine;
+    ovms::ModelManager manager(executionEngine);
     auto status = def.validate(manager);
     UnSetEnvironmentVar("OVMS_GRAPH_QUEUE_OFF");
     ASSERT_EQ(status, ovms::StatusCode::OK);
@@ -4234,7 +4251,8 @@ TEST(MediapipeGraphQueueSizeDirective, EnvVarOVMS_GRAPH_QUEUE_OFF_NotSetDoesNotD
     std::string pbtxt = makePbtxtWithDirective("# OVMS_GRAPH_QUEUE_MAX_SIZE: AUTO");
     ovms::MediapipeGraphConfig mgc;
     DummyMediapipeGraphDefinition def("test", mgc, pbtxt);
-    ovms::ModelManager manager;
+    ovms::ExecutionEngine executionEngine;
+    ovms::ModelManager manager(executionEngine);
     auto status = def.validate(manager);
     ASSERT_EQ(status, ovms::StatusCode::OK);
     EXPECT_GT(def.getMediapipeGraphConfig().getInitialQueueSize(), 0);
@@ -4274,7 +4292,8 @@ node: {
 )";
     ovms::MediapipeGraphConfig mgc;
     DummyMediapipeGraphDefinition def("test", mgc, LLM_WITHOUT_EXEC_CTX_PBTXT);
-    ovms::ModelManager manager;
+    ovms::ExecutionEngine executionEngine;
+    ovms::ModelManager manager(executionEngine);
     def.validate(manager);
     EXPECT_EQ(def.getMediapipeGraphConfig().getInitialQueueSize(), 4);
 }
@@ -4314,7 +4333,8 @@ node: {
 )";
     ovms::MediapipeGraphConfig mgc;
     DummyMediapipeGraphDefinition def("test", mgc, LLM_WITH_EXEC_CTX_PBTXT);
-    ovms::ModelManager manager;
+    ovms::ExecutionEngine executionEngine;
+    ovms::ModelManager manager(executionEngine);
     def.validate(manager);
     // Queue should remain enabled when execution context side packet is present
     EXPECT_EQ(def.getMediapipeGraphConfig().getInitialQueueSize(), 4);
@@ -4549,8 +4569,9 @@ TEST(MediapipeIdleUnloadGuard, CreateDefinitionLazyLoad) {
     ovms::MediapipeGraphConfig mgc{"unloadedGraph", "", ""};
     mgc.setIdleUnloadTimeoutSeconds(10);
     StubMetricProvider metrics;
-    ovms::MediapipeFactory factory(nullptr);
-    ovms::ModelManager manager;
+    ovms::ExecutionEngine executionEngine;
+    ovms::MediapipeFactory factory(executionEngine);
+    ovms::ModelManager manager(executionEngine);
 
     auto status = factory.createDefinition("unloadedGraph", mgc, metrics, manager, true);
     ASSERT_EQ(status, ovms::StatusCode::OK);
@@ -4563,8 +4584,9 @@ TEST(MediapipeIdleUnloadGuard, CreateDefinitionLazyLoad) {
 TEST(MediapipeIdleUnloadGuard, CreateDefinitionLazyLoadRejectsDuplicate) {
     ovms::MediapipeGraphConfig mgc{"dupGraph", "", ""};
     StubMetricProvider metrics;
-    ovms::MediapipeFactory factory(nullptr);
-    ovms::ModelManager manager;
+    ovms::ExecutionEngine executionEngine;
+    ovms::MediapipeFactory factory(executionEngine);
+    ovms::ModelManager manager(executionEngine);
 
     auto status1 = factory.createDefinition("dupGraph", mgc, metrics, manager, true);
     ASSERT_EQ(status1, ovms::StatusCode::OK);
@@ -4818,4 +4840,24 @@ TEST(MediapipeGraphMetricsProvider, LegacyLlmNodeRegistersNoLlmMetrics) {
     const std::string scrape = metrics.registry.collect();
     EXPECT_THAT(scrape, Not(HasSubstr(METRIC_NAME_LLM_PROMPT_TOKENS)));
     EXPECT_THAT(scrape, Not(HasSubstr(METRIC_NAME_KV_CACHE_UTILIZATION)));
+}
+
+TEST(MediapipeGraphConfigExecutionPriority, ParsedFromConfigAndChangeRequiresReload) {
+    auto parse = [](const char* json, ovms::MediapipeGraphConfig& config) {
+        config.setRootDirectoryPath(std::filesystem::temp_directory_path().string() + ovms::FileSystem::getOsSeparator());
+        rapidjson::Document doc;
+        doc.Parse(json);
+        return config.parseNode(doc);
+    };
+    ovms::MediapipeGraphConfig defaultPriority;
+    ASSERT_EQ(parse(R"({"name": "llm", "base_path": "llm"})", defaultPriority), ovms::StatusCode::OK);
+    EXPECT_EQ(defaultPriority.getExecutionPriority(), 5);
+
+    ovms::MediapipeGraphConfig highPriority;
+    ASSERT_EQ(parse(R"({"name": "llm", "base_path": "llm", "execution_priority": 10})", highPriority), ovms::StatusCode::OK);
+    EXPECT_EQ(highPriority.getExecutionPriority(), 10);
+    EXPECT_TRUE(defaultPriority.isReloadRequired(highPriority));
+
+    ovms::MediapipeGraphConfig invalid;
+    EXPECT_EQ(parse(R"({"name": "llm", "base_path": "llm", "execution_priority": "high"})", invalid), ovms::StatusCode::JSON_INVALID);
 }

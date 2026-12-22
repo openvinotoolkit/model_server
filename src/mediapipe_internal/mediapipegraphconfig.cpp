@@ -71,6 +71,11 @@ bool MediapipeGraphConfig::isReloadRequired(const MediapipeGraphConfig& rhs) con
         SPDLOG_DEBUG("MediapipeGraphConfig {} reload required due to subconfigPath mismatch", this->graphName);
         return true;
     }
+    // Servables capture priority at initialization, so a change needs fresh servables.
+    if (this->executionPriority != rhs.executionPriority) {
+        SPDLOG_DEBUG("MediapipeGraphConfig {} reload required due to execution priority mismatch", this->graphName);
+        return true;
+    }
     // Checking if graph pbtxt has been modified
     if (currentGraphPbTxtMD5 != "") {
         std::string newGraphPbTxtMD5 = FileSystem::getFileMD5(rhs.graphPath);
@@ -133,6 +138,14 @@ Status MediapipeGraphConfig::parseNode(const rapidjson::Value& v) {
             this->setGroupName(this->getGraphName());
         }
         SPDLOG_DEBUG("Mediapipe graph {} group_name set to {}", this->getGraphName(), this->getGroupName());
+        if (v.HasMember("execution_priority")) {
+            if (!v["execution_priority"].IsInt()) {
+                SPDLOG_ERROR("execution_priority must be an integer for mediapipe graph: {}", this->getGraphName());
+                return StatusCode::JSON_INVALID;
+            }
+            this->setExecutionPriority(v["execution_priority"].GetInt());
+        }
+        SPDLOG_DEBUG("Mediapipe graph {} execution_priority set to {}", this->getGraphName(), this->getExecutionPriority());
     } catch (std::logic_error& e) {
         SPDLOG_DEBUG("Relative path error: {}", e.what());
         return StatusCode::INTERNAL_ERROR;

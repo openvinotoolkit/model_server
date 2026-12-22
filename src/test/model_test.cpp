@@ -28,6 +28,7 @@
 
 class ModelDefaultVersions : public ::testing::Test {
 protected:
+    ovms::ExecutionEngine executionEngine;
     std::unique_ptr<ov::Core> ieCore;
     void SetUp() {
         ieCore = std::make_unique<ov::Core>();
@@ -38,14 +39,14 @@ protected:
 };
 
 TEST_F(ModelDefaultVersions, DefaultVersionNullWhenNoVersionAdded) {
-    MockModelWithInstancesJustChangingStates mockModel;
+    MockModelWithInstancesJustChangingStates mockModel(executionEngine);
     std::shared_ptr<ovms::ModelInstance> defaultInstance;
     defaultInstance = mockModel.getDefaultModelInstance();
     EXPECT_EQ(nullptr, defaultInstance);
 }
 
 TEST_F(ModelDefaultVersions, DefaultVersionNullWhenVersionRetired) {
-    MockModelWithInstancesJustChangingStates mockModel;
+    MockModelWithInstancesJustChangingStates mockModel(executionEngine);
     std::shared_ptr<ovms::model_versions_t> versionsToChange = std::make_shared<ovms::model_versions_t>();
     std::shared_ptr<ovms::model_versions_t> versionsFailed = std::make_shared<ovms::model_versions_t>();
     versionsToChange->push_back(1);
@@ -60,7 +61,7 @@ TEST_F(ModelDefaultVersions, DefaultVersionNullWhenVersionRetired) {
 }
 
 TEST_F(ModelDefaultVersions, DefaultVersionShouldReturnValidWhen1Added) {
-    MockModelWithInstancesJustChangingStates mockModel;
+    MockModelWithInstancesJustChangingStates mockModel(executionEngine);
     std::shared_ptr<ovms::model_versions_t> versionsToChange = std::make_shared<ovms::model_versions_t>();
     std::shared_ptr<ovms::model_versions_t> versionsFailed = std::make_shared<ovms::model_versions_t>();
     versionsToChange->push_back(1);
@@ -75,7 +76,7 @@ TEST_F(ModelDefaultVersions, DefaultVersionShouldReturnValidWhen1Added) {
 }
 
 TEST_F(ModelDefaultVersions, DefaultVersionShouldReturnHighest) {
-    MockModelWithInstancesJustChangingStates mockModel;
+    MockModelWithInstancesJustChangingStates mockModel(executionEngine);
     std::shared_ptr<ovms::model_versions_t> versionsToChange = std::make_shared<ovms::model_versions_t>();
     std::shared_ptr<ovms::model_versions_t> versionsFailed = std::make_shared<ovms::model_versions_t>();
     versionsToChange->push_back(1);
@@ -94,7 +95,7 @@ TEST_F(ModelDefaultVersions, DefaultVersionShouldReturnHighest) {
 }
 
 TEST_F(ModelDefaultVersions, DefaultVersionShouldReturnHighestNonRetired) {
-    MockModelWithInstancesJustChangingStates mockModel;
+    MockModelWithInstancesJustChangingStates mockModel(executionEngine);
     std::shared_ptr<ovms::model_versions_t> versionsToChange = std::make_shared<ovms::model_versions_t>();
     std::shared_ptr<ovms::model_versions_t> versionsFailed = std::make_shared<ovms::model_versions_t>();
     versionsToChange->push_back(1);
@@ -119,7 +120,7 @@ TEST_F(ModelDefaultVersions, DefaultVersionShouldReturnHighestNonRetired) {
 }
 
 TEST_F(ModelDefaultVersions, DefaultVersionShouldReturnHighestWhenVersionReloaded) {
-    MockModelWithInstancesJustChangingStates mockModel;
+    MockModelWithInstancesJustChangingStates mockModel(executionEngine);
     std::shared_ptr<ovms::model_versions_t> versionsToChange = std::make_shared<ovms::model_versions_t>();
     std::shared_ptr<ovms::model_versions_t> versionsFailed = std::make_shared<ovms::model_versions_t>();
     versionsToChange->push_back(1);

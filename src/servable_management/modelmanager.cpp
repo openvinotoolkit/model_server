@@ -78,16 +78,16 @@ const std::string DEFAULT_MODEL_CACHE_DIRECTORY = "c:\\Intel\\openvino_cache";
 #elif __linux__
 const std::string DEFAULT_MODEL_CACHE_DIRECTORY = "/opt/cache";
 #endif
-ModelManager::ModelManager(const std::string& modelCacheDirectory, MetricRegistry* registry, PythonBackend* pythonBackend) :
+ModelManager::ModelManager(ExecutionEngine& executionEngine, const std::string& modelCacheDirectory, MetricRegistry* registry) :
     loadingQueue(std::make_unique<ServableLoadingQueue>()),
 #if (MEDIAPIPE_DISABLE == 0)
-    mediapipeFactory(std::make_unique<MediapipeRuntimeApi>(pythonBackend)),
+    mediapipeFactory(std::make_unique<MediapipeRuntimeApi>(executionEngine)),
 #endif
     waitForModelLoadedTimeoutMs(DEFAULT_WAIT_FOR_MODEL_LOADED_TIMEOUT_MS),
     metricConfig(std::make_unique<MetricConfig>()),
     modelCacheDirectory(modelCacheDirectory),
     metricRegistry(registry),
-    pythonBackend(pythonBackend) {
+    executionEngine(executionEngine) {
     this->ieCore = std::make_unique<ov::Core>();
     loadingQueue->start([this](ServableLoadingTask& task) -> Status {
         switch (task.type) {
@@ -330,6 +330,9 @@ Status ModelManager::startFromConfig() {
         status = ModelManager::validateUserSettingsInSingleModelCliGraphStart(config.getModelSettings());
         if (!status.ok())
             return status;
+        if (config.getModelSettings().executionPriority.has_value()) {
+            mpConfig.setExecutionPriority(config.getModelSettings().executionPriority.value());
+        }
 
         status = loadMetricsFromCLI(config);
         if (!status.ok())
@@ -377,6 +380,9 @@ Status ModelManager::startFromConfig() {
 
     ModelConfig& modelConfig = it->second;
     modelConfig.setDisableInputCountValidation(config.disableInputCountValidation());
+    if (config.getModelSettings().executionPriority.has_value()) {
+        modelConfig.setExecutionPriority(config.getModelSettings().executionPriority.value());
+    }
 
     status = modelConfig.parsePluginConfig(config.pluginConfig(), modelConfig.getPluginConfig());
     if (!status.ok()) {
@@ -511,7 +517,7 @@ bool ModelManager::CheckStartFromGraph(std::string inputPath, MediapipeGraphConf
 }
 
 Status ModelManager::validateUserSettingsInSingleModelCliGraphStart(const ModelsSettingsImpl& modelsSettings) {
-    static const std::vector<std::string> allowedUserSettings = {"model_name", "model_path", "plugin_config"};
+    static const std::vector<std::string> allowedUserSettings = {"model_name", "model_path", "plugin_config", "execution_priority"};
     std::vector<std::string> usedButDisallowedUserSettings;
     for (const std::string& userSetting : modelsSettings.userSetSingleModelArguments) {
         bool isAllowed = false;
@@ -1291,7 +1297,7 @@ void ModelManager::getVersionsToChange(
 }
 
 std::shared_ptr<Model> ModelManager::modelFactory(const std::string& name) {
-    return std::make_shared<Model>(name);
+    return std::make_shared<Model>(name, executionEngine);
 }
 
 std::shared_ptr<ovms::Model> ModelManager::getModelIfExistCreateElse(const std::string& modelName) {

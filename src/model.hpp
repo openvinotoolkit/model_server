@@ -34,6 +34,7 @@ class Core;
 }
 
 namespace ovms {
+struct ExecutionEngine;
 class FileSystem;
 class ModelInstance;
 struct NotifyReceiver;
@@ -107,14 +108,17 @@ protected:
      */
     std::string customLoaderName;
 
+    ExecutionEngine& executionEngine;
+
 public:
     /**
      * @brief Constructor
      */
-    Model(const std::string& name) :
+    Model(const std::string& name, ExecutionEngine& executionEngine) :
         name(name),
         defaultVersion(0),
-        subscriptionManager(std::string("model: ") + name) {}
+        subscriptionManager(std::string("model: ") + name),
+        executionEngine(executionEngine) {}
 
     /**
      * @brief Destroy the Model object

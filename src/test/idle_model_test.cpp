@@ -124,6 +124,7 @@ TEST_F(IdleModelManagementTest, SleepingModelSelectedAsDefaultVersion) {
 
 class ModelInstanceSleepTest : public ::testing::Test {
 protected:
+    ovms::ExecutionEngine executionEngine;
     std::unique_ptr<ov::Core> ieCore;
     void SetUp() override {
         ieCore = std::make_unique<ov::Core>();
@@ -131,7 +132,7 @@ protected:
 };
 
 TEST_F(ModelInstanceSleepTest, LazyLoadThenWakeUp) {
-    ModelInstance instance("dummy", 1, *ieCore);
+    ModelInstance instance("dummy", 1, *ieCore, executionEngine);
     ASSERT_EQ(instance.loadModel(DUMMY_MODEL_CONFIG, true), StatusCode::OK);
     EXPECT_EQ(instance.getStatus().getState(), ModelVersionState::SLEEPING);
 
@@ -141,7 +142,7 @@ TEST_F(ModelInstanceSleepTest, LazyLoadThenWakeUp) {
 }
 
 TEST_F(ModelInstanceSleepTest, WakeUpThenPutToSleep) {
-    ModelInstance instance("dummy", 1, *ieCore);
+    ModelInstance instance("dummy", 1, *ieCore, executionEngine);
     ASSERT_EQ(instance.loadModel(DUMMY_MODEL_CONFIG, true), StatusCode::OK);
     ASSERT_TRUE(instance.wakeUpIfSleeping().ok());
     EXPECT_EQ(instance.getStatus().getState(), ModelVersionState::AVAILABLE);
@@ -156,7 +157,7 @@ TEST_F(ModelInstanceSleepTest, WakeUpWithInvalidPathFails) {
     badConfig.setBasePath(nonexistentPath);
     badConfig.setLocalPath(nonexistentPath);
 
-    ModelInstance instance("dummy", 1, *ieCore);
+    ModelInstance instance("dummy", 1, *ieCore, executionEngine);
     ASSERT_EQ(instance.loadModel(badConfig, true), StatusCode::OK);
     EXPECT_EQ(instance.getStatus().getState(), ModelVersionState::SLEEPING);
 
@@ -171,7 +172,7 @@ TEST_F(ModelInstanceSleepTest, WakeUpWithInvalidPathFails) {
 }
 
 TEST_F(ModelInstanceSleepTest, WakeUpIfAlreadyAvailableIsNoop) {
-    ModelInstance instance("dummy", 1, *ieCore);
+    ModelInstance instance("dummy", 1, *ieCore, executionEngine);
     ASSERT_EQ(instance.loadModel(DUMMY_MODEL_CONFIG, true), StatusCode::OK);
     ASSERT_TRUE(instance.wakeUpIfSleeping().ok());
     EXPECT_EQ(instance.getStatus().getState(), ModelVersionState::AVAILABLE);
@@ -182,7 +183,7 @@ TEST_F(ModelInstanceSleepTest, WakeUpIfAlreadyAvailableIsNoop) {
 
 TEST_F(ModelInstanceSleepTest, WakeUpReportsLoadingStatusWhileReloadInProgress) {
     SKIP_AND_EXIT_IF_NOT_RUNNING_ALL_IDLE("wakeUpIfSleeping() never sets LOADING before reloading");
-    ModelInstance instance("dummy", 1, *ieCore);
+    ModelInstance instance("dummy", 1, *ieCore, executionEngine);
     ASSERT_EQ(instance.loadModel(DUMMY_MODEL_CONFIG, true), StatusCode::OK);
     ASSERT_EQ(instance.getStatus().getState(), ModelVersionState::SLEEPING);
 
@@ -208,7 +209,7 @@ TEST_F(ModelInstanceSleepTest, WakeUpReportsLoadingStatusWhileReloadInProgress) 
 }
 
 TEST_F(ModelInstanceSleepTest, WakeUpOnRetiredModelReturnsError) {
-    ModelInstance instance("dummy", 1, *ieCore);
+    ModelInstance instance("dummy", 1, *ieCore, executionEngine);
     ASSERT_EQ(instance.loadModel(DUMMY_MODEL_CONFIG, true), StatusCode::OK);
     instance.retireModel();
     EXPECT_EQ(instance.getStatus().getState(), ModelVersionState::END);
@@ -219,7 +220,7 @@ TEST_F(ModelInstanceSleepTest, WakeUpOnRetiredModelReturnsError) {
 }
 
 TEST_F(ModelInstanceSleepTest, ConcurrentWakeUpAllSucceed) {
-    ModelInstance instance("dummy", 1, *ieCore);
+    ModelInstance instance("dummy", 1, *ieCore, executionEngine);
     ASSERT_EQ(instance.loadModel(DUMMY_MODEL_CONFIG, true), StatusCode::OK);
 
     constexpr int numThreads = 20;
@@ -250,7 +251,7 @@ TEST_F(ModelInstanceSleepTest, ConcurrentWakeUpAllSucceed) {
 }
 
 TEST_F(ModelInstanceSleepTest, RetireThenWakeUpReturnsError) {
-    ModelInstance instance("dummy", 1, *ieCore);
+    ModelInstance instance("dummy", 1, *ieCore, executionEngine);
     ASSERT_EQ(instance.loadModel(DUMMY_MODEL_CONFIG, true), StatusCode::OK);
     ASSERT_TRUE(instance.wakeUpIfSleeping().ok());
     EXPECT_EQ(instance.getStatus().getState(), ModelVersionState::AVAILABLE);
@@ -264,7 +265,7 @@ TEST_F(ModelInstanceSleepTest, RetireThenWakeUpReturnsError) {
 }
 
 TEST_F(ModelInstanceSleepTest, ConcurrentWakeUpAndPutToSleep) {
-    ModelInstance instance("dummy", 1, *ieCore);
+    ModelInstance instance("dummy", 1, *ieCore, executionEngine);
     ASSERT_EQ(instance.loadModel(DUMMY_MODEL_CONFIG, true), StatusCode::OK);
     ASSERT_EQ(instance.getStatus().getState(), ModelVersionState::SLEEPING);
 

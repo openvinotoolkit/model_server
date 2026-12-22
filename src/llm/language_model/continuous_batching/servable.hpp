@@ -30,6 +30,10 @@ class LLMMetricReporter;
 struct ContinuousBatchingServableExecutionContext : public GenAiServableExecutionContext {
     ov::genai::GenerationHandle generationHandle;
     bool completedMetricsRecorded = false;
+
+    void releaseExecutionAdmission() {
+        executionAdmission.release();
+    }
 };
 
 struct ContinuousBatchingServableProperties : public GenAiServableProperties {

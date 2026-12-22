@@ -245,6 +245,7 @@ ovms_cc_library(
         ":node_initializer",
         ":mediapipe_utils",
         ":side_packet_builder",
+        "//src:execution_engine",
         "//src:mediapipe_executor_interface",
         "//src:libovms_graph_metadata",
         "//src:libovms_single_version_servable_definition",
