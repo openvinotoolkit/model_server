@@ -22,6 +22,7 @@
 #include <stdexcept>
 #include <set>
 #include <string>
+#include <string_view>
 #include <string.h>
 #include <utility>
 #include <vector>
@@ -888,15 +889,22 @@ absl::Status OpenAIResponsesHandler::parseResponsesPart(std::optional<uint32_t> 
         return thinkingStatus;
     }
 
-    // logprobs: bool; optional - defaults to false
+    // logprobs is an OVMS extension; OpenAI requests it through include.
     it = doc.FindMember("logprobs");
     if (it != doc.MemberEnd() && !it->value.IsNull()) {
         if (!it->value.IsBool())
             return absl::InvalidArgumentError("logprobs accepts values true or false");
         request.logprobschat = it->value.GetBool();
     }
-    if (request.logprobschat && request.stream) {
-        return absl::InvalidArgumentError("logprobs are not supported in streaming mode.");
+    it = doc.FindMember("include");
+    if (it != doc.MemberEnd() && !it->value.IsNull()) {
+        if (!it->value.IsArray())
+            return absl::InvalidArgumentError("include must be an array");
+        // Other include values are ignored.
+        for (const auto& item : it->value.GetArray()) {
+            if (item.IsString() && std::string_view(item.GetString(), item.GetStringLength()) == "message.output_text.logprobs")
+                request.logprobschat = true;
+        }
     }
 
     auto toolsStatus = parseTools();
@@ -1044,7 +1052,7 @@ void OpenAIResponsesHandler::serializeCommonResponseParameters(Writer<StringBuff
 
 void OpenAIResponsesHandler::serializeResponseObject(Writer<StringBuffer>& writer, const std::string& responseId, int64_t createdAt,
     const std::string& status, const std::string& fullOutputText, bool includeUsage,
-    const std::optional<std::string>& incompleteReason, const std::optional<std::string>& errorMessage, ResponsesErrorCode errorCode) const {
+    const std::optional<std::string>& incompleteReason, const std::optional<std::string>& errorMessage, ResponsesErrorCode errorCode) {
     serializeCommonResponseParameters(writer, responseId, createdAt, status, incompleteReason, errorMessage, errorCode);
 
     writer.String("output");
@@ -1087,7 +1095,7 @@ void OpenAIResponsesHandler::serializeResponseObject(Writer<StringBuffer>& write
         writer.String(status.c_str());
         writer.String("content");
         writer.StartArray();
-        serializeTextPart(writer, fullOutputText);
+        serializeTextPart(writer, fullOutputText, request.logprobschat ? &responsesState.logprobs : nullptr);
         writer.EndArray();
         writer.EndObject();
     };
@@ -1154,13 +1162,19 @@ void OpenAIResponsesHandler::serializeOutputItem(Writer<StringBuffer>& writer, c
     writer.String("content");
     writer.StartArray();
     if (status != "in_progress") {
-        serializeTextPart(writer, text);
+        serializeTextPart(writer, text, request.logprobschat ? &responsesState.logprobs : nullptr);
     }
     writer.EndArray();
     writer.EndObject();
 }
 
-void OpenAIResponsesHandler::serializeTextPart(Writer<StringBuffer>& writer, const std::string& text) {
+void OpenAIResponsesHandler::writeLogprobs(Writer<StringBuffer>& writer, const std::vector<TokenLogprob>& logprobs) {
+    Document doc;
+    Value values = serializeTokenLogprobs(logprobs, doc.GetAllocator());
+    values.Accept(writer);
+}
+
+void OpenAIResponsesHandler::serializeTextPart(Writer<StringBuffer>& writer, const std::string& text, const std::vector<TokenLogprob>* logprobs) {
     writer.StartObject();
     writer.String("type");
     writer.String("output_text");
@@ -1169,11 +1183,16 @@ void OpenAIResponsesHandler::serializeTextPart(Writer<StringBuffer>& writer, con
     writer.String("annotations");
     writer.StartArray();
     writer.EndArray();
+    if (logprobs) {
+        writer.String("logprobs");
+        writeLogprobs(writer, *logprobs);
+    }
     writer.EndObject();
 }
 
 std::string OpenAIResponsesHandler::serializeUnaryResponseImpl(const std::vector<ParsedOutput>& parsedOutputs,
-    ov::genai::GenerationFinishReason finishReason) const {
+    const std::vector<std::vector<TokenLogprob>>& logprobs,
+    ov::genai::GenerationFinishReason finishReason) {
     const bool isIncomplete = (finishReason == ov::genai::GenerationFinishReason::LENGTH);
     const std::string responseStatus = isIncomplete ? "incomplete" : "completed";
     const auto createdAt = std::chrono::duration_cast<std::chrono::seconds>(created.time_since_epoch()).count();
@@ -1247,7 +1266,8 @@ std::string OpenAIResponsesHandler::serializeUnaryResponseImpl(const std::vector
             writer.String(responseStatus.c_str());
             writer.String("content");
             writer.StartArray();
-            serializeTextPart(writer, parsedOutput.content);
+            const auto* choiceLogprobs = static_cast<size_t>(outputIndex) < logprobs.size() ? &logprobs[outputIndex] : nullptr;
+            serializeTextPart(writer, parsedOutput.content, choiceLogprobs);
             writer.EndArray();
             writer.EndObject();
         }
@@ -1284,19 +1304,21 @@ std::string OpenAIResponsesHandler::serializeUnaryResponse(
     ov::genai::GenerationFinishReason finishReason) {
     OVMS_PROFILE_FUNCTION();
     ParsedOutput parsedOutput = parsedOutputFromDeltas(deltas);
-    return serializeUnaryResponseImpl({std::move(parsedOutput)}, finishReason);
+    return serializeUnaryResponseImpl({std::move(parsedOutput)}, {}, finishReason);
 }
 
 std::string OpenAIResponsesHandler::serializeUnaryResponse(
     const std::vector<std::vector<Delta>>& allDeltas,
     const std::vector<ov::genai::GenerationFinishReason>& finishReasons,
-    const std::vector<UnaryChoiceLogprobs>& /*logprobData*/) {
+    const std::vector<UnaryChoiceLogprobs>& logprobData) {
     OVMS_PROFILE_FUNCTION();
-    // Responses API does not expose logprobs; logprobData is intentionally unused.
     std::vector<ParsedOutput> parsedOutputs;
+    std::vector<std::vector<TokenLogprob>> logprobs;
     parsedOutputs.reserve(allDeltas.size());
-    for (const auto& deltas : allDeltas) {
-        parsedOutputs.push_back(parsedOutputFromDeltas(deltas));
+    for (size_t i = 0; i < allDeltas.size(); ++i) {
+        parsedOutputs.push_back(parsedOutputFromDeltas(allDeltas[i]));
+        if (request.logprobschat && i < logprobData.size())
+            logprobs.push_back(toTokenLogprobs(logprobData[i]));
     }
     const ov::genai::GenerationFinishReason finishReason = [&]() {
         for (const auto& fr : finishReasons) {
@@ -1306,7 +1328,7 @@ std::string OpenAIResponsesHandler::serializeUnaryResponse(
         }
         return finishReasons.empty() ? ov::genai::GenerationFinishReason::STOP : finishReasons[0];
     }();
-    return serializeUnaryResponseImpl(parsedOutputs, finishReason);
+    return serializeUnaryResponseImpl(parsedOutputs, logprobs, finishReason);
 }
 
 // --- Streaming event building blocks ---
@@ -1362,14 +1384,17 @@ std::string OpenAIResponsesHandler::serializeContentPartAddedEvent(const std::st
     return buffer.GetString();
 }
 
-std::string OpenAIResponsesHandler::serializeOutputTextDeltaEvent(const std::string& outputItemId, const std::string& delta, uint64_t outputIndex) {
+std::string OpenAIResponsesHandler::serializeOutputTextDeltaEvent(const std::string& outputItemId, const ContentDelta& delta, uint64_t outputIndex) {
     StringBuffer buffer;
     Writer<StringBuffer> writer(buffer);
     writeEventHeader(writer, "response.output_text.delta");
     writeContentLocation(writer, outputItemId, outputIndex);
     writer.String("delta");
-    writer.String(delta.c_str());
-    // TODO: logprobs not supported
+    writer.String(delta.text.c_str());
+    if (request.logprobschat) {
+        writer.String("logprobs");
+        writeLogprobs(writer, delta.logprobs);
+    }
     writer.EndObject();
     return buffer.GetString();
 }
@@ -1381,7 +1406,10 @@ std::string OpenAIResponsesHandler::serializeOutputTextDoneEvent(const std::stri
     writeContentLocation(writer, outputItemId, outputIndex);
     writer.String("text");
     writer.String(responsesState.outputText.c_str());
-    // TODO: logprobs not supported
+    if (request.logprobschat) {
+        writer.String("logprobs");
+        writeLogprobs(writer, responsesState.logprobs);
+    }
     writer.EndObject();
     return buffer.GetString();
 }
@@ -1392,7 +1420,7 @@ std::string OpenAIResponsesHandler::serializeContentPartDoneEvent(const std::str
     writeEventHeader(writer, "response.content_part.done");
     writeContentLocation(writer, outputItemId, outputIndex);
     writer.String("part");
-    serializeTextPart(writer, responsesState.outputText);
+    serializeTextPart(writer, responsesState.outputText, request.logprobschat ? &responsesState.logprobs : nullptr);
     writer.EndObject();
     return buffer.GetString();
 }
@@ -1651,7 +1679,9 @@ void OpenAIResponsesHandler::appendReasoningDeltaEvents(const ReasoningDelta& d,
 }
 
 void OpenAIResponsesHandler::appendContentDeltaEvents(const ContentDelta& d, std::vector<std::string>& events, const std::string& outputItemId, const std::string& reasoningItemId) {
-    if (d.text.empty()) {
+    // Text-less deltas only carry logprobs of tokens adding no text (e.g. a final special token);
+    // they belong to an already started message.
+    if (d.text.empty() && (d.logprobs.empty() || !responsesState.messageInitialized)) {
         return;
     }
     if (responsesState.reasoningInitialized && !responsesState.reasoningCompleted) {
@@ -1668,7 +1698,9 @@ void OpenAIResponsesHandler::appendContentDeltaEvents(const ContentDelta& d, std
         responsesState.messageInitialized = true;
     }
     responsesState.outputText += d.text;
-    events.emplace_back(serializeOutputTextDeltaEvent(outputItemId, d.text, msgIdx));
+    if (request.logprobschat)
+        responsesState.logprobs.insert(responsesState.logprobs.end(), d.logprobs.begin(), d.logprobs.end());
+    events.emplace_back(serializeOutputTextDeltaEvent(outputItemId, d, msgIdx));
 }
 
 void OpenAIResponsesHandler::appendToolCallDeltaEvents(const ToolCallDelta& d, std::vector<std::string>& events, const std::string& reasoningItemId) {

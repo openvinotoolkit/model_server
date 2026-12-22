@@ -491,7 +491,14 @@ absl::Status GenAiServable::preparePartialResponse(std::shared_ptr<GenAiServable
 
     // OVMSTextStreamer::write() fires the callback for each flush event, pushing
     // Documents into executionContext->deltaChannel.
-    executionContext->textStreamer->write(generationOutput.generated_ids);
+    const auto* generationOptions = executionContext->getTokenGenerationOptions();
+    if (generationOptions != nullptr && generationOptions->returnLogprobs) {
+        if (generationOutput.generated_ids.size() != generationOutput.generated_log_probs.size())
+            return absl::InternalError("Generated token and logprob counts differ");
+        executionContext->textStreamer->write(generationOutput.generated_ids, generationOutput.generated_log_probs);
+    } else {
+        executionContext->textStreamer->write(generationOutput.generated_ids);
+    }
     if (executionContext->textStreamer->hadParserError()) {
         return absl::InternalError(executionContext->textStreamer->parserErrorMessage());
     }
@@ -689,6 +696,15 @@ absl::Status prepareLegacyPartialResponse(std::shared_ptr<GenAiServableExecution
         executionContext->sendLoopbackSignal = false;
     }
     return absl::OkStatus();
+}
+
+absl::Status LegacyServableBase::validateInputCompatibility(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
+    // Legacy pipelines stream through a token-only callback, so logprobs cannot be streamed.
+    // TODO: Investigate possibility to support non-CB servables
+    const auto* generationOptions = executionContext->getTokenGenerationOptions();
+    if (generationOptions != nullptr && generationOptions->returnLogprobs && executionContext->apiHandler->isStream())
+        return absl::InvalidArgumentError("logprobs are not supported in streaming mode.");
+    return GenAiServable::validateInputCompatibility(executionContext);
 }
 
 absl::Status LegacyServableBase::preparePartialResponse(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {

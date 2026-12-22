@@ -26,12 +26,17 @@ namespace ovms {
 class OpenAIChatCompletionsHandler : public OpenAITextGenerationHandler {
     bool toolCallsDetectedInStream = false;  // tracks whether tool calls were detected in any streaming chunk
     size_t processedTokens = 0;              // tracks overall number of tokens processed by the pipeline (echo-aware)
+    // TODO: This is completions-only member, so it shall be moved as API refactor splits completions and chat completions handlers.
+    size_t streamedTextBytes = 0;
 
     absl::Status parseCompletionsPart();
     absl::Status parseChatCompletionsPart(std::optional<uint32_t> maxTokensLimit, std::optional<std::string> allowedLocalMediaPath, std::optional<std::vector<std::string>> allowedMediaDomains);
 
     // Builds the "delta" object of a streaming chat-completions chunk from a typed Delta variant.
     static Value serializeDeltaValue(const Delta& delta, Document::AllocatorType& allocator);
+    // Builds the endpoint-specific "logprobs" object of a choice. textOffsetBase is the number of
+    // bytes of choice text preceding the text covered by logprobs (Completions only).
+    Value serializeChoiceLogprobs(const std::vector<TokenLogprob>& logprobs, size_t textOffsetBase, Document::AllocatorType& allocator);
 
 public:
     using OpenAITextGenerationHandler::OpenAITextGenerationHandler;  // Inherit constructors

@@ -80,6 +80,40 @@ TEST_F(Hermes3OutputParserTest, ParseToolCallOutputWithSingleToolCall) {
     }
 }
 
+TEST_F(Hermes3OutputParserTest, StreamingLogprobsCoverContentAndToolCallTokens) {
+    const std::string input = "Let me check.<tool_call>{\"name\": \"example_tool\", \"arguments\": {\"arg1\": \"value1\"}}</tool_call>";
+    const auto generatedTensor = hermes3Tokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
+    const std::vector<int64_t> ids(generatedTensor.data<int64_t>(), generatedTensor.data<int64_t>() + generatedTensor.get_size());
+    std::vector<float> scores;
+    for (size_t i = 0; i < ids.size(); ++i)
+        scores.push_back(-0.01f * static_cast<float>(i + 1));
+
+    outputParserWithRegularToolParsing->resetStreamingState();
+    std::vector<TokenLogprob> emittedLogprobs;
+    bool toolCallCarriedLogprobs = false;
+    auto callback = [&](Delta delta, bool) {
+        if (const auto* deltaLogprobs = getDeltaLogprobs(delta)) {
+            toolCallCarriedLogprobs |= std::holds_alternative<ToolCallDelta>(delta) && !deltaLogprobs->empty();
+            emittedLogprobs.insert(emittedLogprobs.end(), deltaLogprobs->begin(), deltaLogprobs->end());
+        }
+        return ov::genai::StreamingStatus::RUNNING;
+    };
+    // Non-owning: the parser is owned by the fixture and outlives the streamer.
+    auto parserPtr = std::shared_ptr<OutputParser>(outputParserWithRegularToolParsing.get(), [](OutputParser*) {});
+    OVMSTextStreamer streamer(*hermes3Tokenizer, parserPtr, true, std::move(callback),
+        ov::AnyMap{{ov::genai::skip_special_tokens.name(), false}});
+    for (size_t i = 0; i < ids.size(); ++i)
+        ASSERT_EQ(streamer.write(std::vector<int64_t>{ids[i]}, std::vector<float>{scores[i]}), ov::genai::StreamingStatus::RUNNING);
+    streamer.end();
+
+    ASSERT_EQ(emittedLogprobs.size(), ids.size());
+    for (size_t i = 0; i < ids.size(); ++i) {
+        EXPECT_EQ(emittedLogprobs[i].tokenId, ids[i]);
+        EXPECT_FLOAT_EQ(emittedLogprobs[i].logprob, scores[i]);
+    }
+    EXPECT_TRUE(toolCallCarriedLogprobs);
+}
+
 TEST_F(Hermes3OutputParserTest, ParseToolCallOutputWithNoToolsInTheRequest) {
     std::string inputWithProperClosure = "<tool_call>{\"name\": \"example_tool\", \"arguments\": {\"arg1\": \"value1\", \"arg2\": 42}}</tool_call>";
     std::string inputWithImproperClosure = "<tool_call>{\"name\": \"example_tool\", \"arguments\": {\"arg1\": \"value1\", \"arg2\": 42}}";

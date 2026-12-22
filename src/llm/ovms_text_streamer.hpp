@@ -19,6 +19,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <openvino/genai/text_streamer.hpp>
@@ -26,6 +27,35 @@
 #include "io_processing/output_parser.hpp"
 
 namespace ovms {
+
+// Decode state of tokens cached by OVMSTextStreamer. Element i of every buffer describes
+// the i-th cached token. Logprobs are either absent for all tokens or present for each one.
+class GeneratedTokensBuffer {
+public:
+    // The first token with a logprob enables logprobs for the lifetime of the buffer.
+    // Callers must provide logprobs for either all tokens or none.
+    void push(int64_t tokenId, std::optional<float> logprob);
+    // Decoded text length of the whole buffer after the last token; -1 marks incomplete UTF-8.
+    void setLastDecodedLength(int64_t decodedLength);
+    // Keeps the first `index` tokens and returns the remaining ones.
+    GeneratedTokensBuffer splitAt(size_t index);
+    void clear();
+
+    bool empty() const { return tokenIds.empty(); }
+    size_t size() const { return tokenIds.size(); }
+    bool hasLogprobs() const { return logprobs.has_value(); }
+    const std::vector<int64_t>& getTokenIds() const { return tokenIds; }
+    const std::vector<int64_t>& getDecodedLengths() const { return decodedLengths; }
+    std::optional<float> logprob(size_t index) const;
+    // Number of leading tokens up to and including the token whose decoded text first reaches
+    // textLength. Tokens adding no text after it are excluded; returns 0 for textLength 0.
+    size_t countThrough(size_t textLength) const;
+
+private:
+    std::vector<int64_t> tokenIds;
+    std::vector<int64_t> decodedLengths;
+    std::optional<std::vector<float>> logprobs;
+};
 
 // OVMSTextStreamer is the bridge between the OpenVINO GenAI token generator and OutputParser.
 // It is responsible for decoding raw token IDs into text and delivering correctly framed
@@ -57,8 +87,9 @@ namespace ovms {
 // input — including the mandatory final call on end().
 //
 // Inherits ov::genai::TextStreamer to reuse its protected decode-loop state
-// (m_tokenizer, m_tokens_cache, m_decoded_lengths, m_printed_len,
-// m_additional_detokenization_params). write(int64_t) and end() are fully overridden;
+// (m_tokenizer, m_printed_len, m_additional_detokenization_params). Token-aligned state
+// is kept in m_buffer instead of the base m_tokens_cache/m_decoded_lengths, so logprobs
+// stay paired with their tokens. write(int64_t) and end() are fully overridden;
 // the no-op callback passed at construction is never invoked.
 class OVMSTextStreamer : public ov::genai::TextStreamer {
 public:
@@ -82,6 +113,7 @@ public:
 
     ov::genai::StreamingStatus write(int64_t token) override;
     ov::genai::StreamingStatus write(const std::vector<int64_t>& tokens) override;
+    ov::genai::StreamingStatus write(const std::vector<int64_t>& tokens, const std::vector<float>& logprobs);
     void end() override;
 
     // True when the output parser threw during a flush.
@@ -91,6 +123,9 @@ public:
     const std::string& parserErrorMessage() const { return m_parser_error_message; }
 
 private:
+    GeneratedTokensBuffer m_buffer;
+    // Logprobs of flushed tokens not yet attached to an emitted delta (e.g. while the output parser buffers text).
+    std::vector<TokenLogprob> m_unattached_logprobs;
     std::shared_ptr<OutputParser> m_output_parser;
     bool m_tools_available;
     Callback m_callback;
@@ -108,15 +143,25 @@ private:
     void apply_decode_params(bool decode_special_tokens);
 
     // Flushes pending cache and switches decode mode; returns a status if the token was consumed as a phase-start token.
-    std::optional<ov::genai::StreamingStatus> handle_decoding_params_change(int64_t token);
+    std::optional<ov::genai::StreamingStatus> handle_decoding_params_change(int64_t token, std::optional<float> logprob);
+
+    // Clears the buffer; logprobs of tokens not flushed yet are kept in m_unattached_logprobs.
+    void reset_buffer(const std::string& buffer_text);
 
     // Like write() but with immediate_flush=true skips the delay buffer and flushes the token's contribution right away.
-    ov::genai::StreamingStatus write(int64_t token, bool immediate_flush);
+    ov::genai::StreamingStatus write(int64_t token, bool immediate_flush, std::optional<float> logprob);
 
+    // buffer_text is the decoded text of the whole m_buffer; the emitted chunk is
+    // buffer_text[m_printed_len, chunk_end).
     ov::genai::StreamingStatus flush_chunk(
-        const std::string& text,
-        size_t print_until,
+        const std::string& buffer_text,
+        size_t chunk_end,
         ov::genai::GenerationFinishReason finish_reason);
+
+    std::vector<TokenLogprob> collect_chunk_logprobs(const std::string& buffer_text, size_t chunk_end, bool include_all_tokens) const;
+    std::vector<TokenLogprob> create_group_logprobs(size_t groupBegin, size_t groupEnd,
+        std::string_view groupText, size_t byteOffset) const;
+    std::vector<std::string> recover_group_token_bytes(size_t groupBegin, size_t groupEnd, std::string_view groupText) const;
 
     // All token IDs received by write() in order, used for end() trace logging.
     std::vector<int64_t> m_all_tokens;
