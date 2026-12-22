@@ -2095,6 +2095,7 @@ cc_test(
                 "test/llm/llmtemplate_test.cpp",
                 "test/llm/chat_template_end_to_end_jinja_test.cpp",
                 "test/multi_part_parser_drogon_test.cpp",
+                "test/http_disconnection_callback_test.cpp",
         ],
     data = [
         "test/add_two_inputs_model/1/add.xml",
