@@ -38,7 +38,7 @@ OpusAudioCodec::OpusAudioCodec(uint32_t sampleRate, size_t channels) :
     channels_(channels),
     encoder_(nullptr, destroyEncoder),
     decoder_(nullptr, destroyDecoder) {
-    if (sampleRate != SampleRate || channels == 0 || channels > 2) {
+    if (sampleRate != SampleRate || channels == 0 || channels > MaxChannels) {
         throw std::invalid_argument("Only mono or stereo 48 kHz Opus is supported");
     }
 

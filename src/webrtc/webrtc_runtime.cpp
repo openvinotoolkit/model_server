@@ -255,11 +255,11 @@ void registerDataChannelCallback(ovms::WebRtcPeerConnection& connection,
             id = state->nextChannelId++;
             state->channels.emplace(id, channel);
         }
-        configureDataChannel(weak, channel, id);
         state->invoke([&] {
             if (state->callbacks.data_channel)
                 state->callbacks.data_channel(state->context, id, channel->label().c_str());
         });
+        configureDataChannel(weak, channel, id);
     });
 }
 }  // namespace

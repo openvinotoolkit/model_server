@@ -41,10 +41,26 @@ namespace ovms {
 
 namespace {
 constexpr uint32_t kOutboundAudioSsrc = 1;
-constexpr std::array<std::string_view, 1> kSupportedAudioCodecs{"opus"};
+constexpr uint8_t kOpusChannels = static_cast<uint8_t>(OpusAudioCodec::MaxChannels);
+constexpr uint64_t kOutboundDebugLogPacketInterval = 50;
+constexpr uint32_t kMillisecondsPerSecond = 1000;
+constexpr char kAudioMediaType[] = "audio";
+constexpr char kAudioStreamName[] = "ovms";
+constexpr char kAudioTrackName[] = "ovms-audio";
+enum class AudioCodec : uint8_t {
+    Opus,
+};
 enum class AudioPayloadType : uint8_t {
     Opus = 111,
 };
+
+constexpr std::string_view audioCodecName(AudioCodec codec) {
+    switch (codec) {
+    case AudioCodec::Opus:
+        return "opus";
+    }
+    return "unknown";
+}
 
 void onTrackOpen(const std::shared_ptr<rtc::Track>& track, std::function<void()> callback) {
     const auto reported = std::make_shared<std::atomic<bool>>(false);
@@ -58,7 +74,7 @@ void onTrackOpen(const std::shared_ptr<rtc::Track>& track, std::function<void()>
 }
 
 struct NegotiatedAudioCodec {
-    std::string name;
+    AudioCodec codec;
     uint8_t payloadType;
     uint32_t clockRate;
     uint8_t channels;
@@ -66,6 +82,8 @@ struct NegotiatedAudioCodec {
 
 std::optional<NegotiatedAudioCodec> findNegotiatedAudioCodec(const rtc::Description::Media& description) {
     for (const int payloadType : description.payloadTypes()) {
+        if (!description.hasPayloadType(payloadType))
+            continue;
         const auto* rtpMap = description.rtpMap(payloadType);
         if (rtpMap == nullptr) {
             continue;
@@ -74,15 +92,14 @@ std::optional<NegotiatedAudioCodec> findNegotiatedAudioCodec(const rtc::Descript
         std::transform(codecName.begin(), codecName.end(), codecName.begin(), [](unsigned char character) {
             return static_cast<char>(std::tolower(character));
         });
-        if (std::find(kSupportedAudioCodecs.begin(), kSupportedAudioCodecs.end(), codecName) ==
-            kSupportedAudioCodecs.end()) {
+        if (codecName != audioCodecName(AudioCodec::Opus)) {
             continue;
         }
-        uint8_t channels = 1;
+        uint8_t channels = static_cast<uint8_t>(OpusAudioCodec::Channels);
         if (!rtpMap->encParams.empty()) {
             channels = static_cast<uint8_t>(std::stoi(rtpMap->encParams));
         }
-        return NegotiatedAudioCodec{codecName, static_cast<uint8_t>(payloadType),
+        return NegotiatedAudioCodec{AudioCodec::Opus, static_cast<uint8_t>(payloadType),
             static_cast<uint32_t>(rtpMap->clockRate), channels};
     }
     return std::nullopt;
@@ -95,7 +112,7 @@ void validateRemoteAudioCodecs(const rtc::Description& description) {
         if (mediaDescription == nullptr)
             continue;
         const auto& audio = **mediaDescription;
-        if (audio.type() != "audio" || audio.isRemoved() ||
+        if (audio.type() != kAudioMediaType || audio.isRemoved() ||
             audio.direction() == rtc::Description::Direction::Inactive) {
             continue;
         }
@@ -116,7 +133,7 @@ std::shared_ptr<rtc::RtpDepacketizer> createOpusDepacketizer(uint32_t clockRate)
 
 std::string utcTimestamp() {
     const auto now = std::chrono::system_clock::now();
-    const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()) % 1000;
+    const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()) % kMillisecondsPerSecond;
     const std::time_t time = std::chrono::system_clock::to_time_t(now);
     std::tm utcTime{};
     gmtime_r(&time, &utcTime);
@@ -163,7 +180,7 @@ struct WebRtcPeerConnection::TrackState {
     AudioTrackOpenCallback localTrackOpenCallback;
     uint64_t outboundPacketNumber = 0;
     std::shared_ptr<rtc::RtpPacketizationConfig> outboundConfig;
-    std::string outboundCodecName;
+    AudioCodec outboundCodec = AudioCodec::Opus;
     uint8_t outboundPayloadType = 0;
     uint32_t outboundClockRate = 0;
     uint8_t outboundChannels = 0;
@@ -188,7 +205,7 @@ struct WebRtcPeerConnection::TrackState {
             SPDLOG_LOGGER_TRACE(webrtc_logger,
                 "Inbound audio packet: codec={}, payload_type={}, clock_rate={}, channels={}, bytes={}, "
                 "rtp_timestamp={}, timestamp_seconds={}",
-                codec.name, codec.payloadType, codec.clockRate, codec.channels, data.size(), info.timestamp,
+                audioCodecName(codec.codec), codec.payloadType, codec.clockRate, codec.channels, data.size(), info.timestamp,
                 info.timestampSeconds ? info.timestampSeconds->count() : -1);
             if (callback)
                 callback(std::move(data), info);
@@ -332,7 +349,7 @@ void WebRtcPeerConnection::close() {
 void WebRtcPeerConnection::TrackState::configureRemoteAudioTrack(
     const std::shared_ptr<WebRtcPeerConnection::TrackState>& tracks,
     const std::shared_ptr<rtc::Track>& track) {
-    if (track->description().type() != "audio") {
+    if (track->description().type() != kAudioMediaType) {
         SPDLOG_LOGGER_DEBUG(webrtc_logger, "Ignoring non-audio track, mid: {}", track->mid());
         return;
     }
@@ -340,6 +357,21 @@ void WebRtcPeerConnection::TrackState::configureRemoteAudioTrack(
     auto trackDescription = track->description();
     SPDLOG_LOGGER_DEBUG(webrtc_logger, "Negotiated remote audio track: mid={}, type={}, description:\n{}",
         track->mid(), trackDescription.type(), std::string(trackDescription));
+
+    for (const int payloadType : trackDescription.payloadTypes()) {
+        if (!trackDescription.hasPayloadType(payloadType))
+            continue;
+        const auto* rtpMap = trackDescription.rtpMap(payloadType);
+        if (rtpMap == nullptr)
+            continue;
+        std::string codecName = rtpMap->format;
+        std::transform(codecName.begin(), codecName.end(), codecName.begin(), [](unsigned char character) {
+            return static_cast<char>(std::tolower(character));
+        });
+        if (codecName != audioCodecName(AudioCodec::Opus))
+            trackDescription.removeRtpMap(payloadType);
+    }
+    track->setDescription(trackDescription);
 
     const auto negotiatedCodec = findNegotiatedAudioCodec(trackDescription);
     const auto midExtensionId = findOutboundMidExtensionId(trackDescription);
@@ -349,7 +381,7 @@ void WebRtcPeerConnection::TrackState::configureRemoteAudioTrack(
     }
     SPDLOG_LOGGER_DEBUG(webrtc_logger,
         "negotiated_audio_codec={} payload_type={} clock_rate={} channels={} mid_extension_id={}",
-        negotiatedCodec->name, negotiatedCodec->payloadType, negotiatedCodec->clockRate, negotiatedCodec->channels,
+        audioCodecName(negotiatedCodec->codec), negotiatedCodec->payloadType, negotiatedCodec->clockRate, negotiatedCodec->channels,
         midExtensionId ? std::to_string(*midExtensionId) : "unavailable");
 
     AudioTrackCallback trackCallback;
@@ -374,7 +406,7 @@ void WebRtcPeerConnection::TrackState::configureRemoteAudioTrack(
     if (packetizationConfig) {
         std::lock_guard<std::mutex> lock(tracks->mutex);
         tracks->outboundConfig = packetizationConfig;
-        tracks->outboundCodecName = negotiatedCodec->name;
+        tracks->outboundCodec = negotiatedCodec->codec;
         tracks->outboundPayloadType = negotiatedCodec->payloadType;
         tracks->outboundClockRate = negotiatedCodec->clockRate;
         tracks->outboundChannels = negotiatedCodec->channels;
@@ -414,19 +446,19 @@ void WebRtcPeerConnection::configureAudioTrackCallbacks() {
 void WebRtcPeerConnection::addAudioTrack(rtc::Description::Direction direction) {
     SPDLOG_LOGGER_DEBUG(webrtc_logger, "Adding local audio track, direction: {}", static_cast<int>(direction));
     constexpr uint8_t opusPayloadType = static_cast<uint8_t>(AudioPayloadType::Opus);
-    rtc::Description::Audio audio("audio", direction);
+    rtc::Description::Audio audio(kAudioMediaType, direction);
     audio.addOpusCodec(opusPayloadType);
-    audio.addSSRC(kOutboundAudioSsrc, "ovms-audio", "ovms-audio", "ovms-audio");
+    audio.addSSRC(kOutboundAudioSsrc, kAudioTrackName, kAudioTrackName, kAudioTrackName);
     auto track = peerConnection_->addTrack(audio);
     auto packetizationConfig = std::make_shared<rtc::RtpPacketizationConfig>(
-        kOutboundAudioSsrc, "ovms", opusPayloadType, OpusAudioCodec::SampleRate);
+        kOutboundAudioSsrc, kAudioStreamName, opusPayloadType, OpusAudioCodec::SampleRate);
     auto packetizer = std::make_shared<rtc::OpusRtpPacketizer>(std::move(packetizationConfig));
     if (direction == rtc::Description::Direction::RecvOnly || direction == rtc::Description::Direction::SendRecv) {
         auto depacketizer = std::make_shared<rtc::OpusRtpDepacketizer>(OpusAudioCodec::SampleRate);
         depacketizer->addToChain(std::move(packetizer));
         track->setMediaHandler(depacketizer);
         TrackState::forwardAudioFrames(tracks_, track,
-            {"opus", opusPayloadType, OpusAudioCodec::SampleRate, 2});
+            {AudioCodec::Opus, opusPayloadType, OpusAudioCodec::SampleRate, kOpusChannels});
     } else {
         track->setMediaHandler(packetizer);
     }
@@ -434,6 +466,11 @@ void WebRtcPeerConnection::addAudioTrack(rtc::Description::Direction direction) 
     {
         std::lock_guard<std::mutex> lock(tracks_->mutex);
         tracks_->audioTrack = track;
+        tracks_->outboundConfig = packetizationConfig;
+        tracks_->outboundCodec = AudioCodec::Opus;
+        tracks_->outboundPayloadType = opusPayloadType;
+        tracks_->outboundClockRate = OpusAudioCodec::SampleRate;
+        tracks_->outboundChannels = kOpusChannels;
         callback = tracks_->localTrackOpenCallback;
     }
     if (callback) {
@@ -460,7 +497,7 @@ void WebRtcPeerConnection::createAnswer() {
 struct OutboundFrameState {
     std::shared_ptr<rtc::Track> track;
     std::shared_ptr<rtc::RtpPacketizationConfig> packetizationConfig;
-    std::string codecName;
+    AudioCodec codec;
     uint8_t payloadType;
     uint32_t clockRate;
     uint8_t channels;
@@ -488,9 +525,9 @@ std::optional<OutboundFrameState> WebRtcPeerConnection::TrackState::prepareOutbo
         return std::nullopt;
     }
     const uint64_t packetNumber = ++tracks->outboundPacketNumber;
-    if (tracks->outboundCodecName == "opus" && tracks->outboundClockRate == OpusAudioCodec::SampleRate)
+    if (tracks->outboundCodec == AudioCodec::Opus && tracks->outboundClockRate == OpusAudioCodec::SampleRate)
         info.payloadType = tracks->outboundPayloadType;
-    return OutboundFrameState{track, tracks->outboundConfig, tracks->outboundCodecName,
+    return OutboundFrameState{track, tracks->outboundConfig, tracks->outboundCodec,
         tracks->outboundPayloadType, tracks->outboundClockRate, tracks->outboundChannels, packetNumber};
 }
 
@@ -503,14 +540,14 @@ void logOutboundFrame(const OutboundFrameState& state, const rtc::binary& data, 
         SPDLOG_LOGGER_TRACE(webrtc_logger,
             "Outbound audio packet: utc_timestamp={}, send_packet_number={}, codec={}, payload_type={}, clock_rate={}, channels={}, "
             "ssrc={}, bytes={}, hex={}, rtp_timestamp={}, timestamp_seconds={}",
-            utcTimestamp(), state.packetNumber, state.codecName, info.payloadType, state.clockRate, state.channels,
+            utcTimestamp(), state.packetNumber, audioCodecName(state.codec), info.payloadType, state.clockRate, state.channels,
             kOutboundAudioSsrc, data.size(), hexPayload.str(), info.timestamp,
             info.timestampSeconds ? info.timestampSeconds->count() : -1);
     }
-    if (state.packetizationConfig && state.packetNumber % 50 == 0) {
+    if (state.packetizationConfig && state.packetNumber % kOutboundDebugLogPacketInterval == 0) {
         SPDLOG_LOGGER_DEBUG(webrtc_logger,
             "outbound_rtp_pre_srtp: codec={} payload_type={} clock_rate={} channels={} ssrc={} sequence={} timestamp={} payload_bytes={}",
-            state.codecName, state.payloadType, state.clockRate, state.channels,
+            audioCodecName(state.codec), state.payloadType, state.clockRate, state.channels,
             state.packetizationConfig->ssrc, state.packetizationConfig->sequenceNumber,
             state.packetizationConfig->timestamp, data.size());
     }

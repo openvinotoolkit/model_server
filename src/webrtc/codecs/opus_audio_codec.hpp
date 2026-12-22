@@ -28,7 +28,9 @@ class OpusAudioCodec {
 public:
     static constexpr uint32_t SampleRate = 48000;
     static constexpr size_t Channels = 1;
-    static constexpr size_t FrameSamples = 960;
+    static constexpr size_t MaxChannels = 2;
+    static constexpr size_t FrameDurationMs = 20;
+    static constexpr size_t FrameSamples = SampleRate * FrameDurationMs / 1000;
     static constexpr size_t MaxEncodedPacketSize = 4000;
 
     OpusAudioCodec(uint32_t sampleRate, size_t channels);
