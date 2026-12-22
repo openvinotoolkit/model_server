@@ -202,7 +202,7 @@ Status OciDownloader::downloadModel() {
                     } else if (tokenJson.contains("access_token") && tokenJson["access_token"].is_string()) {
                         bearerToken = tokenJson["access_token"].get<std::string>();
                     }
-                } catch (const nlohmann::json::exception& error) {
+                } catch (const nlohmann::json::exception&) {
                     return Status(StatusCode::INTERNAL_ERROR, "Failed to parse OCI registry token");
                 }
                 manifestStatus = fetchOciManifest(manifestUrl, bearerToken, manifestBody, manifestHeaders, manifestHttpCode);
