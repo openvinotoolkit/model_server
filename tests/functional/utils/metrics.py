@@ -21,6 +21,8 @@ from typing import Optional
 import requests
 from prometheus_client.parser import text_string_to_metric_families
 
+from tests.functional.object_model.test_environment import TestEnvironment
+
 
 class MetricsSnapshot:
 
@@ -59,7 +61,8 @@ class MetricsSnapshot:
 
 class OvmsMetricsClient:
 
-    def __init__(self, port: int, host: str = "localhost", timeout: float = 5):
+    def __init__(self, port: int, host: Optional[str] = None, timeout: float = 5):
+        host = host or TestEnvironment.get_server_address()
         # Avoid waiting for a refused IPv6 connection on Windows.
         host = "127.0.0.1" if host == "localhost" else host
         self.url = f"http://{host}:{port}/metrics"

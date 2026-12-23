@@ -41,7 +41,7 @@ class GraphMetric:
     ACCEPTED = "ovms_requests_accepted"
     RESPONSES = "ovms_responses"
     PROCESSING_TIME = "ovms_graph_processing_time_us"
-    UNARY = (ACCEPTED, RESPONSES, PROCESSING_TIME)
+    REQUEST = (ACCEPTED, RESPONSES, PROCESSING_TIME)
 
 
 class LLMMetric:
