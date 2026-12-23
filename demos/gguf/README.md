@@ -35,6 +35,7 @@ docker run -d --rm ${GPU_ARGS} --user $(id -u):$(id -g) -p 8000:8000 -v ${HOME}/
     --model_repository_path /models/ \
     --source_model prism-ml/Ternary-Bonsai-2-27B-gguf \
     --gguf_filename Ternary-Bonsai-2-27B-PQ2_0.gguf \
+    --mmproj_filename Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf \
     --model_name prism-ml/Ternary-Bonsai-2-27B
 ```
 :::
@@ -47,6 +48,7 @@ ovms --rest_port 8000 ^
   --model_repository_path C:\models ^
   --source_model prism-ml/Ternary-Bonsai-2-27B-gguf ^
   --gguf_filename Ternary-Bonsai-2-27B-PQ2_0.gguf ^
+  --mmproj_filename Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf ^
   --model_name prism-ml/Ternary-Bonsai-2-27B
 ```
 :::
@@ -86,5 +88,15 @@ Example response would be:
   }
 }
 ```
+
+Since the projector was loaded with `--mmproj_filename`, the model also accepts images:
+
+```text
+curl http://localhost:8000/v1/chat/completions -s -H "Content-Type: application/json" \
+  -d '{"model": "prism-ml/Ternary-Bonsai-2-27B", "stream":false, "max_tokens": 100, "messages": [{"role": "user", "content": [{"type": "text", "text": "Describe what is on the picture."}, {"type": "image_url", "image_url": {"url": "https://raw.githubusercontent.com/openvinotoolkit/model_server/main/demos/common/static/images/zebra.jpeg"}}]}]}' \
+| jq .
+```
+
+> **NOTE:** When using a local `graph.pbtxt`, the projector path can be set with `mmproj_path` in `LLMCalculatorOptions`. If it is not set and `pipeline_type: VLM` is specified, a single `*mmproj*.gguf` file located next to the model file is detected automatically.
 
 > **NOTE:** Model downloading feature is described in depth in separate documentation page: [Pulling HuggingFaces Models](../../docs/pull_hf_models.md).
