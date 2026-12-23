@@ -491,9 +491,10 @@ TEST_F(TestLoadModelWithRemoteTensorFactoriesSucceeds, CheckIfLoadingSucceedsFor
     EXPECT_EQ(status, ovms::StatusCode::OK) << status.string();
 }
 
-TEST_F(TestLoadModelWithRemoteTensorFactoriesSucceeds, UsesResolvedAutomaticDevice) {
-    this->config.setTargetDevice("");
-    this->config.setResolvedTargetDevice("NONEXISTENT_DEVICE");
+TEST_F(TestLoadModel, UsesResolvedAutomaticDeviceEvenWhenCompilationFails) {
+    auto config = DUMMY_MODEL_CONFIG;
+    config.setTargetDevice("");
+    config.setResolvedTargetDevice("NONEXISTENT_DEVICE");
     ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
     const auto status = modelInstance.loadModel(config);
     EXPECT_EQ(status, ovms::StatusCode::CANNOT_COMPILE_MODEL_INTO_TARGET_DEVICE) << status.string();

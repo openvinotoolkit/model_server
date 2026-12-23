@@ -1174,8 +1174,8 @@ TEST_F(ModelManager, ModelVersionFailedReloadReportsFailedStatus) {
     ASSERT_EQ(manager.reloadModelWithVersions(config), ovms::StatusCode::CANNOT_COMPILE_MODEL_INTO_TARGET_DEVICE);
 }
 
-TEST_F(ModelManager, ResolvesAutomaticDeviceOnceAndKeepsIt) {
-    DummyModelDirectoryStructure modelDirectory("ResolvesAutomaticDeviceOnceAndKeepsIt");
+TEST_F(ModelManager, ResolvesAutomaticDeviceForInstance) {
+    DummyModelDirectoryStructure modelDirectory("ResolvesAutomaticDeviceForInstance");
     modelDirectory.addVersion(1, true);
     ovms::ModelConfig config;
     config.setBasePath(getGenericFullPathForTmp("/tmp/" + modelDirectory.name));
@@ -1187,12 +1187,24 @@ TEST_F(ModelManager, ResolvesAutomaticDeviceOnceAndKeepsIt) {
     const auto instance = manager.findModelInstance(modelDirectory.name, 1);
     ASSERT_NE(instance, nullptr);
     EXPECT_EQ(instance->getTargetDevice(), config.getResolvedTargetDevice());
+}
 
-    ovms::ModelConfig preresolved = config;
-    preresolved.setResolvedTargetDevice("NONEXISTENT_DEVICE");
-    preresolved.setNireq(2);
-    EXPECT_EQ(manager.reloadModelWithVersions(preresolved), ovms::StatusCode::CANNOT_COMPILE_MODEL_INTO_TARGET_DEVICE);
-    EXPECT_EQ(preresolved.getResolvedTargetDevice(), "NONEXISTENT_DEVICE");
+TEST_F(ModelManager, DoesNotReplaceAlreadyResolvedDeviceOnReload) {
+    DummyModelDirectoryStructure modelDirectory("DoesNotReplaceAlreadyResolvedDeviceOnReload");
+    modelDirectory.addVersion(1, true);
+    ovms::ModelConfig config;
+    config.setBasePath(getGenericFullPathForTmp("/tmp/" + modelDirectory.name));
+    config.setName(modelDirectory.name);
+    config.setNireq(1);
+    config.setTargetDevice("CPU");
+    ConstructorEnabledModelManager manager;
+    ASSERT_EQ(manager.reloadModelWithVersions(config), ovms::StatusCode::OK_RELOADED);
+
+    config.setTargetDevice("");
+    config.setResolvedTargetDevice("NONEXISTENT_DEVICE");
+    config.setNireq(2);
+    EXPECT_EQ(manager.reloadModelWithVersions(config), ovms::StatusCode::CANNOT_COMPILE_MODEL_INTO_TARGET_DEVICE);
+    EXPECT_EQ(config.getResolvedTargetDevice(), "NONEXISTENT_DEVICE");
 }
 
 TEST_F(ModelManager, ConfigReloadingWithTwoModelsWithTheSameName) {

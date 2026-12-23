@@ -977,13 +977,23 @@ TEST(ModelConfig, isSingleDeviceUsed) {
     EXPECT_FALSE(config.isSingleDeviceUsed("CPU"));
 }
 
-TEST(ModelConfig, ResolvedAutomaticDeviceDoesNotChangeRequestedConfig) {
+TEST(ModelConfig, ChangeInResolvedAutomaticDeviceDoesNotRequireReload) {
     ovms::ModelConfig original;
     ovms::ModelConfig resolved = original;
     resolved.setResolvedTargetDevice("GPU.1");
     EXPECT_TRUE(resolved.getTargetDevice().empty());
     EXPECT_EQ(resolved.getResolvedTargetDevice(), "GPU.1");
     EXPECT_FALSE(resolved.isReloadRequired(original));
+}
+
+TEST(ModelConfig, ChangingTargetDeviceClearsResolvedDevice) {
+    ovms::ModelConfig config;
+    config.setTargetDevice("CPU");
+    config.setResolvedTargetDevice("CPU");
+    config.setTargetDevice("CPU");
+    EXPECT_EQ(config.getResolvedTargetDevice(), "CPU");
+    config.setTargetDevice("");
+    EXPECT_TRUE(config.getResolvedTargetDevice().empty());
 }
 
 TEST(ModelConfig, shapeConfigurationEqual_SingleInput) {

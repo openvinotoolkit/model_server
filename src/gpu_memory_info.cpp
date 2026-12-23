@@ -14,6 +14,7 @@
 // limitations under the License.
 //*****************************************************************************
 #include "gpu_memory_info_internal.hpp"
+#include "logging.hpp"
 
 #include <algorithm>
 #include <exception>
@@ -42,6 +43,24 @@
 
 namespace ovms {
 namespace {
+std::string describeGpuMemoryEstimate(const GpuMemoryInfo& gpu) {
+    const std::string kind = gpu.sharedMemory ? "shared" : "dedicated";
+    const std::string total = gpu.totalPhysicalBytes ? " of " + std::to_string(*gpu.totalPhysicalBytes) + " bytes total" : "";
+    if (gpu.availablePhysicalBytes)
+        return "estimated free " + kind + " memory: " + std::to_string(*gpu.availablePhysicalBytes) + " bytes" + total;
+    if (gpu.sharedMemoryUpperBoundBytes)
+        return "estimated free " + kind + " memory: at most " + std::to_string(*gpu.sharedMemoryUpperBoundBytes) + " bytes" + total +
+               " (visible cgroup bound; hidden ancestor limits may be lower)";
+    return "estimated free " + kind + " memory unknown" + total + ": " + gpu.reason;
+}
+
+void logGpuMemoryDetails(const GpuMemoryInfo& gpu) {
+    const auto value = [](const std::optional<uint64_t>& bytes) { return bytes ? std::to_string(*bytes) : std::string("n/a"); };
+    SPDLOG_LOGGER_TRACE(modelmanager_logger, "GPU {} memory details: total={} sysman_free={} shared_state_size={} cgroup_remaining={} visible_cgroup_remaining={} shared_upper_bound={} reason={}",
+        gpu.deviceId, value(gpu.totalPhysicalBytes), value(gpu.availablePhysicalBytes), value(gpu.sharedMemoryStateSizeBytes),
+        value(gpu.memoryLimitRemainingBytes), value(gpu.visibleMemoryLimitRemainingBytes), value(gpu.sharedMemoryUpperBoundBytes), gpu.reason);
+}
+
 using Uuid = std::array<uint8_t, 16>;
 
 #ifdef __linux__
@@ -629,6 +648,17 @@ GpuMemoryInfoResult getGpuMemoryInfo(const ov::Core& core) {
         }
     } catch (const std::exception& error) {
         return {GpuMemoryStatus::ERROR, error.what(), {}};
+    }
+}
+
+void logGpuMemoryInfo(const ov::Core& core) {
+    const auto gpuMemory = getGpuMemoryInfo(core);
+    if (gpuMemory.status != GpuMemoryStatus::AVAILABLE) {
+        SPDLOG_LOGGER_WARN(modelmanager_logger, "GPU memory enumeration unavailable: {}", gpuMemory.reason);
+    }
+    for (const auto& gpu : gpuMemory.devices) {
+        SPDLOG_LOGGER_INFO(modelmanager_logger, "GPU {} ({}): {}", gpu.deviceId, gpu.deviceName, describeGpuMemoryEstimate(gpu));
+        logGpuMemoryDetails(gpu);
     }
 }
 }  // namespace ovms

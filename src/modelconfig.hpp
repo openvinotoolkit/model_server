@@ -375,7 +375,10 @@ public:
      * @param target device
      */
     void setTargetDevice(const std::string& targetDevice) {
-        this->targetDevice = targetDevice;
+        if (this->targetDevice != targetDevice) {
+            this->targetDevice = targetDevice;
+            resolvedTargetDevice.clear();
+        }
     }
 
     const std::string& getResolvedTargetDevice() const {

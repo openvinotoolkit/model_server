@@ -22,7 +22,7 @@
 
 #include <level_zero/zes_api.h>
 
-#include "systeminfo.hpp"
+#include "gpu_memory_info.hpp"
 
 namespace ovms {
 namespace detail {

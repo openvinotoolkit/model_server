@@ -27,6 +27,7 @@
 #include "config.hpp"
 #include "profiler.hpp"
 #include "status.hpp"
+#include "gpu_memory_info.hpp"
 #include "systeminfo.hpp"
 #include "tensorinfo.hpp"
 

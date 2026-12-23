@@ -22,6 +22,7 @@
 #include <openvino/runtime/core.hpp>
 
 #include "src/filesystem/filesystem.hpp"
+#include "../gpu_memory_info.hpp"
 #include "../modelinstance.hpp"
 #include "../ov_utils.hpp"
 #include "../systeminfo.hpp"
@@ -355,7 +356,7 @@ TEST(RecommendTargetDevice, NoGpuDevicesReturnsCpu) {
     EXPECT_EQ(ovms::recommendTargetDevice(gpuDevices), "CPU");
 }
 
-TEST(RecommendTargetDevice, DiscoveryFailureFallsBackToCpu) {
+TEST(RecommendTargetDevice, FallsBackToCpuOnlyWhenNoGpuIsDiscovered) {
     ovms::GpuMemoryInfoResult info;
     info.status = ovms::GpuMemoryStatus::ERROR;
     info.reason = "GPU discovery failed";
@@ -418,35 +419,42 @@ TEST(RecommendTargetDevice, MultipleDiscreteGpusWithZeroVramReturnsFirst) {
 }
 
 TEST(RecommendTargetDevice, UnavailableMemoryPreferredOverKnownZero) {
+    constexpr bool discrete = true;
+    constexpr std::nullopt_t unavailableMemory = std::nullopt;
     const std::vector<ovms::GpuDeviceInfo> gpuDevices{
-        {"GPU.0", true, std::nullopt},
-        {"GPU.1", true, 0}};
+        {"GPU.0", discrete, unavailableMemory},
+        {"GPU.1", discrete, 0}};
     EXPECT_EQ(ovms::recommendTargetDevice(gpuDevices), "GPU.0");
     const std::vector<ovms::GpuDeviceInfo> reversed{
-        {"GPU.0", true, 0},
-        {"GPU.1", true, std::nullopt}};
+        {"GPU.0", discrete, 0},
+        {"GPU.1", discrete, unavailableMemory}};
     EXPECT_EQ(ovms::recommendTargetDevice(reversed), "GPU.1");
 }
 
 TEST(RecommendTargetDevice, UnavailableMemoryReturnsFirstDiscreteGpu) {
+    constexpr bool discrete = true;
+    constexpr std::nullopt_t unavailableMemory = std::nullopt;
     const std::vector<ovms::GpuDeviceInfo> gpuDevices{
-        {"GPU.0", true, std::nullopt},
-        {"GPU.1", true, std::nullopt}};
+        {"GPU.0", discrete, unavailableMemory},
+        {"GPU.1", discrete, unavailableMemory}};
     EXPECT_EQ(ovms::recommendTargetDevice(gpuDevices), "GPU.0");
 }
 
 TEST(RecommendTargetDevice, PositiveMemoryPreferredOverUnavailableAndZero) {
+    constexpr bool discrete = true;
+    constexpr std::nullopt_t unavailableMemory = std::nullopt;
     const std::vector<ovms::GpuDeviceInfo> gpuDevices{
-        {"GPU.0", true, 0},
-        {"GPU.1", true, std::nullopt},
-        {"GPU.2", true, 1}};
+        {"GPU.0", discrete, 0},
+        {"GPU.1", discrete, unavailableMemory},
+        {"GPU.2", discrete, 1}};
     EXPECT_EQ(ovms::recommendTargetDevice(gpuDevices), "GPU.2");
 }
 
 TEST(RecommendTargetDevice, UnsignedLargeMemoryValuesCompareCorrectly) {
+    constexpr bool discrete = true;
     const std::vector<ovms::GpuDeviceInfo> gpuDevices{
-        {"GPU.0", true, uint64_t{1} << 63},
-        {"GPU.1", true, 1}};
+        {"GPU.0", discrete, uint64_t{1} << 63},
+        {"GPU.1", discrete, 1}};
     EXPECT_EQ(ovms::recommendTargetDevice(gpuDevices), "GPU.0");
 }
 

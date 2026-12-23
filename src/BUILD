@@ -362,11 +362,20 @@ ovms_cc_library(
 )
 ovms_cc_library(
     name = "libovms_systeminfo",
-    hdrs = ["systeminfo.hpp", "gpu_memory_info_internal.hpp"],
-    srcs = ["systeminfo.cpp", "gpu_memory_info.cpp"],
+    hdrs = ["systeminfo.hpp"],
+    srcs = ["systeminfo.cpp"],
     deps = [
         "libovmslogging",
         "libovmsstatus",
+    ],
+    visibility = ["//visibility:public",],
+)
+ovms_cc_library(
+    name = "libovms_gpu_memory_info",
+    hdrs = ["gpu_memory_info.hpp", "gpu_memory_info_internal.hpp"],
+    srcs = ["gpu_memory_info.cpp"],
+    deps = [
+        "libovmslogging",
         "//third_party:openvino",
         "@level_zero_headers//:headers",
     ],
@@ -1785,6 +1794,7 @@ ovms_cc_library(
             "libovmsshape",
             "libovmsprofiler",
             "libovms_tensorinfo",
+            "libovms_gpu_memory_info",
             "libovms_systeminfo",
     ],
     visibility = ["//visibility:public"],
@@ -2220,6 +2230,8 @@ cc_test(
             "//src/image_utils:image_decoder",
             "//src/image_utils:image_decoder_test_lib",
             "//src:ovms_lib",
+            "//src:libovms_gpu_memory_info",
+            "//src:libovms_systeminfo",
             "//src:module_names",
             "//src:libovms_default_task_detector",
             "//src/filesystem:libovmsfilesystemfactory",

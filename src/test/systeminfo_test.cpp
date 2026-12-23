@@ -62,7 +62,7 @@ using ovms::GpuMemoryStatus;
 
 std::atomic<unsigned int> sysmanInitCalls{0};
 
-ze_result_t ZE_APICALL failingSysmanInit(zes_init_flags_t) {
+ze_result_t ZE_APICALL countingFailingSysmanInit(zes_init_flags_t) {
     ++sysmanInitCalls;
     return ZE_RESULT_ERROR_UNINITIALIZED;
 }
@@ -74,7 +74,7 @@ TEST(SystemInfo, SysmanInitializationIsCachedAcrossThreads) {
     std::vector<std::thread> threads;
     for (size_t index = 0; index < results.size(); ++index) {
         threads.emplace_back([&cache, &results, index] {
-            results[index] = cache.run(failingSysmanInit, 0);
+            results[index] = cache.run(countingFailingSysmanInit, 0);
         });
     }
     for (auto& thread : threads)
@@ -146,7 +146,7 @@ protected:
         return info;
     }
 
-    ovms::GpuMemoryInfoResult collect(std::vector<GpuMemoryInfo> identities = {identity()}) {
+    ovms::GpuMemoryInfoResult collectGpuMemoryFromFakeSysman(std::vector<GpuMemoryInfo> identities = {identity()}) {
         return ovms::detail::collectGpuMemoryInfo(std::move(identities), api);
     }
 
@@ -222,21 +222,21 @@ protected:
 thread_local GpuMemoryInfoTest* GpuMemoryInfoTest::active = nullptr;
 
 TEST_F(GpuMemoryInfoTest, PhysicalCapacityAndLiveFreeBytes) {
-    auto result = collect();
+    auto result = collectGpuMemoryFromFakeSysman();
     ASSERT_EQ(result.status, GpuMemoryStatus::AVAILABLE);
     ASSERT_EQ(result.devices.size(), 1);
     EXPECT_EQ(result.devices[0].totalPhysicalBytes, 1024);
     EXPECT_EQ(result.devices[0].availablePhysicalBytes, 512);
     EXPECT_FALSE(result.devices[0].sharedMemoryStateSizeBytes);
     physical[0].modules[0].free = 0;
-    result = collect();
+    result = collectGpuMemoryFromFakeSysman();
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::AVAILABLE);
     EXPECT_EQ(result.devices[0].availablePhysicalBytes, 0);
 }
 
 TEST_F(GpuMemoryInfoTest, MissingFreeCounterPreservesCapacity) {
     physical[0].modules[0].writeFree = false;
-    const auto result = collect();
+    const auto result = collectGpuMemoryFromFakeSysman();
     ASSERT_EQ(result.devices.size(), 1);
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::UNAVAILABLE);
     EXPECT_EQ(result.devices[0].totalPhysicalBytes, 1024);
@@ -248,7 +248,7 @@ TEST_F(GpuMemoryInfoTest, MapsReorderedMixedCardsByUuid) {
     physical = {PhysicalGpu{2}, PhysicalGpu{1}};
     physical[0].modules[0].location = ZES_MEM_LOC_SYSTEM;
     physical[0].modules[0].free = 128;
-    const auto result = collect({identity(), identity(2, GpuDeviceType::INTEGRATED)});
+    const auto result = collectGpuMemoryFromFakeSysman({identity(), identity(2, GpuDeviceType::INTEGRATED)});
     ASSERT_EQ(result.devices.size(), 2);
     EXPECT_EQ(result.devices[0].deviceId, "GPU.0");
     EXPECT_EQ(result.devices[0].availablePhysicalBytes, 512);
@@ -262,16 +262,16 @@ TEST_F(GpuMemoryInfoTest, MapsReorderedMixedCardsByUuid) {
 TEST_F(GpuMemoryInfoTest, SharedMemoryStateSizeIsReportedOnlyOnSuccess) {
     physical[0].modules[0].location = ZES_MEM_LOC_SYSTEM;
     physical[0].modules[0].stateSize = 0;
-    auto result = collect({identity(1, GpuDeviceType::INTEGRATED)});
+    auto result = collectGpuMemoryFromFakeSysman({identity(1, GpuDeviceType::INTEGRATED)});
     EXPECT_EQ(result.devices[0].sharedMemoryStateSizeBytes, 0);
     physical[0].modules[0].stateResult = ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
-    result = collect({identity(1, GpuDeviceType::INTEGRATED)});
+    result = collectGpuMemoryFromFakeSysman({identity(1, GpuDeviceType::INTEGRATED)});
     EXPECT_FALSE(result.devices[0].sharedMemoryStateSizeBytes);
 }
 
 TEST_F(GpuMemoryInfoTest, FullyFreeDeviceMemoryIsReported) {
     physical[0].modules[0].free = physical[0].modules[0].stateSize;
-    const auto result = collect();
+    const auto result = collectGpuMemoryFromFakeSysman();
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::AVAILABLE);
     EXPECT_EQ(result.devices[0].totalPhysicalBytes, 1024);
     EXPECT_EQ(result.devices[0].availablePhysicalBytes, 768);
@@ -284,22 +284,22 @@ TEST_F(GpuMemoryInfoTest, SharedMemoryIsCappedAtProcessMemoryLimit) {
     api.memoryLimitRemaining = memoryLimitRemaining;
     const auto identities = std::vector<GpuMemoryInfo>{identity(), identity(2, GpuDeviceType::INTEGRATED)};
     memoryLimit = 100;
-    auto result = collect(identities);
+    auto result = collectGpuMemoryFromFakeSysman(identities);
     EXPECT_EQ(result.devices[0].availablePhysicalBytes, 512);
     EXPECT_FALSE(result.devices[0].memoryLimitRemainingBytes);
     EXPECT_EQ(result.devices[1].availablePhysicalBytes, 100);
     EXPECT_EQ(result.devices[1].memoryLimitRemainingBytes, 100);
     EXPECT_EQ(result.devices[1].sharedMemoryStateSizeBytes, 256);
     memoryLimit = 4096;
-    EXPECT_EQ(collect(identities).devices[1].availablePhysicalBytes, 512);
+    EXPECT_EQ(collectGpuMemoryFromFakeSysman(identities).devices[1].availablePhysicalBytes, 512);
     memoryLimit.reset();
-    result = collect(identities);
+    result = collectGpuMemoryFromFakeSysman(identities);
     EXPECT_EQ(result.devices[1].availablePhysicalBytes, 512);
     EXPECT_FALSE(result.devices[1].memoryLimitRemainingBytes);
     api.memoryLimitRemaining = []() -> ovms::detail::MemoryLimit { return {}; };
-    EXPECT_FALSE(collect(identities).devices[1].availablePhysicalBytes);
+    EXPECT_FALSE(collectGpuMemoryFromFakeSysman(identities).devices[1].availablePhysicalBytes);
     api.memoryLimitRemaining = []() -> ovms::detail::MemoryLimit { return {false, 100, true}; };
-    result = collect(identities);
+    result = collectGpuMemoryFromFakeSysman(identities);
     EXPECT_FALSE(result.devices[1].availablePhysicalBytes);
     EXPECT_FALSE(result.devices[1].memoryLimitRemainingBytes);
     EXPECT_EQ(result.devices[1].visibleMemoryLimitRemainingBytes, 100);
@@ -319,76 +319,76 @@ protected:
     }
     void TearDown() override { std::filesystem::remove_all(root); }
 
-    void write(const std::filesystem::path& relative, const std::string& value) {
+    void writeCgroupFile(const std::filesystem::path& relative, const std::string& value) {
         std::filesystem::create_directories((root / relative).parent_path());
         std::ofstream(root / relative) << value << "\n";
     }
 };
 
 TEST_F(CgroupMemoryLimitTest, UnifiedHierarchyUsesTightestAncestorLimit) {
-    write("memory.max", "max");
-    write("pod/memory.max", "1000");
-    write("pod/memory.current", "300");
-    write("pod/ovms/memory.max", "4000");
-    write("pod/ovms/memory.current", "200");
+    writeCgroupFile("memory.max", "max");
+    writeCgroupFile("pod/memory.max", "1000");
+    writeCgroupFile("pod/memory.current", "300");
+    writeCgroupFile("pod/ovms/memory.max", "4000");
+    writeCgroupFile("pod/ovms/memory.current", "200");
     EXPECT_EQ(ovms::detail::cgroupMemoryRemaining(root.string(), "0::/pod/ovms\n").remaining, 700);
-    write("pod/memory.current", "1200");
+    writeCgroupFile("pod/memory.current", "1200");
     EXPECT_EQ(ovms::detail::cgroupMemoryRemaining(root.string(), "0::/pod/ovms\n").remaining, 0);
 }
 
 TEST_F(CgroupMemoryLimitTest, UnlimitedOrMissingLimitIsAbsent) {
     EXPECT_FALSE(ovms::detail::cgroupMemoryRemaining(root.string(), "0::/\n").known);
-    write("memory.max", "max");
+    writeCgroupFile("memory.max", "max");
     EXPECT_TRUE(ovms::detail::cgroupMemoryRemaining(root.string(), "0::/\n").known);
     EXPECT_FALSE(ovms::detail::cgroupMemoryRemaining(root.string(), "0::/\n").remaining);
-    write("memory/memory.limit_in_bytes", "9223372036854771712");
+    writeCgroupFile("memory/memory.limit_in_bytes", "9223372036854771712");
     EXPECT_TRUE(ovms::detail::cgroupMemoryRemaining(root.string(), "4:memory:/\n").known);
     EXPECT_FALSE(ovms::detail::cgroupMemoryRemaining(root.string(), "4:memory:/\n").remaining);
 }
 
 TEST_F(CgroupMemoryLimitTest, MissingUsageIsNotReportedAsZero) {
-    write("memory.max", "1000");
+    writeCgroupFile("memory.max", "1000");
     EXPECT_FALSE(ovms::detail::cgroupMemoryRemaining(root.string(), "0::/\n").known);
 }
 
 TEST_F(CgroupMemoryLimitTest, MissingOrInvalidAncestorDoesNotPublishAllowance) {
-    write("pod/memory.max", "1000");
-    write("pod/memory.current", "100");
+    writeCgroupFile("pod/memory.max", "1000");
+    writeCgroupFile("pod/memory.current", "100");
     auto result = ovms::detail::cgroupMemoryRemaining(root.string(), "0::/pod\n");
     EXPECT_FALSE(result.known);
     EXPECT_FALSE(result.remaining);
-    write("memory.max", "1000invalid");
+    writeCgroupFile("memory.max", "1000invalid");
     result = ovms::detail::cgroupMemoryRemaining(root.string(), "0::/pod\n");
     EXPECT_FALSE(result.known);
     EXPECT_FALSE(result.remaining);
 }
 
 TEST_F(CgroupMemoryLimitTest, ChildWithoutDelegatedMemoryControllerUsesParentLimit) {
-    write("memory.max", "max");
-    write("pod/memory.max", "1000");
-    write("pod/memory.current", "300");
-    write("pod/cgroup.subtree_control", "cpu io");
-    write("pod/ovms/cgroup.procs", "1");
+    writeCgroupFile("memory.max", "max");
+    writeCgroupFile("pod/memory.max", "1000");
+    writeCgroupFile("pod/memory.current", "300");
+    writeCgroupFile("pod/cgroup.subtree_control", "cpu io");
+    writeCgroupFile("pod/ovms/cgroup.procs", "1");
     auto result = ovms::detail::cgroupMemoryRemaining(root.string(), "0::/pod/ovms\n");
     EXPECT_TRUE(result.known);
     EXPECT_EQ(result.remaining, 700);
-    write("pod/cgroup.subtree_control", "cpu memory");
+    writeCgroupFile("pod/cgroup.subtree_control", "cpu memory");
     result = ovms::detail::cgroupMemoryRemaining(root.string(), "0::/pod/ovms\n");
     EXPECT_FALSE(result.known);
     EXPECT_FALSE(result.remaining);
 }
 
 TEST_F(CgroupMemoryLimitTest, RejectsPathsOutsideTheCgroupRoot) {
-    write("memory.max", "max");
+    writeCgroupFile("memory.max", "max");
     const auto result = ovms::detail::cgroupMemoryRemaining(root.string(), "0::/../other\n");
     EXPECT_FALSE(result.known);
     EXPECT_FALSE(result.remaining);
 }
 
 TEST_F(CgroupMemoryLimitTest, ResolvesMountedHierarchyAndRejectsHiddenMountRoots) {
-    write("cgroup.controllers", "memory");
-    write("pod/memory.max", "1000");
-    write("pod/memory.current", "200");
+    writeCgroupFile("cgroup.controllers", "memory");
+    writeCgroupFile("pod/memory.max", "1000");
+    writeCgroupFile("pod/memory.current", "200");
     const std::string prefix = "1 0 0:1 / " + root.string() + " rw - cgroup2 cgroup rw\n";
     const auto result = ovms::detail::cgroupMemoryFromMounts("0::/pod\n", prefix);
     EXPECT_TRUE(result.known);
@@ -398,21 +398,21 @@ TEST_F(CgroupMemoryLimitTest, ResolvesMountedHierarchyAndRejectsHiddenMountRoots
 }
 
 TEST_F(CgroupMemoryLimitTest, NamespaceRootRequiresReadableLimit) {
-    write("cgroup.controllers", "memory");
+    writeCgroupFile("cgroup.controllers", "memory");
     const std::string mounts = "1 0 0:1 / " + root.string() + " rw - cgroup2 cgroup rw\n";
     EXPECT_FALSE(ovms::detail::cgroupMemoryFromMounts("0::/\n", mounts, false).known);
-    write("memory.max", "1000");
-    write("memory.current", "200");
+    writeCgroupFile("memory.max", "1000");
+    writeCgroupFile("memory.current", "200");
     const auto result = ovms::detail::cgroupMemoryFromMounts("0::/\n", mounts, false);
     EXPECT_TRUE(result.visibleKnown);
     EXPECT_EQ(result.remaining, 800);
 }
 
 TEST_F(CgroupMemoryLimitTest, MountedSubtreeProvidesOnlyVisibleUpperBound) {
-    write("memory.max", "1000");
-    write("memory.current", "200");
-    write("pod/memory.max", "600");
-    write("pod/memory.current", "100");
+    writeCgroupFile("memory.max", "1000");
+    writeCgroupFile("memory.current", "200");
+    writeCgroupFile("pod/memory.max", "600");
+    writeCgroupFile("pod/memory.current", "100");
     const std::string mounts = "1 0 0:1 /container " + root.string() + " rw - cgroup2 cgroup rw\n";
     const auto result = ovms::detail::cgroupMemoryFromMounts("0::/container/pod\n", mounts);
     EXPECT_FALSE(result.known);
@@ -421,10 +421,10 @@ TEST_F(CgroupMemoryLimitTest, MountedSubtreeProvidesOnlyVisibleUpperBound) {
 }
 
 TEST_F(CgroupMemoryLimitTest, TightestLimitWinsAcrossVisibleSubtreeMounts) {
-    write("leaf/memory.max", "max");
-    write("parent/memory.max", "1000");
-    write("parent/memory.current", "200");
-    write("parent/pod/memory.max", "max");
+    writeCgroupFile("leaf/memory.max", "max");
+    writeCgroupFile("parent/memory.max", "1000");
+    writeCgroupFile("parent/memory.current", "200");
+    writeCgroupFile("parent/pod/memory.max", "max");
     const std::string mounts = "1 0 0:1 /container/pod " + (root / "leaf").string() + " rw - cgroup2 cgroup rw\n" +
                                "2 0 0:1 /container " + (root / "parent").string() + " rw - cgroup2 cgroup rw\n";
     const auto result = ovms::detail::cgroupMemoryFromMounts("0::/container/pod\n", mounts);
@@ -434,11 +434,11 @@ TEST_F(CgroupMemoryLimitTest, TightestLimitWinsAcrossVisibleSubtreeMounts) {
 }
 
 TEST_F(CgroupMemoryLimitTest, FullHierarchyPreferredOverEarlierSubtreeMount) {
-    write("subtree/memory.max", "1000");
-    write("subtree/memory.current", "200");
-    write("full/cgroup.controllers", "memory");
-    write("full/container/memory.max", "600");
-    write("full/container/memory.current", "200");
+    writeCgroupFile("subtree/memory.max", "1000");
+    writeCgroupFile("subtree/memory.current", "200");
+    writeCgroupFile("full/cgroup.controllers", "memory");
+    writeCgroupFile("full/container/memory.max", "600");
+    writeCgroupFile("full/container/memory.current", "200");
     const std::string mounts = "1 0 0:1 /container " + (root / "subtree").string() + " rw - cgroup2 cgroup rw\n" +
                                "2 0 0:1 / " + (root / "full").string() + " rw - cgroup2 cgroup rw\n";
     const auto result = ovms::detail::cgroupMemoryFromMounts("0::/container\n", mounts);
@@ -447,9 +447,9 @@ TEST_F(CgroupMemoryLimitTest, FullHierarchyPreferredOverEarlierSubtreeMount) {
 }
 
 TEST_F(CgroupMemoryLimitTest, CgroupPathMayContainColon) {
-    write("memory.max", "max");
-    write("pod:service/memory.max", "1000");
-    write("pod:service/memory.current", "200");
+    writeCgroupFile("memory.max", "max");
+    writeCgroupFile("pod:service/memory.max", "1000");
+    writeCgroupFile("pod:service/memory.current", "200");
     const std::string mounts = "1 0 0:1 / " + root.string() + " rw - cgroup2 cgroup rw\n";
     const auto result = ovms::detail::cgroupMemoryFromMounts("0::/pod:service\n", mounts);
     EXPECT_TRUE(result.known);
@@ -457,10 +457,10 @@ TEST_F(CgroupMemoryLimitTest, CgroupPathMayContainColon) {
 }
 
 TEST_F(CgroupMemoryLimitTest, ResolvesLegacyMemoryControllerInHybridHierarchy) {
-    write("memory.limit_in_bytes", "2000");
-    write("memory.usage_in_bytes", "500");
-    write("pod/memory.limit_in_bytes", "1000");
-    write("pod/memory.usage_in_bytes", "200");
+    writeCgroupFile("memory.limit_in_bytes", "2000");
+    writeCgroupFile("memory.usage_in_bytes", "500");
+    writeCgroupFile("pod/memory.limit_in_bytes", "1000");
+    writeCgroupFile("pod/memory.usage_in_bytes", "200");
     const std::string mounts = "1 0 0:1 / " + root.string() + " rw - cgroup cgroup rw,cpu,memory\n";
     const auto result = ovms::detail::cgroupMemoryFromMounts("0::/pod\n4:cpu,memory:/pod\n", mounts);
     EXPECT_TRUE(result.known);
@@ -468,9 +468,9 @@ TEST_F(CgroupMemoryLimitTest, ResolvesLegacyMemoryControllerInHybridHierarchy) {
 }
 
 TEST_F(CgroupMemoryLimitTest, DecodesEscapedMountPoint) {
-    write("with space/cgroup.controllers", "memory");
-    write("with space/memory.max", "1000");
-    write("with space/memory.current", "200");
+    writeCgroupFile("with space/cgroup.controllers", "memory");
+    writeCgroupFile("with space/memory.max", "1000");
+    writeCgroupFile("with space/memory.current", "200");
     const std::string mounts = "1 0 0:1 / " + root.string() + "/with\\040space rw - cgroup2 cgroup rw\n";
     const auto result = ovms::detail::cgroupMemoryFromMounts("0::/\n", mounts);
     EXPECT_TRUE(result.known);
@@ -478,44 +478,44 @@ TEST_F(CgroupMemoryLimitTest, DecodesEscapedMountPoint) {
 }
 
 TEST_F(CgroupMemoryLimitTest, LegacyHierarchyReadsMemoryController) {
-    write("memory/memory.limit_in_bytes", "9223372036854771712");
-    write("memory/docker/memory.limit_in_bytes", "9223372036854771712");
-    write("memory/docker/abc/memory.limit_in_bytes", "2048");
-    write("memory/docker/abc/memory.usage_in_bytes", "512");
+    writeCgroupFile("memory/memory.limit_in_bytes", "9223372036854771712");
+    writeCgroupFile("memory/docker/memory.limit_in_bytes", "9223372036854771712");
+    writeCgroupFile("memory/docker/abc/memory.limit_in_bytes", "2048");
+    writeCgroupFile("memory/docker/abc/memory.usage_in_bytes", "512");
     EXPECT_EQ(ovms::detail::cgroupMemoryRemaining(root.string(), "7:cpu,cpuacct:/docker/abc\n4:memory:/docker/abc\n").remaining, 1536);
 }
 #endif
 
 TEST_F(GpuMemoryInfoTest, MissingSymbolsAndInitializationFailuresAreExplicit) {
     api.memoryState = nullptr;
-    EXPECT_EQ(collect().status, GpuMemoryStatus::UNAVAILABLE);
+    EXPECT_EQ(collectGpuMemoryFromFakeSysman().status, GpuMemoryStatus::UNAVAILABLE);
     api.memoryState = memoryState;
     initializationResult = ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS;
-    const auto result = collect();
+    const auto result = collectGpuMemoryFromFakeSysman();
     EXPECT_EQ(result.status, GpuMemoryStatus::UNAVAILABLE);
     EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
     initializationResult = ZE_RESULT_SUCCESS;
-    EXPECT_EQ(collect().devices[0].availablePhysicalBytes, 512);
+    EXPECT_EQ(collectGpuMemoryFromFakeSysman().devices[0].availablePhysicalBytes, 512);
 }
 
 TEST_F(GpuMemoryInfoTest, EnumerationFailureIsNotNoDevices) {
     driverResult = ZE_RESULT_ERROR_DEVICE_LOST;
-    EXPECT_EQ(collect().status, GpuMemoryStatus::ERROR);
+    EXPECT_EQ(collectGpuMemoryFromFakeSysman().status, GpuMemoryStatus::ERROR);
     driverResult = ZE_RESULT_SUCCESS;
     deviceResult = ZE_RESULT_ERROR_DEVICE_LOST;
-    EXPECT_EQ(collect().status, GpuMemoryStatus::ERROR);
-    EXPECT_EQ(collect({}).status, GpuMemoryStatus::AVAILABLE);
+    EXPECT_EQ(collectGpuMemoryFromFakeSysman().status, GpuMemoryStatus::ERROR);
+    EXPECT_EQ(collectGpuMemoryFromFakeSysman({}).status, GpuMemoryStatus::AVAILABLE);
 }
 
 TEST_F(GpuMemoryInfoTest, EnumerationPreservesSeriousError) {
     physical.push_back(PhysicalGpu{2});
     physical[0].propertiesResult = ZE_RESULT_ERROR_DEVICE_LOST;
     physical[1].propertiesResult = ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
-    const auto result = collect();
+    const auto result = collectGpuMemoryFromFakeSysman();
     EXPECT_EQ(result.status, GpuMemoryStatus::ERROR);
     EXPECT_NE(result.reason.find(std::to_string(static_cast<uint32_t>(ZE_RESULT_ERROR_DEVICE_LOST))), std::string::npos);
     std::swap(physical[0].propertiesResult, physical[1].propertiesResult);
-    const auto reversed = collect();
+    const auto reversed = collectGpuMemoryFromFakeSysman();
     EXPECT_EQ(reversed.status, GpuMemoryStatus::ERROR);
     EXPECT_NE(reversed.reason.find(std::to_string(static_cast<uint32_t>(ZE_RESULT_ERROR_DEVICE_LOST))), std::string::npos);
 }
@@ -523,27 +523,27 @@ TEST_F(GpuMemoryInfoTest, EnumerationPreservesSeriousError) {
 TEST_F(GpuMemoryInfoTest, UnknownZeroUnmatchedAndDuplicateUuidsAreUnavailable) {
     auto unknown = identity();
     unknown.uuid.reset();
-    EXPECT_FALSE(collect({unknown}).devices[0].availablePhysicalBytes);
+    EXPECT_FALSE(collectGpuMemoryFromFakeSysman({unknown}).devices[0].availablePhysicalBytes);
     unknown.uuid.emplace(std::array<uint8_t, 16>{});
-    EXPECT_FALSE(collect({unknown}).devices[0].availablePhysicalBytes);
-    EXPECT_FALSE(collect({identity(3)}).devices[0].availablePhysicalBytes);
-    EXPECT_FALSE(collect({identity(), identity()}).devices[0].availablePhysicalBytes);
+    EXPECT_FALSE(collectGpuMemoryFromFakeSysman({unknown}).devices[0].availablePhysicalBytes);
+    EXPECT_FALSE(collectGpuMemoryFromFakeSysman({identity(3)}).devices[0].availablePhysicalBytes);
+    EXPECT_FALSE(collectGpuMemoryFromFakeSysman({identity(), identity()}).devices[0].availablePhysicalBytes);
     physical.push_back(PhysicalGpu{});
-    EXPECT_FALSE(collect().devices[0].availablePhysicalBytes);
+    EXPECT_FALSE(collectGpuMemoryFromFakeSysman().devices[0].availablePhysicalBytes);
 }
 
 TEST_F(GpuMemoryInfoTest, ReturnedDeviceCountIsRespected) {
     shrinkDeviceCount = true;
-    EXPECT_FALSE(collect().devices[0].availablePhysicalBytes);
+    EXPECT_FALSE(collectGpuMemoryFromFakeSysman().devices[0].availablePhysicalBytes);
     shrinkDeviceCount = false;
     retryDeviceCount = true;
-    EXPECT_EQ(collect().devices[0].availablePhysicalBytes, 512);
+    EXPECT_EQ(collectGpuMemoryFromFakeSysman().devices[0].availablePhysicalBytes, 512);
 }
 
 TEST_F(GpuMemoryInfoTest, UnsupportedCardDoesNotDiscardHealthyCard) {
     physical.push_back(PhysicalGpu{2});
     physical[0].modules[0].stateResult = ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
-    const auto result = collect({identity(), identity(2)});
+    const auto result = collectGpuMemoryFromFakeSysman({identity(), identity(2)});
     EXPECT_EQ(result.status, GpuMemoryStatus::AVAILABLE);
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::UNAVAILABLE);
     EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
@@ -553,7 +553,7 @@ TEST_F(GpuMemoryInfoTest, UnsupportedCardDoesNotDiscardHealthyCard) {
 
 TEST_F(GpuMemoryInfoTest, UnknownCapacityDoesNotInvalidateFreeReading) {
     physical[0].modules[0].size = 0;
-    const auto result = collect();
+    const auto result = collectGpuMemoryFromFakeSysman();
     EXPECT_FALSE(result.devices[0].totalPhysicalBytes);
     EXPECT_EQ(result.devices[0].availablePhysicalBytes, 512);
 }
@@ -562,18 +562,18 @@ TEST_F(GpuMemoryInfoTest, AggregatesTilesButNotOverlappingRootAndTilePools) {
     physical[0].modules = {MemoryModule{}, MemoryModule{}};
     for (auto& module : physical[0].modules)
         module.tile = true;
-    auto result = collect();
+    auto result = collectGpuMemoryFromFakeSysman();
     EXPECT_EQ(result.devices[0].totalPhysicalBytes, 2048);
     EXPECT_EQ(result.devices[0].availablePhysicalBytes, 1024);
     physical[0].modules[0].tile = false;
-    EXPECT_FALSE(collect().devices[0].availablePhysicalBytes);
+    EXPECT_FALSE(collectGpuMemoryFromFakeSysman().devices[0].availablePhysicalBytes);
 }
 
 TEST_F(GpuMemoryInfoTest, DoesNotMultiplySharedMemoryPools) {
     physical[0].modules = {MemoryModule{}, MemoryModule{}};
     for (auto& module : physical[0].modules)
         module.location = ZES_MEM_LOC_SYSTEM;
-    const auto result = collect({identity(1, GpuDeviceType::INTEGRATED)});
+    const auto result = collectGpuMemoryFromFakeSysman({identity(1, GpuDeviceType::INTEGRATED)});
     EXPECT_TRUE(result.devices[0].sharedMemory);
     EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
 }
@@ -582,18 +582,18 @@ TEST_F(GpuMemoryInfoTest, IgnoresCachesAndSystemPoolsOnDiscreteGpu) {
     physical[0].modules = {MemoryModule{}, MemoryModule{}, MemoryModule{}};
     physical[0].modules[1].location = ZES_MEM_LOC_SYSTEM;
     physical[0].modules[2].type = ZES_MEM_TYPE_L1;
-    EXPECT_EQ(collect().devices[0].totalPhysicalBytes, 1024);
+    EXPECT_EQ(collectGpuMemoryFromFakeSysman().devices[0].totalPhysicalBytes, 1024);
 }
 
 TEST_F(GpuMemoryInfoTest, PartialModuleFailureDoesNotPublishPartialTotals) {
     physical[0].modules.push_back(MemoryModule{});
     physical[0].modules[1].propertiesResult = ZE_RESULT_ERROR_DEVICE_LOST;
-    auto result = collect();
+    auto result = collectGpuMemoryFromFakeSysman();
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::ERROR);
     EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
     EXPECT_FALSE(result.devices[0].totalPhysicalBytes);
     physical[0].modules[1].propertiesResult = ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
-    result = collect();
+    result = collectGpuMemoryFromFakeSysman();
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::UNAVAILABLE);
     EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
     EXPECT_FALSE(result.devices[0].totalPhysicalBytes);
@@ -603,28 +603,28 @@ TEST_F(GpuMemoryInfoTest, ModuleFailurePreservesSeriousError) {
     physical[0].modules.push_back(MemoryModule{});
     physical[0].modules[0].stateResult = ZE_RESULT_ERROR_DEVICE_LOST;
     physical[0].modules[1].stateResult = ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
-    auto result = collect();
+    auto result = collectGpuMemoryFromFakeSysman();
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::ERROR);
     EXPECT_NE(result.devices[0].reason.find(std::to_string(static_cast<uint32_t>(ZE_RESULT_ERROR_DEVICE_LOST))), std::string::npos);
     std::swap(physical[0].modules[0].stateResult, physical[0].modules[1].stateResult);
-    result = collect();
+    result = collectGpuMemoryFromFakeSysman();
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::ERROR);
     EXPECT_NE(result.devices[0].reason.find(std::to_string(static_cast<uint32_t>(ZE_RESULT_ERROR_DEVICE_LOST))), std::string::npos);
     std::swap(physical[0].modules[0].stateResult, physical[0].modules[1].stateResult);
     physical[0].modules[1].propertiesResult = ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
-    result = collect();
+    result = collectGpuMemoryFromFakeSysman();
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::ERROR);
     EXPECT_NE(result.devices[0].reason.find(std::to_string(static_cast<uint32_t>(ZE_RESULT_ERROR_DEVICE_LOST))), std::string::npos);
     EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
     EXPECT_FALSE(result.devices[0].totalPhysicalBytes);
     std::swap(physical[0].modules[0], physical[0].modules[1]);
-    result = collect();
+    result = collectGpuMemoryFromFakeSysman();
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::ERROR);
     EXPECT_NE(result.devices[0].reason.find(std::to_string(static_cast<uint32_t>(ZE_RESULT_ERROR_DEVICE_LOST))), std::string::npos);
     EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
     EXPECT_FALSE(result.devices[0].totalPhysicalBytes);
     physical[0].modules[1].propertiesResult = ZE_RESULT_ERROR_DEVICE_LOST;
-    result = collect();
+    result = collectGpuMemoryFromFakeSysman();
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::ERROR);
     EXPECT_NE(result.devices[0].reason.find(std::to_string(static_cast<uint32_t>(ZE_RESULT_ERROR_DEVICE_LOST))), std::string::npos);
     EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
@@ -633,7 +633,7 @@ TEST_F(GpuMemoryInfoTest, ModuleFailurePreservesSeriousError) {
     physical[0].modules[0].propertiesResult = ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
     physical[0].modules[2].tile = true;
     physical[0].modules[3].stateResult = ZE_RESULT_ERROR_DEVICE_LOST;
-    result = collect();
+    result = collectGpuMemoryFromFakeSysman();
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::ERROR);
     EXPECT_NE(result.devices[0].reason.find(std::to_string(static_cast<uint32_t>(ZE_RESULT_ERROR_DEVICE_LOST))), std::string::npos);
     EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
@@ -642,12 +642,12 @@ TEST_F(GpuMemoryInfoTest, ModuleFailurePreservesSeriousError) {
 
 TEST_F(GpuMemoryInfoTest, UsesDriverValuesAsReported) {
     physical[0].modules[0].free = 1025;
-    auto result = collect();
+    auto result = collectGpuMemoryFromFakeSysman();
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::AVAILABLE);
     EXPECT_EQ(result.devices[0].availablePhysicalBytes, 1025);
     physical[0].modules[0].size = 0;
     physical[0].modules[0].free = 769;
-    result = collect();
+    result = collectGpuMemoryFromFakeSysman();
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::AVAILABLE);
     EXPECT_EQ(result.devices[0].availablePhysicalBytes, 769);
 }
@@ -655,12 +655,12 @@ TEST_F(GpuMemoryInfoTest, UsesDriverValuesAsReported) {
 TEST_F(GpuMemoryInfoTest, RejectsOverflowingCounters) {
     physical[0].modules = {MemoryModule{}, MemoryModule{}};
     physical[0].modules[0].size = std::numeric_limits<uint64_t>::max();
-    EXPECT_EQ(collect().devices[0].status, GpuMemoryStatus::ERROR);
+    EXPECT_EQ(collectGpuMemoryFromFakeSysman().devices[0].status, GpuMemoryStatus::ERROR);
 }
 
 TEST_F(GpuMemoryInfoTest, NoMemoryModulesAreUnavailableRatherThanZeroFree) {
     physical[0].modules.clear();
-    const auto result = collect();
+    const auto result = collectGpuMemoryFromFakeSysman();
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::UNAVAILABLE);
     EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
 }
