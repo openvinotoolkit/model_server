@@ -26,7 +26,7 @@ Discrete GPU free memory is based on the value reported by Sysman and may not re
 
 Depending on the driver and container setup, GPU device access and additional permissions may be needed. For example, Docker options `--device=/dev/dri --cap-add=PERFMON` may help where supported; permissions in a container user namespace do not necessarily satisfy checks in the initial user namespace.
 
-Automatic model target selection happens once per model, when it is first loaded, and is not refreshed during model-load retries. If GPU discovery fails, OVMS logs a warning and selects CPU.
+Automatic model target selection happens once per model, when it is first loaded, and is not refreshed during model-load retries. All versions of that model reuse the selected target, even if GPU memory availability changes between version loads. If GPU discovery fails, OVMS logs a warning and selects CPU.
 
 ## Available metrics families
 

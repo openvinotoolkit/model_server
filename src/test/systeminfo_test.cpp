@@ -103,10 +103,14 @@ TEST(SystemInfo, GpuMemoryUnavailableRequiresAllDevicesToBeConsistent) {
     EXPECT_FALSE(allGpuMemoryReadingsUnavailable({}));
 }
 
+constexpr uint64_t DEFAULT_SYSMAN_PHYSICAL_CAPACITY = 1024;
+constexpr uint64_t DEFAULT_SYSMAN_FREE_MEMORY = 512;
+constexpr uint64_t DEFAULT_SYSMAN_STATE_SIZE = 768;
+
 struct MemoryModule {
-    uint64_t size = 1024;
-    uint64_t free = 512;
-    uint64_t stateSize = 768;
+    uint64_t size = DEFAULT_SYSMAN_PHYSICAL_CAPACITY;
+    uint64_t free = DEFAULT_SYSMAN_FREE_MEMORY;
+    uint64_t stateSize = DEFAULT_SYSMAN_STATE_SIZE;
     bool tile = false;
     zes_mem_loc_t location = ZES_MEM_LOC_DEVICE;
     zes_mem_type_t type = ZES_MEM_TYPE_DDR;
@@ -225,8 +229,8 @@ TEST_F(GpuMemoryInfoTest, PhysicalCapacityAndLiveFreeBytes) {
     auto result = collectGpuMemoryFromFakeSysman();
     ASSERT_EQ(result.status, GpuMemoryStatus::AVAILABLE);
     ASSERT_EQ(result.devices.size(), 1);
-    EXPECT_EQ(result.devices[0].totalPhysicalBytes, 1024);
-    EXPECT_EQ(result.devices[0].availablePhysicalBytes, 512);
+    EXPECT_EQ(result.devices[0].totalPhysicalBytes, DEFAULT_SYSMAN_PHYSICAL_CAPACITY);
+    EXPECT_EQ(result.devices[0].availablePhysicalBytes, DEFAULT_SYSMAN_FREE_MEMORY);
     EXPECT_FALSE(result.devices[0].sharedMemoryStateSizeBytes);
     physical[0].modules[0].free = 0;
     result = collectGpuMemoryFromFakeSysman();
@@ -239,7 +243,7 @@ TEST_F(GpuMemoryInfoTest, MissingFreeCounterPreservesCapacity) {
     const auto result = collectGpuMemoryFromFakeSysman();
     ASSERT_EQ(result.devices.size(), 1);
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::UNAVAILABLE);
-    EXPECT_EQ(result.devices[0].totalPhysicalBytes, 1024);
+    EXPECT_EQ(result.devices[0].totalPhysicalBytes, DEFAULT_SYSMAN_PHYSICAL_CAPACITY);
     EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
     EXPECT_EQ(result.devices[0].reason, "Sysman did not report free memory");
 }
@@ -251,11 +255,11 @@ TEST_F(GpuMemoryInfoTest, MapsReorderedMixedCardsByUuid) {
     const auto result = collectGpuMemoryFromFakeSysman({identity(), identity(2, GpuDeviceType::INTEGRATED)});
     ASSERT_EQ(result.devices.size(), 2);
     EXPECT_EQ(result.devices[0].deviceId, "GPU.0");
-    EXPECT_EQ(result.devices[0].availablePhysicalBytes, 512);
+    EXPECT_EQ(result.devices[0].availablePhysicalBytes, DEFAULT_SYSMAN_FREE_MEMORY);
     EXPECT_FALSE(result.devices[0].sharedMemory);
     EXPECT_EQ(result.devices[1].deviceId, "GPU.1");
     EXPECT_EQ(result.devices[1].availablePhysicalBytes, 128);
-    EXPECT_EQ(result.devices[1].sharedMemoryStateSizeBytes, 768);
+    EXPECT_EQ(result.devices[1].sharedMemoryStateSizeBytes, DEFAULT_SYSMAN_STATE_SIZE);
     EXPECT_TRUE(result.devices[1].sharedMemory);
 }
 
@@ -273,8 +277,8 @@ TEST_F(GpuMemoryInfoTest, FullyFreeDeviceMemoryIsReported) {
     physical[0].modules[0].free = physical[0].modules[0].stateSize;
     const auto result = collectGpuMemoryFromFakeSysman();
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::AVAILABLE);
-    EXPECT_EQ(result.devices[0].totalPhysicalBytes, 1024);
-    EXPECT_EQ(result.devices[0].availablePhysicalBytes, 768);
+    EXPECT_EQ(result.devices[0].totalPhysicalBytes, DEFAULT_SYSMAN_PHYSICAL_CAPACITY);
+    EXPECT_EQ(result.devices[0].availablePhysicalBytes, DEFAULT_SYSMAN_STATE_SIZE);
 }
 
 TEST_F(GpuMemoryInfoTest, SharedMemoryIsCappedAtProcessMemoryLimit) {
@@ -285,16 +289,16 @@ TEST_F(GpuMemoryInfoTest, SharedMemoryIsCappedAtProcessMemoryLimit) {
     const auto identities = std::vector<GpuMemoryInfo>{identity(), identity(2, GpuDeviceType::INTEGRATED)};
     memoryLimit = 100;
     auto result = collectGpuMemoryFromFakeSysman(identities);
-    EXPECT_EQ(result.devices[0].availablePhysicalBytes, 512);
+    EXPECT_EQ(result.devices[0].availablePhysicalBytes, DEFAULT_SYSMAN_FREE_MEMORY);
     EXPECT_FALSE(result.devices[0].memoryLimitRemainingBytes);
     EXPECT_EQ(result.devices[1].availablePhysicalBytes, 100);
     EXPECT_EQ(result.devices[1].memoryLimitRemainingBytes, 100);
     EXPECT_EQ(result.devices[1].sharedMemoryStateSizeBytes, 256);
     memoryLimit = 4096;
-    EXPECT_EQ(collectGpuMemoryFromFakeSysman(identities).devices[1].availablePhysicalBytes, 512);
+    EXPECT_EQ(collectGpuMemoryFromFakeSysman(identities).devices[1].availablePhysicalBytes, DEFAULT_SYSMAN_FREE_MEMORY);
     memoryLimit.reset();
     result = collectGpuMemoryFromFakeSysman(identities);
-    EXPECT_EQ(result.devices[1].availablePhysicalBytes, 512);
+    EXPECT_EQ(result.devices[1].availablePhysicalBytes, DEFAULT_SYSMAN_FREE_MEMORY);
     EXPECT_FALSE(result.devices[1].memoryLimitRemainingBytes);
     api.memoryLimitRemaining = []() -> ovms::detail::MemoryLimit { return {}; };
     EXPECT_FALSE(collectGpuMemoryFromFakeSysman(identities).devices[1].availablePhysicalBytes);
@@ -495,7 +499,7 @@ TEST_F(GpuMemoryInfoTest, MissingSymbolsAndInitializationFailuresAreExplicit) {
     EXPECT_EQ(result.status, GpuMemoryStatus::UNAVAILABLE);
     EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
     initializationResult = ZE_RESULT_SUCCESS;
-    EXPECT_EQ(collectGpuMemoryFromFakeSysman().devices[0].availablePhysicalBytes, 512);
+    EXPECT_EQ(collectGpuMemoryFromFakeSysman().devices[0].availablePhysicalBytes, DEFAULT_SYSMAN_FREE_MEMORY);
 }
 
 TEST_F(GpuMemoryInfoTest, EnumerationFailureIsNotNoDevices) {
@@ -537,7 +541,7 @@ TEST_F(GpuMemoryInfoTest, ReturnedDeviceCountIsRespected) {
     EXPECT_FALSE(collectGpuMemoryFromFakeSysman().devices[0].availablePhysicalBytes);
     shrinkDeviceCount = false;
     retryDeviceCount = true;
-    EXPECT_EQ(collectGpuMemoryFromFakeSysman().devices[0].availablePhysicalBytes, 512);
+    EXPECT_EQ(collectGpuMemoryFromFakeSysman().devices[0].availablePhysicalBytes, DEFAULT_SYSMAN_FREE_MEMORY);
 }
 
 TEST_F(GpuMemoryInfoTest, UnsupportedCardDoesNotDiscardHealthyCard) {
@@ -547,15 +551,15 @@ TEST_F(GpuMemoryInfoTest, UnsupportedCardDoesNotDiscardHealthyCard) {
     EXPECT_EQ(result.status, GpuMemoryStatus::AVAILABLE);
     EXPECT_EQ(result.devices[0].status, GpuMemoryStatus::UNAVAILABLE);
     EXPECT_FALSE(result.devices[0].availablePhysicalBytes);
-    EXPECT_EQ(result.devices[0].totalPhysicalBytes, 1024);
-    EXPECT_EQ(result.devices[1].availablePhysicalBytes, 512);
+    EXPECT_EQ(result.devices[0].totalPhysicalBytes, DEFAULT_SYSMAN_PHYSICAL_CAPACITY);
+    EXPECT_EQ(result.devices[1].availablePhysicalBytes, DEFAULT_SYSMAN_FREE_MEMORY);
 }
 
 TEST_F(GpuMemoryInfoTest, UnknownCapacityDoesNotInvalidateFreeReading) {
     physical[0].modules[0].size = 0;
     const auto result = collectGpuMemoryFromFakeSysman();
     EXPECT_FALSE(result.devices[0].totalPhysicalBytes);
-    EXPECT_EQ(result.devices[0].availablePhysicalBytes, 512);
+    EXPECT_EQ(result.devices[0].availablePhysicalBytes, DEFAULT_SYSMAN_FREE_MEMORY);
 }
 
 TEST_F(GpuMemoryInfoTest, AggregatesTilesButNotOverlappingRootAndTilePools) {
@@ -563,8 +567,8 @@ TEST_F(GpuMemoryInfoTest, AggregatesTilesButNotOverlappingRootAndTilePools) {
     for (auto& module : physical[0].modules)
         module.tile = true;
     auto result = collectGpuMemoryFromFakeSysman();
-    EXPECT_EQ(result.devices[0].totalPhysicalBytes, 2048);
-    EXPECT_EQ(result.devices[0].availablePhysicalBytes, 1024);
+    EXPECT_EQ(result.devices[0].totalPhysicalBytes, 2 * DEFAULT_SYSMAN_PHYSICAL_CAPACITY);
+    EXPECT_EQ(result.devices[0].availablePhysicalBytes, 2 * DEFAULT_SYSMAN_FREE_MEMORY);
     physical[0].modules[0].tile = false;
     EXPECT_FALSE(collectGpuMemoryFromFakeSysman().devices[0].availablePhysicalBytes);
 }
@@ -582,7 +586,7 @@ TEST_F(GpuMemoryInfoTest, IgnoresCachesAndSystemPoolsOnDiscreteGpu) {
     physical[0].modules = {MemoryModule{}, MemoryModule{}, MemoryModule{}};
     physical[0].modules[1].location = ZES_MEM_LOC_SYSTEM;
     physical[0].modules[2].type = ZES_MEM_TYPE_L1;
-    EXPECT_EQ(collectGpuMemoryFromFakeSysman().devices[0].totalPhysicalBytes, 1024);
+    EXPECT_EQ(collectGpuMemoryFromFakeSysman().devices[0].totalPhysicalBytes, DEFAULT_SYSMAN_PHYSICAL_CAPACITY);
 }
 
 TEST_F(GpuMemoryInfoTest, PartialModuleFailureDoesNotPublishPartialTotals) {
