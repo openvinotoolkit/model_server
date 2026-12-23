@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //*****************************************************************************
+#include <chrono>
 #include <condition_variable>
 #include <fstream>
 #include <iostream>
@@ -1171,6 +1172,39 @@ TEST_F(ModelManager, ModelVersionFailedReloadReportsFailedStatus) {
     // force reload with wrong shape
     config.setTargetDevice("invalid");
     ASSERT_EQ(manager.reloadModelWithVersions(config), ovms::StatusCode::CANNOT_COMPILE_MODEL_INTO_TARGET_DEVICE);
+}
+
+TEST_F(ModelManager, ResolvesAutomaticDeviceForInstance) {
+    DummyModelDirectoryStructure modelDirectory("ResolvesAutomaticDeviceForInstance");
+    modelDirectory.addVersion(1, true);
+    ovms::ModelConfig config;
+    config.setBasePath(getGenericFullPathForTmp("/tmp/" + modelDirectory.name));
+    config.setName(modelDirectory.name);
+    config.setNireq(1);
+    ConstructorEnabledModelManager manager;
+    ASSERT_EQ(manager.reloadModelWithVersions(config), ovms::StatusCode::OK_RELOADED);
+    EXPECT_FALSE(config.getResolvedTargetDevice().empty());
+    const auto instance = manager.findModelInstance(modelDirectory.name, 1);
+    ASSERT_NE(instance, nullptr);
+    EXPECT_EQ(instance->getTargetDevice(), config.getResolvedTargetDevice());
+}
+
+TEST_F(ModelManager, DoesNotReplaceAlreadyResolvedDeviceOnReload) {
+    DummyModelDirectoryStructure modelDirectory("DoesNotReplaceAlreadyResolvedDeviceOnReload");
+    modelDirectory.addVersion(1, true);
+    ovms::ModelConfig config;
+    config.setBasePath(getGenericFullPathForTmp("/tmp/" + modelDirectory.name));
+    config.setName(modelDirectory.name);
+    config.setNireq(1);
+    config.setTargetDevice("CPU");
+    ConstructorEnabledModelManager manager;
+    ASSERT_EQ(manager.reloadModelWithVersions(config), ovms::StatusCode::OK_RELOADED);
+
+    config.setTargetDevice("");
+    config.setResolvedTargetDevice("NONEXISTENT_DEVICE");
+    config.setNireq(2);
+    EXPECT_EQ(manager.reloadModelWithVersions(config), ovms::StatusCode::CANNOT_COMPILE_MODEL_INTO_TARGET_DEVICE);
+    EXPECT_EQ(config.getResolvedTargetDevice(), "NONEXISTENT_DEVICE");
 }
 
 TEST_F(ModelManager, ConfigReloadingWithTwoModelsWithTheSameName) {

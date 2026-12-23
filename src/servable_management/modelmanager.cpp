@@ -17,11 +17,13 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -52,6 +54,7 @@
 #include "src/customloaders.hpp"
 #include "src/filesystem/filesystem.hpp"
 #include "src/filesystem/filesystemfactory.hpp"
+#include "src/gpu_memory_info.hpp"
 #include "src/logging.hpp"
 #include "servable_group_manager.hpp"
 #include "servable_loading_queue.hpp"
@@ -73,6 +76,16 @@
 namespace ovms {
 
 static constexpr uint16_t MAX_CONFIG_JSON_READ_RETRY_COUNT = 3;
+
+namespace {
+void resolveTargetDevice(ModelConfig& config) {
+    if (!config.getTargetDevice().empty())
+        config.setResolvedTargetDevice(config.getTargetDevice());
+    else if (config.getResolvedTargetDevice().empty())
+        config.setResolvedTargetDevice(recommendTargetDevice());
+}
+}  // namespace
+
 #ifdef _WIN32
 const std::string DEFAULT_MODEL_CACHE_DIRECTORY = "c:\\Intel\\openvino_cache";
 #elif __linux__
@@ -224,6 +237,7 @@ ModelManager::ModelManager(const std::string& modelCacheDirectory, MetricRegistr
         throw;
     }
     this->logPluginConfiguration();
+    logGpuMemoryInfo(*this->ieCore);
 #ifdef __linux__
     if (isRunningInDocker()) {
         SPDLOG_INFO("Running inside Docker container");
@@ -384,9 +398,8 @@ Status ModelManager::startFromConfig() {
         return status;
     }
 
-    status = validatePluginConfiguration(modelConfig.getPluginConfig(),
-        modelConfig.getTargetDevice().empty() ? recommendTargetDevice() : modelConfig.getTargetDevice(),
-        *ieCore.get());
+    resolveTargetDevice(modelConfig);
+    status = validatePluginConfiguration(modelConfig.getPluginConfig(), modelConfig.getResolvedTargetDevice(), *ieCore.get());
     if (!status.ok()) {
         SPDLOG_LOGGER_ERROR(modelmanager_logger, "Plugin config contains unsupported keys");
         return status;
@@ -804,9 +817,12 @@ Status ModelManager::ConfigLoader::loadModels(ModelManager& modelManager, const 
             continue;
         }
 
-        status = validatePluginConfiguration(modelConfig.getPluginConfig(),
-            modelConfig.getTargetDevice().empty() ? recommendTargetDevice() : modelConfig.getTargetDevice(),
-            *modelManager.ieCore.get());
+        const auto previousConfig = modelManager.servedModelConfigs.find(modelConfig.getName());
+        // Keep an automatic model on the device chosen when it was first loaded.
+        if (previousConfig != modelManager.servedModelConfigs.end() && modelConfig.getTargetDevice().empty() && previousConfig->second.getTargetDevice().empty())
+            modelConfig.setResolvedTargetDevice(previousConfig->second.getResolvedTargetDevice());
+        resolveTargetDevice(modelConfig);
+        status = validatePluginConfiguration(modelConfig.getPluginConfig(), modelConfig.getResolvedTargetDevice(), *modelManager.ieCore.get());
         if (!status.ok()) {
             SPDLOG_LOGGER_ERROR(modelmanager_logger, "Plugin config contains unsupported keys");
             return status;
@@ -1429,6 +1445,7 @@ Status ModelManager::reloadModelVersions(std::shared_ptr<ovms::Model>& model, st
 
 Status ModelManager::reloadModelWithVersions(ModelConfig& config) {
     SPDLOG_LOGGER_TRACE(modelmanager_logger, "Started applying config changes to model: {}", config.getName());
+    resolveTargetDevice(config);
 
     auto model = getModelIfExistCreateElse(config.getName());
     if (model->isAnyVersionSubscribed()) {

@@ -114,6 +114,18 @@ if !bazelExitCode! neq 0 (
     exit /b !bazelExitCode!
 )
 
+:: ovms_test.exe loads ze_loader.dll from its own directory, not from PATH
+set "level_zero_loader=!BAZEL_SHORT_PATH!\level-zero-build-1.24.2\bin\Release\ze_loader.dll"
+if not exist "!level_zero_loader!" (
+    echo [ERROR] Missing Level Zero loader: !level_zero_loader!. Run windows_install_build_dependencies.bat first. >> win_full_test.log
+    exit /b 1
+)
+copy /Y "!level_zero_loader!" "%cd%\bazel-bin\src\ze_loader.dll"
+if !errorlevel! neq 0 (
+    echo [ERROR] Copying ze_loader.dll next to ovms_test.exe failed with error code !errorlevel! >> win_full_test.log
+    exit /b !errorlevel!
+)
+
 :: Change tests configs to windows paths
 %changeConfigsCmd%
 if !errorlevel! neq 0 (

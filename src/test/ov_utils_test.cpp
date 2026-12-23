@@ -22,8 +22,11 @@
 #include <openvino/runtime/core.hpp>
 
 #include "src/filesystem/filesystem.hpp"
+#include "../gpu_memory_info.hpp"
 #include "../modelinstance.hpp"
 #include "../ov_utils.hpp"
+#include "../systeminfo.hpp"
+#include "gpuenvironment.hpp"
 #include "test_utils.hpp"
 
 using testing::ElementsAre;
@@ -353,6 +356,20 @@ TEST(RecommendTargetDevice, NoGpuDevicesReturnsCpu) {
     EXPECT_EQ(ovms::recommendTargetDevice(gpuDevices), "CPU");
 }
 
+TEST(RecommendTargetDevice, FallsBackToCpuOnlyWhenNoGpuIsDiscovered) {
+    ovms::GpuMemoryInfoResult info;
+    info.status = ovms::GpuMemoryStatus::ERROR;
+    info.reason = "GPU discovery failed";
+    EXPECT_EQ(ovms::recommendTargetDevice(info), "CPU");
+    info.status = ovms::GpuMemoryStatus::AVAILABLE;
+    EXPECT_EQ(ovms::recommendTargetDevice(info), "CPU");
+    info.status = ovms::GpuMemoryStatus::ERROR;
+    info.devices.emplace_back();
+    info.devices.back().deviceId = "GPU.0";
+    info.devices.back().deviceType = ovms::GpuDeviceType::DISCRETE;
+    EXPECT_EQ(ovms::recommendTargetDevice(info), "GPU.0");
+}
+
 TEST(RecommendTargetDevice, SingleDiscreteGpuReturnsIt) {
     std::vector<ovms::GpuDeviceInfo> gpuDevices{
         {"GPU", /*isDiscrete=*/true, /*freeMemBytes=*/8000000000}};
@@ -399,6 +416,66 @@ TEST(RecommendTargetDevice, MultipleDiscreteGpusWithZeroVramReturnsFirst) {
         {"GPU.0", /*isDiscrete=*/true, /*freeMemBytes=*/0},
         {"GPU.1", /*isDiscrete=*/true, /*freeMemBytes=*/0}};
     EXPECT_EQ(ovms::recommendTargetDevice(gpuDevices), "GPU.0");
+}
+
+TEST(RecommendTargetDevice, UnavailableMemoryPreferredOverKnownZero) {
+    constexpr bool discrete = true;
+    constexpr std::nullopt_t unavailableMemory = std::nullopt;
+    const std::vector<ovms::GpuDeviceInfo> gpuDevices{
+        {"GPU.0", discrete, unavailableMemory},
+        {"GPU.1", discrete, 0}};
+    EXPECT_EQ(ovms::recommendTargetDevice(gpuDevices), "GPU.0");
+    const std::vector<ovms::GpuDeviceInfo> reversed{
+        {"GPU.0", discrete, 0},
+        {"GPU.1", discrete, unavailableMemory}};
+    EXPECT_EQ(ovms::recommendTargetDevice(reversed), "GPU.1");
+}
+
+TEST(RecommendTargetDevice, UnavailableMemoryReturnsFirstDiscreteGpu) {
+    constexpr bool discrete = true;
+    constexpr std::nullopt_t unavailableMemory = std::nullopt;
+    const std::vector<ovms::GpuDeviceInfo> gpuDevices{
+        {"GPU.0", discrete, unavailableMemory},
+        {"GPU.1", discrete, unavailableMemory}};
+    EXPECT_EQ(ovms::recommendTargetDevice(gpuDevices), "GPU.0");
+}
+
+TEST(RecommendTargetDevice, PositiveMemoryPreferredOverUnavailableAndZero) {
+    constexpr bool discrete = true;
+    constexpr std::nullopt_t unavailableMemory = std::nullopt;
+    const std::vector<ovms::GpuDeviceInfo> gpuDevices{
+        {"GPU.0", discrete, 0},
+        {"GPU.1", discrete, unavailableMemory},
+        {"GPU.2", discrete, 1}};
+    EXPECT_EQ(ovms::recommendTargetDevice(gpuDevices), "GPU.2");
+}
+
+TEST(RecommendTargetDevice, UnsignedLargeMemoryValuesCompareCorrectly) {
+    constexpr bool discrete = true;
+    const std::vector<ovms::GpuDeviceInfo> gpuDevices{
+        {"GPU.0", discrete, uint64_t{1} << 63},
+        {"GPU.1", discrete, 1}};
+    EXPECT_EQ(ovms::recommendTargetDevice(gpuDevices), "GPU.0");
+}
+
+TEST(RecommendTargetDevice, HardwareSelectsAnAvailableGpu) {
+    if (!gpuTestsRequested())
+        GTEST_SKIP() << "Set RUN_GPU_TESTS=1 to test real GPU selection";
+    ov::Core core;
+    const auto memoryInfo = ovms::getGpuMemoryInfo(core);
+    ASSERT_NE(memoryInfo.status, ovms::GpuMemoryStatus::ERROR) << memoryInfo.reason;
+    std::vector<ovms::GpuDeviceInfo> gpuDevices;
+    for (const auto& device : memoryInfo.devices) {
+        gpuDevices.push_back({device.deviceId, device.deviceType == ovms::GpuDeviceType::DISCRETE, device.availablePhysicalBytes});
+    }
+    ASSERT_FALSE(gpuDevices.empty()) << "No OpenVINO GPUs discovered";
+    const bool hasDiscrete = std::any_of(gpuDevices.begin(), gpuDevices.end(), [](const auto& device) {
+        return device.isDiscrete;
+    });
+    const auto selected = ovms::recommendTargetDevice();
+    EXPECT_TRUE(std::any_of(gpuDevices.begin(), gpuDevices.end(), [&](const auto& device) {
+        return device.name == selected && (!hasDiscrete || device.isDiscrete);
+    }));
 }
 
 TEST(RecommendTargetDevice, MixedDiscreteAndIntegratedPrefersDiscrete) {
