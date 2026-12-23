@@ -225,6 +225,12 @@ absl::Status GenAiServable::parseRequest(std::shared_ptr<GenAiServableExecutionC
         SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Failed to parse request: {}", status.message());
         return status;
     }
+    if (executionContext->apiHandler->getRequest().serviceTier == OpenAIServiceTier::FAST) {
+        return absl::InvalidArgumentError("service_tier fast is not supported by this GenAI build");
+    }
+    if (executionContext->apiHandler->getRequest().promptCacheOptions.has_value() && !getProperties()->prefixCachingEnabled) {
+        return absl::InvalidArgumentError("prompt_cache_options requires prefix caching to be enabled on the continuous-batching node");
+    }
 
     if (executionContext->endpoint == Endpoint::TRANSCRIPTIONS) {
         const auto transcriptionHandler = std::static_pointer_cast<OpenAITranscriptionsHandler>(executionContext->apiHandler);
