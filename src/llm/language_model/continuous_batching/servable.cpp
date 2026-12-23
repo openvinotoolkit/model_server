@@ -60,11 +60,13 @@ template <typename Pipeline, typename Config>
 absl::Status applyExecutionPlanImpl(Pipeline& pipeline, const Config& config, const ExecutionPlan& plan, std::true_type) {
     if (plan.action == ExecutionPlanAction::EVICT) {
         pipeline.get_prefix_cache().release_retention(plan.planId);
+        SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Released prefix cache retention for plan '{}'", plan.planId);
     } else if (plan.action == ExecutionPlanAction::RETAIN) {
         if (!config.cache_retention.has_value()) {
             return absl::InternalError("Execution plan cache retention was not configured");
         }
         pipeline.get_prefix_cache().update_retention(*config.cache_retention);
+        SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Updated prefix cache retention for plan '{}'", plan.planId);
     }
     return absl::OkStatus();
 }
