@@ -33,11 +33,18 @@ namespace ovms {
 Status GGUFDownloader::checkIfOverwriteAndRemove() {
     auto lfstatus = StatusCode::OK;
     if (this->overwriteModels && std::filesystem::is_directory(this->downloadPath)) {
-        auto allSpecifiedQuantizationPartsFilenamesOrStatus = GGUFDownloader::createGGUFFilenamesToDownload(this->ggufFilename.value());
-        if (std::holds_alternative<Status>(allSpecifiedQuantizationPartsFilenamesOrStatus)) {
-            return std::get<Status>(allSpecifiedQuantizationPartsFilenamesOrStatus);
+        std::vector<std::string> allSpecifiedQuantizationPartsFilenames;
+        for (const auto& topLevelFile : {this->ggufFilename, this->mmprojFilename}) {
+            if (!topLevelFile.has_value()) {
+                continue;
+            }
+            auto filenamesOrStatus = GGUFDownloader::createGGUFFilenamesToDownload(topLevelFile.value());
+            if (std::holds_alternative<Status>(filenamesOrStatus)) {
+                return std::get<Status>(filenamesOrStatus);
+            }
+            auto& filenames = std::get<std::vector<std::string>>(filenamesOrStatus);
+            allSpecifiedQuantizationPartsFilenames.insert(allSpecifiedQuantizationPartsFilenames.end(), filenames.begin(), filenames.end());
         }
-        auto& allSpecifiedQuantizationPartsFilenames = std::get<std::vector<std::string>>(allSpecifiedQuantizationPartsFilenamesOrStatus);
         LocalFileSystem lfs;
         for (const auto& file : allSpecifiedQuantizationPartsFilenames) {
             auto filePath = FileSystem::joinPath({this->downloadPath, file});
@@ -76,10 +83,11 @@ std::variant<Status, bool> GGUFDownloader::checkIfAlreadyExists(const std::optio
     return false;
 }
 
-GGUFDownloader::GGUFDownloader(const std::string& inSourceModel, const std::string& inDownloadPath, bool inOverwrite, const std::optional<std::string> inGgufFilename, const std::string& hfEndpoint) :
+GGUFDownloader::GGUFDownloader(const std::string& inSourceModel, const std::string& inDownloadPath, bool inOverwrite, const std::optional<std::string> inGgufFilename, const std::string& hfEndpoint, const std::optional<std::string> inMmprojFilename) :
     IModelDownloader(inSourceModel, inDownloadPath, inOverwrite),
     ggufFilename(inGgufFilename),
-    hfEndpoint(hfEndpoint) {}
+    hfEndpoint(hfEndpoint),
+    mmprojFilename(inMmprojFilename) {}
 
 Status GGUFDownloader::downloadModel() {
     if (FileSystem::isPathEscaped(this->downloadPath)) {
@@ -105,20 +113,25 @@ Status GGUFDownloader::downloadModel() {
         SPDLOG_ERROR("Model path exists and is not a directory: {}", this->downloadPath);
         return StatusCode::DIRECTORY_NOT_CREATED;
     }
-    if (!this->overwriteModels) {
-        auto statusOrBool = checkIfAlreadyExists(this->ggufFilename, this->downloadPath);
-        if (std::holds_alternative<Status>(statusOrBool)) {
-            return std::get<Status>(statusOrBool);
+    for (const auto& topLevelFile : {this->ggufFilename, this->mmprojFilename}) {
+        if (!topLevelFile.has_value()) {
+            continue;
         }
-        if (std::get<bool>(statusOrBool)) {
-            SPDLOG_DEBUG("Model files already exist and overwrite is disabled, skipping download for model: {}", this->sourceModel);
-            return StatusCode::OK;
+        if (!this->overwriteModels) {
+            auto statusOrBool = checkIfAlreadyExists(topLevelFile, this->downloadPath);
+            if (std::holds_alternative<Status>(statusOrBool)) {
+                return std::get<Status>(statusOrBool);
+            }
+            if (std::get<bool>(statusOrBool)) {
+                SPDLOG_DEBUG("File {} already exists and overwrite is disabled, skipping download for model: {}", topLevelFile.value(), this->sourceModel);
+                continue;
+            }
         }
-    }
-    status = downloadWithCurl(this->hfEndpoint, this->sourceModel, "/resolve/main/", this->ggufFilename.value(), this->downloadPath);
-    if (!status.ok()) {
-        SPDLOG_ERROR("Error occurred while downloading GGUF model: {} reason: {}", this->sourceModel, status.string());
-        return status;
+        status = downloadWithCurl(this->hfEndpoint, this->sourceModel, "/resolve/main/", topLevelFile.value(), this->downloadPath);
+        if (!status.ok()) {
+            SPDLOG_ERROR("Error occurred while downloading GGUF file: {} of model: {} reason: {}", topLevelFile.value(), this->sourceModel, status.string());
+            return status;
+        }
     }
     return StatusCode::OK;
 }

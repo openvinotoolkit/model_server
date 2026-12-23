@@ -555,16 +555,69 @@ std::optional<uint32_t> parseMaxModelLength(std::string& modelsPath) {
     return maxModelLength;
 }
 
-Status determinePipelineTypeFromGGUF(const std::filesystem::path& ggufPath, const mediapipe::LLMCalculatorOptions& nodeOptions, PipelineType& pipelineType) {
-    // Default to continuous batching unless the legacy pipeline is explicitly requested.
-    pipelineType = nodeOptions.pipeline_type() == mediapipe::LLMCalculatorOptions::LM ? PipelineType::LM : PipelineType::LM_CB;
-
-    if (nodeOptions.device() == "NPU") {
-        if (nodeOptions.pipeline_type() != mediapipe::LLMCalculatorOptions::AUTO && nodeOptions.pipeline_type() != mediapipe::LLMCalculatorOptions::LM) {
-            SPDLOG_LOGGER_ERROR(modelmanager_logger, "GGUF models on NPU device support only LM pipeline type.");
+Status resolveMmprojPath(std::string& outPath, const mediapipe::LLMCalculatorOptions& nodeOptions, const std::string& ggufPath, const std::string& graphPath) {
+    namespace fs = std::filesystem;
+    if (nodeOptions.has_mmproj_path()) {
+        fs::path mmprojPath(nodeOptions.mmproj_path());
+        if (mmprojPath.is_relative()) {
+            mmprojPath = fs::path(graphPath) / mmprojPath;
+        }
+        if (!fs::is_regular_file(mmprojPath)) {
+            SPDLOG_LOGGER_ERROR(modelmanager_logger, "LLM node mmproj_path: {} does not exist or is not a file.", mmprojPath.string());
             return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
         }
+        outPath = mmprojPath.string();
+        return StatusCode::OK;
+    }
+
+    std::vector<fs::path> candidates;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(fs::path(ggufPath).parent_path(), ec)) {
+        const auto& path = entry.path();
+        if (entry.is_regular_file() && path.extension() == ".gguf" && path.filename().string().find("mmproj") != std::string::npos) {
+            candidates.push_back(path);
+        }
+    }
+    if (ec) {
+        SPDLOG_LOGGER_ERROR(modelmanager_logger, "Failed to search for mmproj file next to {}: {}", ggufPath, ec.message());
+        return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
+    }
+    if (candidates.size() != 1) {
+        SPDLOG_LOGGER_ERROR(modelmanager_logger, "{} mmproj*.gguf files found next to {}. Set mmproj_path in the LLM node options.",
+            candidates.empty() ? "No" : "Multiple", ggufPath);
+        return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
+    }
+    outPath = candidates.front().string();
+    SPDLOG_LOGGER_INFO(modelmanager_logger, "Auto-detected mmproj file: {}", outPath);
+    return StatusCode::OK;
+}
+
+Status determinePipelineTypeFromGGUF(const std::filesystem::path& ggufPath, const mediapipe::LLMCalculatorOptions& nodeOptions, PipelineType& pipelineType) {
+    switch (nodeOptions.pipeline_type()) {
+    case mediapipe::LLMCalculatorOptions::AUTO:
+        if (nodeOptions.has_mmproj_path()) {
+            pipelineType = PipelineType::VLM;
+        } else {
+            pipelineType = nodeOptions.device() == "NPU" ? PipelineType::LM : PipelineType::LM_CB;
+        }
+        break;
+    case mediapipe::LLMCalculatorOptions::LM:
         pipelineType = PipelineType::LM;
+        break;
+    case mediapipe::LLMCalculatorOptions::LM_CB:
+        pipelineType = PipelineType::LM_CB;
+        break;
+    case mediapipe::LLMCalculatorOptions::VLM:
+        pipelineType = PipelineType::VLM;
+        break;
+    default:
+        SPDLOG_LOGGER_ERROR(modelmanager_logger, "GGUF models support only LM, LM_CB and VLM pipeline types.");
+        return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
+    }
+
+    if (nodeOptions.device() == "NPU" && pipelineType != PipelineType::LM && pipelineType != PipelineType::VLM) {
+        SPDLOG_LOGGER_ERROR(modelmanager_logger, "GGUF models on NPU device support only LM and VLM pipeline types.");
+        return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
     }
 
     return StatusCode::OK;

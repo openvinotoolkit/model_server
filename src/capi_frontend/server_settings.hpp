@@ -214,6 +214,7 @@ struct HFSettingsImpl {
     ExportSettings exportSettings;
     std::string sourceModel = "";
     std::optional<std::string> ggufFilename;
+    std::optional<std::string> mmprojFilename;
     std::string downloadPath = "";
     std::optional<std::string> sourceLoras;
     bool overwriteModels = false;

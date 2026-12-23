@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include <openvino/genai/gguf.hpp>
 #include <openvino/genai/visual_language/pipeline.hpp>
 #include <openvino/openvino.hpp>
 #include <spdlog/spdlog.h>
@@ -105,8 +106,18 @@ Status VisualLanguageModelLegacyServableInitializer::initialize(std::shared_ptr<
         }
     }
 
+    ov::AnyMap pipelineConfig = properties->pluginConfig;
+    if (modelsFormat == ModelsFormat::GGUF) {
+        std::string mmprojPath;
+        status = resolveMmprojPath(mmprojPath, nodeOptions, parsedModelsPath, graphPath);
+        if (!status.ok()) {
+            return status;
+        }
+        pipelineConfig.insert(ov::genai::mmproj_path(mmprojPath));
+    }
+
     try {
-        properties->pipeline = std::make_shared<ov::genai::VLMPipeline>(parsedModelsPath, properties->device, properties->pluginConfig);
+        properties->pipeline = std::make_shared<ov::genai::VLMPipeline>(parsedModelsPath, properties->device, pipelineConfig);
         properties->tokenizer = properties->pipeline->get_tokenizer();
     } catch (const std::exception& e) {
         SPDLOG_ERROR("Error during llm node initialization for models_path: {} exception: {}", parsedModelsPath, e.what());

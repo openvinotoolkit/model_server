@@ -1036,6 +1036,23 @@ TEST_F(OvmsConfigDeathTest, hfPullWrongQuantizationParameter) {
     EXPECT_THROW(ovms::Config::instance().parse(arg_count, n_argv), std::logic_error);
 }
 
+TEST_F(OvmsConfigDeathTest, hfPullMmprojFilenameWithoutGgufFilename) {
+    const char* n_argv[] = {
+        "ovms",
+        "--pull",
+        "--source_model",
+        "ggml-org/SmolVLM-256M-Instruct-GGUF",
+        "--task",
+        "text_generation",
+        "--mmproj_filename",
+        "mmproj-SmolVLM-256M-Instruct-Q8_0.gguf",
+        "--model_repository_path",
+        "/models",
+    };
+    int arg_count = 10;
+    EXPECT_THROW(ovms::Config::instance().parse(arg_count, n_argv), std::logic_error);
+}
+
 TEST_F(OvmsConfigDeathTest, WrongPrecisionParameter) {
     const char* n_argv[] = {
         "ovms",
@@ -1542,6 +1559,56 @@ TEST(OvmsGraphConfigTest, ggufFilenameWithoutTaskDefaultsToTextGeneration) {
     ASSERT_EQ(config.getServerSettings().serverMode, ovms::HF_PULL_MODE);
     ASSERT_EQ(hfSettings.task, ovms::TEXT_GENERATION_GRAPH);
     ASSERT_TRUE(std::holds_alternative<ovms::TextGenGraphSettingsImpl>(hfSettings.graphSettings));
+}
+
+TEST(OvmsGraphConfigTest, mmprojFilenameWithGgufFilename) {
+    std::string modelName = "ggml-org/SmolVLM-256M-Instruct-GGUF";
+    std::string ggufFilename = "SmolVLM-256M-Instruct-Q8_0.gguf";
+    std::string mmprojFilename = "mmproj-SmolVLM-256M-Instruct-Q8_0.gguf";
+    std::string downloadPath = "test/repository";
+    const char* n_argv[] = {
+        (char*)"ovms",
+        (char*)"--pull",
+        (char*)"--source_model",
+        (char*)modelName.c_str(),
+        (char*)"--gguf_filename",
+        (char*)ggufFilename.c_str(),
+        (char*)"--mmproj_filename",
+        (char*)mmprojFilename.c_str(),
+        (char*)"--model_repository_path",
+        (char*)downloadPath.c_str(),
+    };
+
+    int arg_count = 10;
+    ConstructorEnabledConfig config;
+    config.parse(arg_count, n_argv);
+    auto& hfSettings = config.getServerSettings().hfSettings;
+    ASSERT_EQ(hfSettings.ggufFilename.value(), ggufFilename);
+    ASSERT_TRUE(hfSettings.mmprojFilename.has_value());
+    ASSERT_EQ(hfSettings.mmprojFilename.value(), mmprojFilename);
+    ASSERT_EQ(hfSettings.downloadType, ovms::GGUF_DOWNLOAD);
+    ASSERT_EQ(hfSettings.task, ovms::TEXT_GENERATION_GRAPH);
+}
+
+TEST(OvmsGraphConfigTest, mmprojFilenameNotSetByDefault) {
+    std::string modelName = "Qwen/Qwen2.5-0.5B-Instruct-GGUF";
+    std::string ggufFilename = "qwen2.5-0.5b-instruct-q4_k_m.gguf";
+    std::string downloadPath = "test/repository";
+    const char* n_argv[] = {
+        (char*)"ovms",
+        (char*)"--pull",
+        (char*)"--source_model",
+        (char*)modelName.c_str(),
+        (char*)"--gguf_filename",
+        (char*)ggufFilename.c_str(),
+        (char*)"--model_repository_path",
+        (char*)downloadPath.c_str(),
+    };
+
+    int arg_count = 8;
+    ConstructorEnabledConfig config;
+    config.parse(arg_count, n_argv);
+    ASSERT_FALSE(config.getServerSettings().hfSettings.mmprojFilename.has_value());
 }
 
 TEST(OvmsGraphConfigTest, positiveDefaultStart) {
