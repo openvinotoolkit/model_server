@@ -43,7 +43,7 @@ namespace ovms {
  * no environment variables are changed and no background polling is started.
  *
  * In the OVMS build container, deterministic tests run with:
- *   bazel test --config=mp_on --test_output=all //src:systeminfo_test
+ *   bazel test --config=mp_on --test_output=all --test_filter='SystemInfo.*:GpuMemoryInfoTest.*:CgroupMemoryLimitTest.*' //src:ovms_test
  * Enable the real GPU tests with --test_env=RUN_GPU_TESTS=1, or use
  *   make run_unit_tests RUN_GPU_TESTS=1
  * The hardware tests also check concurrent memory queries and GPU inference.
