@@ -231,6 +231,79 @@ TEST_F(GGUFDownloaderPullHfModel, PositiveDownloadMultipleQuantizationsWithNoOve
     }
 }
 
+class GGUFDownloaderPullHfModelWithMmproj : public GGUFDownloaderPullHfModel {
+protected:
+    const std::string sourceModel = "ggml-org/SmolVLM-256M-Instruct-GGUF";
+    const std::string ggufFilename = "SmolVLM-256M-Instruct-Q8_0.gguf";
+    const std::string mmprojFilename = "mmproj-SmolVLM-256M-Instruct-Q8_0.gguf";
+    const size_t ggufSize = 175054528;
+    const size_t mmprojSize = 103769856;
+    const std::string hfEndpoint = "https://huggingface.co/";
+
+    std::string modelDir() const {
+        return ovms::IModelDownloader::getGraphDirectory(FileSystem::appendSlash(directoryPath), sourceModel);
+    }
+    Status download(bool overwrite) {
+        GGUFDownloader downloader(sourceModel, modelDir(), overwrite, ggufFilename, hfEndpoint, mmprojFilename);
+        return downloader.downloadModel();
+    }
+    void touch(const std::string& filename) {
+        std::filesystem::create_directories(modelDir());
+        std::ofstream file(FileSystem::joinPath({modelDir(), filename}));
+    }
+    size_t fileSize(const std::string& filename) {
+        auto path = FileSystem::joinPath({modelDir(), filename});
+        return std::filesystem::exists(path) ? std::filesystem::file_size(path) : 0;
+    }
+};
+
+TEST_F(GGUFDownloaderPullHfModelWithMmproj, PositiveDownloadsModelAndMmproj) {
+    SKIP_AND_EXIT_IF_NO_GGUF();
+    auto status = download(false);
+    ASSERT_TRUE(status.ok()) << status.string();
+    EXPECT_EQ(fileSize(ggufFilename), ggufSize);
+    EXPECT_EQ(fileSize(mmprojFilename), mmprojSize);
+}
+
+TEST_F(GGUFDownloaderPullHfModelWithMmproj, NoOverwriteDownloadsOnlyMissingMmproj) {
+    SKIP_AND_EXIT_IF_NO_GGUF();
+    touch(ggufFilename);
+    auto status = download(false);
+    ASSERT_TRUE(status.ok()) << status.string();
+    EXPECT_EQ(fileSize(ggufFilename), 0) << "Existing model file should be kept without overwrite";
+    EXPECT_EQ(fileSize(mmprojFilename), mmprojSize);
+}
+
+TEST_F(GGUFDownloaderPullHfModelWithMmproj, NoOverwriteSkipsWhenBothExist) {
+    touch(ggufFilename);
+    touch(mmprojFilename);
+    auto begin = std::chrono::steady_clock::now();
+    auto status = download(false);
+    auto end = std::chrono::steady_clock::now();
+    ASSERT_TRUE(status.ok()) << status.string();
+    ASSERT_LE(std::chrono::duration_cast<std::chrono::milliseconds>(end - begin).count(), 500) << "Download took too long, probably it was not skipped";
+    EXPECT_EQ(fileSize(ggufFilename), 0);
+    EXPECT_EQ(fileSize(mmprojFilename), 0);
+}
+
+TEST_F(GGUFDownloaderPullHfModelWithMmproj, OverwriteReplacesModelAndMmproj) {
+    SKIP_AND_EXIT_IF_NO_GGUF();
+    touch(ggufFilename);
+    touch(mmprojFilename);
+    auto status = download(true);
+    ASSERT_TRUE(status.ok()) << status.string();
+    EXPECT_EQ(fileSize(ggufFilename), ggufSize);
+    EXPECT_EQ(fileSize(mmprojFilename), mmprojSize);
+}
+
+TEST_F(GGUFDownloaderPullHfModelWithMmproj, NonExistingMmprojFails) {
+    SKIP_AND_EXIT_IF_NO_GGUF();
+    touch(ggufFilename);
+    GGUFDownloader downloader(sourceModel, modelDir(), false, ggufFilename, hfEndpoint, std::string("mmproj-does-not-exist.gguf"));
+    auto status = downloader.downloadModel();
+    EXPECT_FALSE(status.ok());
+}
+
 TEST_F(GGUFDownloaderPullHfModel, ShouldFailWhenTargetPathEscapes) {
     HFSettingsImpl hfSettings;
     hfSettings.overwriteModels = false;

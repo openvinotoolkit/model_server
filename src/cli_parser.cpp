@@ -271,6 +271,10 @@ std::variant<bool, std::pair<int, std::string>> CLIParser::parse(int argc, const
             "Name of the GGUF file",
             cxxopts::value<std::string>(),
             "GGUF_FILENAME")
+            ("mmproj_filename",
+            "Name of the GGUF multimodal projector file pulled along with gguf_filename",
+            cxxopts::value<std::string>(),
+            "MMPROJ_FILENAME")
             ("overwrite_models",
             "Overwrite the model if it already exists in the models repository",
             cxxopts::value<bool>()->default_value("false"),
@@ -849,6 +853,12 @@ void CLIParser::prepareGraph(ServerSettingsImpl& serverSettings, HFSettingsImpl&
         if (result->count("gguf_filename")) {
             hfSettings.ggufFilename = result->operator[]("gguf_filename").as<std::string>();
             hfSettings.downloadType = GGUF_DOWNLOAD;
+        }
+        if (result->count("mmproj_filename")) {
+            if (!result->count("gguf_filename")) {
+                throw std::logic_error("--mmproj_filename parameter requires --gguf_filename.");
+            }
+            hfSettings.mmprojFilename = result->operator[]("mmproj_filename").as<std::string>();
         }
         if (result->count("overwrite_models")) {
             hfSettings.overwriteModels = result->operator[]("overwrite_models").as<bool>();

@@ -4,7 +4,10 @@ This demo shows how to deploy GGUF model with the OpenVINO Model Server.
 
 OVMS enables OpenVINO GGUF frontend feature to compile model directly from this format. It is a preview feature with possible limitations or missing final optimizations.
 
-Currently only text input is supported. VLM models can be deployed but multimodal input will be rejected. It is expected to be fixed soon. Companion vision projectors are not loaded.
+Vision language models (VLM) are supported by providing the companion vision projector file with `--mmproj_filename`. It is downloaded next to the model file and the model is served with the `VLM` pipeline, accepting both text and image input. Without `--mmproj_filename` the model is served as text-only.
+
+> **Note**: GGUF VLM models are supported on CPU and GPU with the `VLM` pipeline type only. The `VLM_CB` pipeline type is not supported for GGUF models yet.
+
 This page demonstrate the usage of model Ternary-Bonsai-2-27B PQ2_0.
 
 The model is recommended for GPU.
@@ -52,7 +55,7 @@ ovms --rest_port 8000 ^
 Then send a request to the model:
 
 ```text
-curl http://localhost:8000/v3/chat/completions -s -H "Content-Type: application/json" \
+curl http://localhost:8000/v1/chat/completions -s -H "Content-Type: application/json" \
                                                   -d '{"model": "prism-ml/Ternary-Bonsai-2-27B", "stream":false, "messages": [{"role": "system","content": "You are a helpful assistant."}, {"role": "user","content": "What is the capital of France in one word?"}]}' \
 | jq .
 ```

@@ -595,7 +595,11 @@ Status resolveMmprojPath(std::string& outPath, const mediapipe::LLMCalculatorOpt
 Status determinePipelineTypeFromGGUF(const std::filesystem::path& ggufPath, const mediapipe::LLMCalculatorOptions& nodeOptions, PipelineType& pipelineType) {
     switch (nodeOptions.pipeline_type()) {
     case mediapipe::LLMCalculatorOptions::AUTO:
-        pipelineType = nodeOptions.device() == "NPU" ? PipelineType::LM : PipelineType::LM_CB;
+        if (nodeOptions.has_mmproj_path()) {
+            pipelineType = PipelineType::VLM;
+        } else {
+            pipelineType = nodeOptions.device() == "NPU" ? PipelineType::LM : PipelineType::LM_CB;
+        }
         break;
     case mediapipe::LLMCalculatorOptions::LM:
         pipelineType = PipelineType::LM;
