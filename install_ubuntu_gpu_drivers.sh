@@ -74,6 +74,15 @@ case "$INSTALL_DRIVER_VERSION" in
         download_verified_deb https://github.com/intel/compute-runtime/releases/download/26.31.39395.13/libze-intel-gpu1_26.31.39395.13-0_amd64.deb 1722943f81b576b9bb8d61016464208f48ce533dc3bf24ad39605293115cc289
         dpkg -i "${downloaded_debs[@]}"
         ;;
+    "26.40.40196.8")
+        download_verified_deb https://github.com/intel/intel-graphics-compiler/releases/download/v2.42.6/intel-igc-core-2_2.42.6+23070_amd64.deb e20539632f2d99875d8f8b225d5da58b31f98baa54bb47c6328aa98ec473ab9d
+        download_verified_deb https://github.com/intel/intel-graphics-compiler/releases/download/v2.42.6/intel-igc-opencl-2_2.42.6+23070_amd64.deb 7f5593cf828503ffb8450967768bde9209e22753bc576296e846b5a751011fa3
+        download_verified_deb https://github.com/intel/compute-runtime/releases/download/26.40.40196.8/intel-ocloc_26.40.40196.8-0_amd64.deb b2868d6d7958cc5ca28fa9b48a7d39961760ee39ef07673d5b58894dd53d6b4e
+        download_verified_deb https://github.com/intel/compute-runtime/releases/download/26.40.40196.8/intel-opencl-icd_26.40.40196.8-0_amd64.deb 96046069e94680b761df6e83ddc64244721178b826e3e1f8af3ca104cfd0c7c2
+        download_verified_deb https://github.com/intel/compute-runtime/releases/download/26.40.40196.8/libigdgmm12_22.10.2_amd64.deb 053fceadb84a1d2f9a30a0d1bc9b16424b3f1a90cc49900fcd80aadcf25c8a4d
+        download_verified_deb https://github.com/intel/compute-runtime/releases/download/26.40.40196.8/libze-intel-gpu1_26.40.40196.8-0_amd64.deb d9c86b2bb195baea6936c2708846cd1fceeadc39bc5e167f728858a5ca6fb86e
+        dpkg -i "${downloaded_debs[@]}"
+        ;;
     *)
         dpkg -P intel-gmmlib intel-igc-core intel-igc-opencl intel-level-zero-gpu intel-ocloc intel-opencl intel-opencl-icd && \
         apt-get update && apt-get -y --no-install-recommends install dpkg-dev && rm -rf /var/lib/apt/lists/* && \
