@@ -704,6 +704,7 @@ Status initializeGenAiServable(std::shared_ptr<GenAiServable>& servable, const :
             SPDLOG_LOGGER_INFO(modelmanager_logger, "Initializing Language Model Continuous Batching servable");
             ContinuousBatchingServableInitializer cbServableInitializer(std::move(createMetricReporter));
             servable = std::make_shared<ContinuousBatchingServable>();
+            servable->getProperties()->isContinuousBatching = true;
             status = cbServableInitializer.initialize(servable, nodeOptions, graphPath, modelsFormat);
             if (status != StatusCode::OK) {
                 SPDLOG_LOGGER_ERROR(modelmanager_logger, "Error during LLM node resources initialization: {}", status.string());
@@ -731,6 +732,7 @@ Status initializeGenAiServable(std::shared_ptr<GenAiServable>& servable, const :
             SPDLOG_LOGGER_INFO(modelmanager_logger, "Initializing Visual Language Model Continuous Batching servable");
             ContinuousBatchingServableInitializer cbServableInitializer(std::move(createMetricReporter));
             servable = std::make_shared<VisualLanguageModelServable>();
+            servable->getProperties()->isContinuousBatching = true;
             status = cbServableInitializer.initialize(servable, nodeOptions, graphPath, modelsFormat);
             if (status != StatusCode::OK) {
                 SPDLOG_LOGGER_ERROR(modelmanager_logger, "Error during LLM node resources initialization: {}", status.string());
