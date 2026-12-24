@@ -56,13 +56,13 @@ struct PreparedToolInputs {
  *
  * STANDARD: Standard decoding methods such as greedy, beam search, and multinomial sampling. No special pipeline configuration.
  * FAST_DRAFT: Classic two-model speculative decoding — a smaller off-the-shelf LLM drafts tokens that the main model verifies.
- *             Pipeline configured with draft_models_path.
+ *             Pipeline configured with draft_models_path. Multinomial sampling supported on Continuous Batching (num_beams=1, n=1).
  * EAGLE3: EAGLE3 speculative decoding — draft head conditioned on main model hidden states; supports tree drafting.
- *         Auto-detected from model rt_info (eagle3_mode=true). Greedy decoding only.
+ *         Auto-detected from model rt_info (eagle3_mode=true). Multinomial sampling supported on Continuous Batching when tree_depth=0 (num_beams=1, n=1).
  * DFLASH: DFlash speculative decoding — hidden-state-conditioned head using linear attention.
- *         Auto-detected from model rt_info (dflash_mode=true). Supports VLM and multinomial sampling.
+ *         Auto-detected from model rt_info (dflash_mode=true). Supports VLM and multinomial sampling on Continuous Batching (num_beams=1, n=1).
  * MTP: Multi-Token Prediction — bundled prediction head (openvino_mtp_model.xml) inside the draft model directory.
- *      Auto-detected from model artifacts; no extra flag required. Multinomial sampling supported.
+ *      Auto-detected from model artifacts; no extra flag required. Multinomial sampling supported on Continuous Batching (num_beams=1, n=1).
  * PROMPT_LOOKUP: N-gram prompt lookup decoding; no draft model required.
  *                Pipeline configured with prompt_lookup=true in pluginConfig.
  */
@@ -121,7 +121,7 @@ public:
      * Adjusts generation config based on the decoding method used in the pipeline.
      * This includes setting defaults for parameters required by the selected decoding method if they are not already set.
      */
-    void adjustConfigForDecodingMethod();
+    void adjustConfigForDecodingMethod(bool allowSpeculativeSampling = true);
 
     /*
      * Add stop string to generation config. Used when model server needs to add additional stop string that has not been provided in the request.

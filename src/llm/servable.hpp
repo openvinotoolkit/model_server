@@ -364,6 +364,8 @@ public:
     Base implementation uses textStreamer to create text chunk, attempts to serialize it, and sets sendLoopbackSignal according to generation status.
     */
     virtual absl::Status preparePartialResponse(std::shared_ptr<GenAiServableExecutionContext>& executionContext);
+
+    virtual bool supportsSpeculativeSampling() const { return true; }
 };
 
 // Intermediate base class for both LegacyServable and VisualLanguageModelLegacyServable.
@@ -378,6 +380,7 @@ public:
     LegacyServableBase& operator=(const LegacyServableBase&) = delete;
 
     absl::Status preparePartialResponse(std::shared_ptr<GenAiServableExecutionContext>& executionContext) override;
+    bool supportsSpeculativeSampling() const override { return false; }
 };
 
 using GenAiServableMap = std::unordered_map<std::string, std::shared_ptr<GenAiServable>>;

@@ -14,6 +14,15 @@ OpenVINO GenAI implements various drafting strategies, all exposed through the s
 
 All strategies share the same server API — only the generation parameters differ.
 
+## Sampling Support
+
+On Continuous Batching pipelines (`LM_CB` / `VLM_CB`), all speculative decoding strategies (**MTP**, **DFlash**, **DSpark**, **EAGLE3** chain drafting, and **Fast Draft**) support both greedy decoding (`temperature: 0`) and multinomial sampling (`temperature > 0`, `top_p`, `top_k`, `min_p`, `seed`), with the following constraints:
+
+- Beam search (`best_of > 1`) and multiple return sequences (`n > 1`) are not supported and return HTTP `400`.
+- **EAGLE3 tree drafting** (`tree_depth > 0`) supports greedy decoding (`temperature: 0`) only; combining tree drafting with multinomial sampling returns HTTP `400`.
+- For hybrid linear-attention targets using Fast Draft, pass a fixed `num_assistant_tokens` rather than `assistant_confidence_threshold`.
+- Legacy stateful pipelines (`LM`) support greedy decoding only with speculative decoding (sampling requests are forced to greedy with a warning).
+
 ## Prerequisites
 
 **Model preparation**: Python 3.10 or higher with pip (only if converting the model is needed using export_model.py or optimum-cli)
