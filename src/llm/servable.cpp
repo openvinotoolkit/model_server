@@ -338,8 +338,7 @@ absl::Status GenAiServable::prepareInputs(std::shared_ptr<GenAiServableExecution
         getProperties()->enableToolGuidedGeneration,
         getProperties()->decodingMethod,
         getProperties()->maxTokensLimit,
-        getProperties()->maxModelLength,
-        getProperties()->isContinuousBatching);
+        getProperties()->maxModelLength);
     try {
         std::visit([&](const auto& task) {
             configBuilder.build(task, generationContext, getProperties()->reasoningParserName, getProperties()->tokenizer);

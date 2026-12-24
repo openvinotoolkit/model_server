@@ -237,7 +237,6 @@ struct GenAiServableProperties {
     ChatTemplateCaps chatTemplateCaps;
     // Sampling
     DecodingMethod decodingMethod;
-    bool isContinuousBatching = false;
     std::optional<uint32_t> maxTokensLimit;
     std::optional<uint32_t> maxModelLength;
     uint32_t bestOfLimit;

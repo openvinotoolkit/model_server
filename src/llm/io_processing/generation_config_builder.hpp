@@ -45,7 +45,7 @@ public:
     GenerationConfigBuilder() = delete;
     // Using tool parser name to select appropriate builder implementation to avoid introducing additional parameters. Might be insufficient in the future.
     explicit GenerationConfigBuilder(const ov::genai::GenerationConfig& baseConfig, const std::string& toolParserName, bool enableToolGuidedGeneration, DecodingMethod decodingMethod,
-        std::optional<uint32_t> maxTokensLimit = std::nullopt, std::optional<uint32_t> maxModelLength = std::nullopt, bool isContinuousBatching = true) :
+        std::optional<uint32_t> maxTokensLimit = std::nullopt, std::optional<uint32_t> maxModelLength = std::nullopt) :
         maxTokensLimit(maxTokensLimit),
         maxModelLength(maxModelLength) {
         if (toolParserName == "llama3") {
@@ -71,7 +71,6 @@ public:
             }
             builder_impl = std::make_unique<BaseGenerationConfigBuilder>(baseConfig, enableToolGuidedGeneration, decodingMethod);
         }
-        builder_impl->setContinuousBatching(isContinuousBatching);
     }
 
     ov::genai::GenerationConfig& getConfig() {

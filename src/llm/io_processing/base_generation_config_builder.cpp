@@ -31,22 +31,14 @@ namespace ovms {
 
 namespace {
 
-void validateSpeculativeSamplingConfig(ov::genai::GenerationConfig& config,
+void validateSpeculativeSamplingConfig(const ov::genai::GenerationConfig& config,
     const char* methodName,
-    bool isContinuousBatching,
     bool rejectTreeSampling = false) {
     if (config.num_beams != 1) {
         throw std::invalid_argument(std::string(methodName) + " speculative decoding does not support beam search (best_of / num_beams must be 1)");
     }
     if (config.num_return_sequences != 1) {
         throw std::invalid_argument(std::string(methodName) + " speculative decoding requires num_return_sequences (n) to be 1");
-    }
-    if (!isContinuousBatching) {
-        if (config.do_sample) {
-            config.do_sample = false;
-            SPDLOG_LOGGER_WARN(llm_calculator_logger, "{} speculative decoding on legacy stateful pipelines supports greedy decoding only; forcing do_sample to false.", methodName);
-        }
-        return;
     }
     if (rejectTreeSampling && config.do_sample && config.is_tree_search()) {
         throw std::invalid_argument(std::string(methodName) + " tree drafting does not support multinomial sampling (set temperature to 0 or tree_depth to 0)");
@@ -69,7 +61,7 @@ void BaseGenerationConfigBuilder::adjustConfigForDecodingMethod() {
             config.num_assistant_tokens = 5;
             SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "WARNING: Overriding num_assistant_tokens to default value of 5 for fast draft decoding as neither num_assistant_tokens nor assistant_confidence_threshold were set.");
         }
-        validateSpeculativeSamplingConfig(config, "Fast Draft", isContinuousBatching);
+        validateSpeculativeSamplingConfig(config, "Fast Draft");
         break;
     case DecodingMethod::EAGLE3:
         if (config.assistant_confidence_threshold != 0.f)
@@ -78,7 +70,7 @@ void BaseGenerationConfigBuilder::adjustConfigForDecodingMethod() {
             config.num_assistant_tokens = 5;
             SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "WARNING: Overriding num_assistant_tokens to default value of 5 for eagle3 decoding as it was not set.");
         }
-        validateSpeculativeSamplingConfig(config, "EAGLE3", isContinuousBatching, /*rejectTreeSampling=*/true);
+        validateSpeculativeSamplingConfig(config, "EAGLE3", /*rejectTreeSampling=*/true);
         break;
     case DecodingMethod::DFLASH:
         // DFlash rejects assistant_confidence_threshold (same as EAGLE3)
@@ -90,7 +82,7 @@ void BaseGenerationConfigBuilder::adjustConfigForDecodingMethod() {
             config.num_assistant_tokens = 5;
             SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "WARNING: Overriding num_assistant_tokens to default value of 5 for DFlash decoding as it was not set.");
         }
-        validateSpeculativeSamplingConfig(config, "DFlash", isContinuousBatching);
+        validateSpeculativeSamplingConfig(config, "DFlash");
         break;
     case DecodingMethod::MTP:
         if (config.assistant_confidence_threshold != 0.f)
@@ -109,7 +101,7 @@ void BaseGenerationConfigBuilder::adjustConfigForDecodingMethod() {
             config.max_new_tokens = 1'000'000;
             SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "WARNING: Overriding unset max_tokens to 1000000 for MTP decoding to avoid an unbounded reserve() call upstream.");
         }
-        validateSpeculativeSamplingConfig(config, "MTP", isContinuousBatching);
+        validateSpeculativeSamplingConfig(config, "MTP");
         break;
     case DecodingMethod::PROMPT_LOOKUP:
         if (config.assistant_confidence_threshold != 0.f)

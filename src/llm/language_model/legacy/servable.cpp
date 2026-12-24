@@ -159,6 +159,14 @@ absl::Status LegacyServable::prepareInputs(std::shared_ptr<GenAiServableExecutio
     if (!status.ok()) {
         return status;
     }
+    // Stateful (legacy) speculative decoding pipelines support greedy decoding only
+    const auto method = getProperties()->decodingMethod;
+    if ((method == DecodingMethod::FAST_DRAFT || method == DecodingMethod::EAGLE3 ||
+            method == DecodingMethod::DFLASH || method == DecodingMethod::MTP) &&
+        executionContext->pipelineInput.generationConfig.do_sample) {
+        executionContext->pipelineInput.generationConfig.do_sample = false;
+        SPDLOG_LOGGER_WARN(llm_calculator_logger, "Speculative decoding on legacy stateful pipelines supports greedy decoding only; forcing do_sample to false.");
+    }
     // Additional validation layer for NPU specific properties
     status = validateInputComplianceWithProperties(executionContext->pipelineInput.inputIds);
     return status;

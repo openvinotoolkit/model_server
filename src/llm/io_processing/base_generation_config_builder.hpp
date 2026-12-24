@@ -94,7 +94,6 @@ protected:
     ov::genai::GenerationConfig config;
     const bool enableToolGuidedGeneration;
     DecodingMethod decodingMethod;
-    bool isContinuousBatching = true;
     void setStructuralTagsConfig(const ov::genai::StructuredOutputConfig::StructuralTag& structuralTag);
     static bool requiresNamedToolCall(const PreparedToolInputs& requestOptions);
     virtual bool supportsToolGuidance() const { return false; }
@@ -110,14 +109,11 @@ protected:
 public:
     BaseGenerationConfigBuilder() = delete;
     // Initializes the builder with a base generation config read from model generation_config.json
-    explicit BaseGenerationConfigBuilder(const ov::genai::GenerationConfig& baseConfig, bool enableToolGuidedGeneration, DecodingMethod decodingMethod, bool isContinuousBatching = true) :
+    explicit BaseGenerationConfigBuilder(const ov::genai::GenerationConfig& baseConfig, bool enableToolGuidedGeneration, DecodingMethod decodingMethod) :
         config(baseConfig),
         enableToolGuidedGeneration(enableToolGuidedGeneration),
-        decodingMethod(decodingMethod),
-        isContinuousBatching(isContinuousBatching) {}
+        decodingMethod(decodingMethod) {}
     virtual ~BaseGenerationConfigBuilder() = default;
-
-    void setContinuousBatching(bool value) { isContinuousBatching = value; }
 
     ov::genai::GenerationConfig& getConfig() { return config; }
 
