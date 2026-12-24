@@ -877,3 +877,17 @@ TEST_F(ConfigStatus, isAuthorized) {
     headers = {{"X-CustomHeader", "12345"}};
     EXPECT_FALSE(handler.isAuthorized(headers, "any_key"));
 }
+
+TEST_F(ConfigStatus, parseRequestComponentsRejectsTooLongPath) {
+    ovms::Server& ovmsServer = ovms::Server::instance();
+    auto handler = ovms::HttpRestApiHandler(ovmsServer, 10);
+    ovms::HttpRequestComponents comp;
+
+    EXPECT_EQ(handler.parseRequestComponents(comp, "GET", "/v2/models/dummy/versions/1"), ovms::StatusCode::OK);
+    EXPECT_EQ(comp.model_name, "dummy");
+
+    const std::string longModelName(10000, 'a');
+    EXPECT_EQ(handler.parseRequestComponents(comp, "GET", "/v2/models/" + longModelName), ovms::StatusCode::REST_INVALID_URL);
+    EXPECT_EQ(handler.parseRequestComponents(comp, "POST", "/v2/models/" + longModelName + "/infer"), ovms::StatusCode::REST_INVALID_URL);
+    EXPECT_EQ(handler.parseRequestComponents(comp, "POST", "/v3/" + std::string(100000, 'a')), ovms::StatusCode::REST_INVALID_URL);
+}
