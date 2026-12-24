@@ -117,6 +117,9 @@ enum : unsigned int {
     TIMER_END
 };
 const std::string DEFAULT_VERSION = "DEFAULT";
+// libstdc++ std::regex matches recursively, using stack in proportion to the path length.
+// No served resource has a path anywhere near this long, so longer paths are rejected before matching.
+constexpr size_t MAX_REQUEST_PATH_LENGTH = 2048;
 }  // namespace
 
 namespace ovms {
@@ -1017,6 +1020,11 @@ Status HttpRestApiHandler::parseRequestComponents(HttpRequestComponents& request
     requestComponents.http_method = http_method;
     if (http_method != "POST" && http_method != "GET" && http_method != "OPTIONS") {
         return StatusCode::REST_UNSUPPORTED_METHOD;
+    }
+
+    if (http_method != "OPTIONS" && request_path.size() > MAX_REQUEST_PATH_LENGTH) {
+        SPDLOG_DEBUG("Request path length {} exceeds the limit {}.", request_path.size(), MAX_REQUEST_PATH_LENGTH);
+        return StatusCode::REST_INVALID_URL;
     }
 
     if (FileSystem::isPathEscaped(request_path)) {
