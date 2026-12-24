@@ -234,6 +234,46 @@ TEST_F(AssistedDecodingPipelinesHttpTest, unaryCompletionsJsonSpeculativeDecodin
     choice = parsedResponse["choices"].GetArray()[0];
     ASSERT_TRUE(choice["text"].IsString());
     EXPECT_STREQ(choice["text"].GetString(), expectedMessages[0].c_str());
+
+    // Multinomial sampling
+    requestBody = R"(
+        {
+            "model": "lm_cb_speculative",
+            "stream": false,
+            "temperature": 0.7,
+            "top_p": 0.95,
+            "seed": 42,
+            "max_tokens": 10,
+            "prompt": "What is OpenVINO?",
+            "num_assistant_tokens": 3
+        }
+    )";
+
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpointCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::OK);
+    parsedResponse.Parse(response.c_str());
+    ASSERT_TRUE(parsedResponse["choices"].IsArray());
+    ASSERT_EQ(parsedResponse["choices"].Capacity(), 1);
+    choice = parsedResponse["choices"].GetArray()[0];
+    ASSERT_TRUE(choice["text"].IsString());
+    EXPECT_GT(std::strlen(choice["text"].GetString()), 0u);
+
+    // Beam search rejected
+    requestBody = R"(
+        {
+            "model": "lm_cb_speculative",
+            "stream": false,
+            "temperature": 0.7,
+            "best_of": 2,
+            "max_tokens": 10,
+            "prompt": "What is OpenVINO?"
+        }
+    )";
+
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpointCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
 }
 
 TEST_F(AssistedDecodingPipelinesHttpTest, unaryChatCompletionsJsonSpeculativeDecoding) {

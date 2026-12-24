@@ -7002,6 +7002,30 @@ TEST(BaseGenerationConfigBuilderTest, Eagle3RejectsTreeDraftingWithSampling) {
     EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
 }
 
+TEST(BaseGenerationConfigBuilderTest, Eagle3TreeDraftingAllowsOmittedTemperatureWhenBaseIsGreedyOrLegacy) {
+    {
+        ov::genai::GenerationConfig baseConfig;
+        baseConfig.temperature = 0.0f;
+        BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::EAGLE3};
+        TokenGenerationOptions request;
+        request.decoding.branchingFactor = 2u;
+        request.decoding.treeDepth = 2u;
+        builder.applyGenerationOptions(request);
+        EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
+        EXPECT_FALSE(builder.getConfig().do_sample);
+    }
+    {
+        ov::genai::GenerationConfig baseConfig;  // default temperature = 1.0f
+        BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::EAGLE3};
+        TokenGenerationOptions request;
+        request.decoding.branchingFactor = 2u;
+        request.decoding.treeDepth = 2u;
+        builder.applyGenerationOptions(request);
+        EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod(/*allowSpeculativeSampling=*/false));
+        EXPECT_FALSE(builder.getConfig().do_sample);
+    }
+}
+
 TEST(BaseGenerationConfigBuilderTest, Eagle3AssistantConfidenceThresholdThrows) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::EAGLE3};
@@ -7170,14 +7194,28 @@ TEST_P(BaseGenerationConfigBuilderSpeculativeSamplingTest, AllowsSampling) {
     TokenGenerationOptions request;
     request.sampling.temperature = 0.7f;
     request.sampling.topP = 0.95f;
+    request.sampling.topK = 20;
+    request.sampling.minP = 0.05f;
     request.sampling.seed = 42u;
     builder.applyGenerationOptions(request);
     EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
     EXPECT_TRUE(builder.getConfig().do_sample);
     EXPECT_FLOAT_EQ(builder.getConfig().temperature, 0.7f);
     EXPECT_FLOAT_EQ(builder.getConfig().top_p, 0.95f);
+    EXPECT_EQ(builder.getConfig().top_k, 20u);
+    EXPECT_FLOAT_EQ(builder.getConfig().min_p, 0.05f);
     EXPECT_EQ(builder.getConfig().rng_seed, 42u);
     EXPECT_EQ(builder.getConfig().num_beams, 1u);
+}
+
+TEST_P(BaseGenerationConfigBuilderSpeculativeSamplingTest, LegacyEnforcesGreedy) {
+    ov::genai::GenerationConfig baseConfig;
+    BaseGenerationConfigBuilder builder{baseConfig, false, GetParam()};
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.7f;
+    builder.applyGenerationOptions(request);
+    EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod(/*allowSpeculativeSampling=*/false));
+    EXPECT_FALSE(builder.getConfig().do_sample);
 }
 
 TEST_P(BaseGenerationConfigBuilderSpeculativeSamplingTest, RejectsBeamSearch) {
@@ -7196,6 +7234,20 @@ TEST_P(BaseGenerationConfigBuilderSpeculativeSamplingTest, RejectsMultipleReturn
     TokenGenerationOptions request;
     request.sampling.temperature = 1.0f;
     request.decoding.numReturnSequences = 2;
+    builder.applyGenerationOptions(request);
+    EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
+}
+
+TEST_P(BaseGenerationConfigBuilderSpeculativeSamplingTest, RejectsTreeDraftingWhenUnsupported) {
+    if (GetParam() == DecodingMethod::EAGLE3) {
+        return;
+    }
+    ov::genai::GenerationConfig baseConfig;
+    BaseGenerationConfigBuilder builder{baseConfig, false, GetParam()};
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.0f;
+    request.decoding.treeDepth = 2u;
+    request.decoding.branchingFactor = 2u;
     builder.applyGenerationOptions(request);
     EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
 }

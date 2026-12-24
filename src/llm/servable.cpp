@@ -341,7 +341,7 @@ absl::Status GenAiServable::prepareInputs(std::shared_ptr<GenAiServableExecution
         getProperties()->maxModelLength);
     try {
         std::visit([&](const auto& task) {
-            configBuilder.build(task, generationContext, getProperties()->reasoningParserName, getProperties()->tokenizer);
+            configBuilder.build(task, generationContext, getProperties()->reasoningParserName, getProperties()->tokenizer, supportsSpeculativeSampling());
         },
             request);
     } catch (const ResponseFormatInvariantError&) {

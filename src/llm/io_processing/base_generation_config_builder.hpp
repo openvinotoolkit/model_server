@@ -121,7 +121,7 @@ public:
      * Adjusts generation config based on the decoding method used in the pipeline.
      * This includes setting defaults for parameters required by the selected decoding method if they are not already set.
      */
-    void adjustConfigForDecodingMethod();
+    void adjustConfigForDecodingMethod(bool allowSpeculativeSampling = true);
 
     /*
      * Add stop string to generation config. Used when model server needs to add additional stop string that has not been provided in the request.
