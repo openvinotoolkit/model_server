@@ -20,6 +20,7 @@ On Continuous Batching pipelines (`LM_CB` / `VLM_CB`), all speculative decoding 
 
 - Beam search (`best_of > 1`) and multiple return sequences (`n > 1`) are not supported and return HTTP `400`.
 - **EAGLE3 tree drafting** (`tree_depth > 0`) supports greedy decoding (`temperature: 0`) only; combining tree drafting with multinomial sampling returns HTTP `400`.
+- For hybrid linear-attention targets using Fast Draft, pass a fixed `num_assistant_tokens` rather than `assistant_confidence_threshold`.
 - Legacy stateful pipelines (`LM`) support greedy decoding only with speculative decoding (sampling requests are forced to greedy with a warning).
 
 ## Prerequisites

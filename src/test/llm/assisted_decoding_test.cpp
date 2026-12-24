@@ -256,9 +256,9 @@ TEST_F(AssistedDecodingPipelinesHttpTest, unaryCompletionsJsonSpeculativeDecodin
     parsedResponse.Parse(response.c_str());
     ASSERT_TRUE(parsedResponse["choices"].IsArray());
     ASSERT_EQ(parsedResponse["choices"].Capacity(), 1);
-    choice = parsedResponse["choices"].GetArray()[0];
-    ASSERT_TRUE(choice["text"].IsString());
-    EXPECT_GT(choice["text"].GetStringLength(), 0u);
+    const auto& sampledChoice = parsedResponse["choices"].GetArray()[0];
+    ASSERT_TRUE(sampledChoice["text"].IsString());
+    EXPECT_GT(sampledChoice["text"].GetStringLength(), 0u);
 
     // Beam search rejected
     requestBody = R"(
@@ -272,9 +272,9 @@ TEST_F(AssistedDecodingPipelinesHttpTest, unaryCompletionsJsonSpeculativeDecodin
         }
     )";
 
-    ASSERT_EQ(
-        handler->dispatchToProcessor(endpointCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
-        ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+    ovms::Status status = handler->dispatchToProcessor(endpointCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser);
+    ASSERT_EQ(status.getCode(), ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+    ASSERT_NE(status.string().find("Fast Draft speculative decoding does not support beam search"), std::string::npos);
 }
 
 TEST_F(AssistedDecodingPipelinesHttpTest, unaryChatCompletionsJsonSpeculativeDecoding) {
