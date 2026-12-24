@@ -121,6 +121,8 @@ class ModelInfo:
     pipeline_type: str = None
     bfcl_num_threads: int = None
     max_num_batched_tokens: int = None
+    max_num_seqs: int = None
+    cache_interval_multiplier: int = None
     is_audio: bool = False
     is_asr_model: bool = False
     is_tts_model: bool = False
