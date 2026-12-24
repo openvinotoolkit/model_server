@@ -243,6 +243,7 @@ TEST_F(AssistedDecodingPipelinesHttpTest, unaryCompletionsJsonSpeculativeDecodin
             "temperature": 0.7,
             "top_p": 0.95,
             "seed": 42,
+            "ignore_eos": true,
             "max_tokens": 10,
             "prompt": "What is OpenVINO?",
             "num_assistant_tokens": 3
@@ -257,7 +258,7 @@ TEST_F(AssistedDecodingPipelinesHttpTest, unaryCompletionsJsonSpeculativeDecodin
     ASSERT_EQ(parsedResponse["choices"].Capacity(), 1);
     choice = parsedResponse["choices"].GetArray()[0];
     ASSERT_TRUE(choice["text"].IsString());
-    EXPECT_GT(std::strlen(choice["text"].GetString()), 0u);
+    EXPECT_GT(choice["text"].GetStringLength(), 0u);
 
     // Beam search rejected
     requestBody = R"(
