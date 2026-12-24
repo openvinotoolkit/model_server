@@ -40,14 +40,16 @@ class GenerationConfigBuilder {
     std::optional<uint32_t> maxTokensLimit;
     std::optional<uint32_t> maxModelLength;
     std::optional<uint32_t> requestedMaxTokens;
+    bool allowSpeculativeSampling;
 
 public:
     GenerationConfigBuilder() = delete;
     // Using tool parser name to select appropriate builder implementation to avoid introducing additional parameters. Might be insufficient in the future.
     explicit GenerationConfigBuilder(const ov::genai::GenerationConfig& baseConfig, const std::string& toolParserName, bool enableToolGuidedGeneration, DecodingMethod decodingMethod,
-        std::optional<uint32_t> maxTokensLimit = std::nullopt, std::optional<uint32_t> maxModelLength = std::nullopt) :
+        std::optional<uint32_t> maxTokensLimit = std::nullopt, std::optional<uint32_t> maxModelLength = std::nullopt, bool allowSpeculativeSampling = true) :
         maxTokensLimit(maxTokensLimit),
-        maxModelLength(maxModelLength) {
+        maxModelLength(maxModelLength),
+        allowSpeculativeSampling(allowSpeculativeSampling) {
         if (toolParserName == "llama3") {
             builder_impl = std::make_unique<Llama3GenerationConfigBuilder>(baseConfig, enableToolGuidedGeneration, decodingMethod);
         } else if (toolParserName == "qwen3") {
@@ -81,7 +83,7 @@ public:
         return requestedMaxTokens;
     }
 
-    void adjustConfigForDecodingMethod(bool allowSpeculativeSampling = true) {
+    void adjustConfigForDecodingMethod() {
         builder_impl->adjustConfigForDecodingMethod(allowSpeculativeSampling);
     }
 
@@ -101,10 +103,10 @@ public:
         builder_impl->configureStructuredGeneration(guidance, enableThinking, tools, generationContext, reasoningParserName);
     }
     /** Builds sampling and structured-output parameters; automatic guidance retains fallback, explicit tool choices do not. */
-    void build(const TokenGenerationOptions& requestOptions, bool echo, const ConversationRequest::Options::Guidance& guidance, std::optional<bool> enableThinking, const PreparedToolInputs& tools, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer, bool allowSpeculativeSampling = true) {
+    void build(const TokenGenerationOptions& requestOptions, bool echo, const ConversationRequest::Options::Guidance& guidance, std::optional<bool> enableThinking, const PreparedToolInputs& tools, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer) {
         requestedMaxTokens = requestOptions.stopping.maxTokens;
         applyGenerationOptions(requestOptions, echo);
-        adjustConfigForDecodingMethod(allowSpeculativeSampling);
+        adjustConfigForDecodingMethod();
         try {
             configureStructuredGeneration(guidance, enableThinking, tools, generationContext, reasoningParserName);
             validateStructuredOutputConfig(tokenizer);
@@ -122,25 +124,25 @@ public:
         }
     }
 
-    void build(const ConversationRequest::Options& requestOptions, std::optional<bool> enableThinking, const PreparedToolInputs& tools, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer, bool allowSpeculativeSampling = true) {
-        build(requestOptions.generation, false, requestOptions.guidance, enableThinking, tools, generationContext, reasoningParserName, tokenizer, allowSpeculativeSampling);
+    void build(const ConversationRequest::Options& requestOptions, std::optional<bool> enableThinking, const PreparedToolInputs& tools, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer) {
+        build(requestOptions.generation, false, requestOptions.guidance, enableThinking, tools, generationContext, reasoningParserName, tokenizer);
     }
 
-    void build(const CompletionRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer, bool allowSpeculativeSampling = true) {
-        build(request.options.generation, request.options.echo, {}, std::nullopt, {}, generationContext, reasoningParserName, tokenizer, allowSpeculativeSampling);
+    void build(const CompletionRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer) {
+        build(request.options.generation, request.options.echo, {}, std::nullopt, {}, generationContext, reasoningParserName, tokenizer);
     }
 
-    void build(const ConversationRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer, bool allowSpeculativeSampling = true) {
+    void build(const ConversationRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer) {
         const auto tools = PreparedToolInputs::fromChatHistory(request.chatHistory, request.options.toolCalling);
-        build(request.options, getChatTemplateEnableThinking(request.chatHistory), tools, generationContext, reasoningParserName, tokenizer, allowSpeculativeSampling);
+        build(request.options, getChatTemplateEnableThinking(request.chatHistory), tools, generationContext, reasoningParserName, tokenizer);
     }
 
-    void build(const SpeechToTextRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer, bool allowSpeculativeSampling = true) {
+    void build(const SpeechToTextRequest& request, const ModelGenerationContext& generationContext, const std::string& reasoningParserName, ov::genai::Tokenizer& tokenizer) {
         TokenGenerationOptions options;
         options.stopping.maxTokens = maxTokensLimit;
         options.maxModelLength = maxModelLength;
         options.sampling.temperature = request.options.temperature;
-        build(options, false, {}, std::nullopt, {}, generationContext, reasoningParserName, tokenizer, allowSpeculativeSampling);
+        build(options, false, {}, std::nullopt, {}, generationContext, reasoningParserName, tokenizer);
     }
 
     void addStopString(const std::string& decodedStopString) {
