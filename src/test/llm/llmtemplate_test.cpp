@@ -279,13 +279,13 @@ TEST_F(LLMChatTemplateTest, MissingTemplateRejectsChatInputButAllowsCompletionIn
     auto chatContext = servable->createExecutionContext();
     ov::genai::ChatHistory history;
     history.push_back({{"role", "user"}, {"content", "Hello"}});
-    chatContext->inputRequest.input = std::move(history);
+    chatContext->request = ConversationRequest{std::move(history), ConversationRequest::Options{}};
     const auto chatStatus = servable->validateInputCompatibility(chatContext);
     EXPECT_EQ(chatStatus.code(), absl::StatusCode::kInvalidArgument);
     EXPECT_EQ(chatStatus.message(), "Chat requests are unavailable because the model has no chat template.");
 
     auto completionContext = servable->createExecutionContext();
-    completionContext->inputRequest.input = std::string("Hello");
+    completionContext->request = CompletionRequest{std::string("Hello"), CompletionRequest::Options{}};
     EXPECT_TRUE(servable->validateInputCompatibility(completionContext).ok());
 }
 
@@ -293,16 +293,38 @@ TEST_F(LLMChatTemplateTest, VlmWithoutAudioCapabilityRejectsAudioInput) {
     servable = std::make_shared<ContinuousBatchingServable>();
     auto properties = servable->getProperties();
     properties->chatTemplateStatus = ChatTemplateStatus::AVAILABLE;
-    properties->inputProcessorContext.config.supportsVisualInputs = true;
+    properties->inputProcessorContext.config.visionInputConfig = VisionInputConfig{};
 
     auto context = servable->createExecutionContext();
     ov::genai::ChatHistory history;
-    history.push_back({{"role", "user"}, {"content", ov::genai::JsonContainer::from_json_string(R"([{"type":"input_audio","input_audio":{"data":"audio"}}])")}});
-    context->inputRequest.input = std::move(history);
+    history.push_back({{"role", "user"}, {"content", ov::genai::JsonContainer::from_json_string(R"([{"type":"input_audio","input_audio":{"data":"AA==","format":"wav"}}])")}});
+    context->request = ConversationRequest{std::move(history), ConversationRequest::Options{}};
 
     const auto status = servable->validateInputCompatibility(context);
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
     EXPECT_EQ(status.message(), "This servable does not support audio input");
+}
+
+TEST_F(LLMChatTemplateTest, DetectsQwenAsrContentParserWithoutChatTemplateAnalysis) {
+    std::string config = R"({"architectures":["Qwen3ASRForConditionalGeneration"]})";
+    ASSERT_TRUE(createConfigFileWithContent(config, directoryPath + "/config.json"));
+    auto properties = std::make_shared<GenAiServableProperties>();
+    properties->modelsPath = directoryPath;
+
+    GenAiServableInitializer::selectOutputParsers(properties, std::nullopt);
+
+    EXPECT_EQ(properties->contentParserName, "qwen3asr");
+}
+
+TEST_F(LLMChatTemplateTest, NonObjectModelConfigDoesNotSelectContentParser) {
+    std::string config = R"([])";
+    ASSERT_TRUE(createConfigFileWithContent(config, directoryPath + "/config.json"));
+    auto properties = std::make_shared<GenAiServableProperties>();
+    properties->modelsPath = directoryPath;
+
+    GenAiServableInitializer::selectOutputParsers(properties, std::nullopt);
+
+    EXPECT_TRUE(properties->contentParserName.empty());
 }
 
 TEST_F(LLMChatTemplateTest, MissingTemplateClearsDisabledParsers) {
@@ -325,7 +347,7 @@ TEST_F(LLMChatTemplateTest, MissingTemplateClearsDisabledParsers) {
     EXPECT_TRUE(properties->reasoningParserName.empty());
 
     const ToolsSchemas_t toolSchemas;
-    OutputParser outputParser(properties->tokenizer, properties->toolParserName, properties->reasoningParserName, toolSchemas);
+    OutputParser outputParser(properties->tokenizer, properties->toolParserName, properties->reasoningParserName, toolSchemas, ovms::ModelGenerationContext{});
     EXPECT_FALSE(outputParser.isToolParserAvailable());
     EXPECT_FALSE(outputParser.isReasoningParserAvailable());
 }
@@ -703,6 +725,21 @@ TEST_F(LLMChatTemplateTest, ChatTemplateTojsonIndentWorks) {
     EXPECT_THAT(finalPrompt, ::testing::HasSubstr("get_weather"));
     // Verify indentation is present — indent=2 produces newlines and spaces inside JSON
     EXPECT_THAT(finalPrompt, ::testing::HasSubstr("  \"type\": \"function\""));
+}
+
+TEST_F(LLMChatTemplateTest, ChatTemplateTojsonEnsureAscii) {
+    std::string jinjaTemplate =
+        "{{ messages[0]['content'] | tojson(ensure_ascii=True) }}|"
+        "{{ messages[0]['content'] | tojson(ensure_ascii=False) }}";
+    ASSERT_TRUE(CreateJinjaConfig(jinjaTemplate));
+    LoadTemplateProcessor();
+
+    std::string finalPrompt;
+    std::string payloadBody = R"({"messages":[{"role":"user","content":"caf\u00e9 \u2603"}]})";
+    ASSERT_TRUE(render(payloadBody, finalPrompt));
+
+    const std::string expected = "\"caf\\u00e9 \\u2603\"|\"caf\xC3\xA9 \xE2\x98\x83\"";
+    EXPECT_EQ(finalPrompt, expected);
 }
 
 std::string configTemplate = R"(

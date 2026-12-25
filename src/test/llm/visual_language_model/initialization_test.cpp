@@ -13,7 +13,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //*****************************************************************************
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <utility>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -22,6 +25,7 @@
 #include "../../constructor_enabled_model_manager.hpp"
 #include "../../platform_utils.hpp"
 #include "../../test_utils.hpp"
+#include "../../test_with_temp_dir.hpp"
 
 using namespace ovms;
 
@@ -31,11 +35,186 @@ Status callDeterminePipelineType(PipelineType& pipelineType, const std::string& 
     const ::mediapipe::CalculatorGraphConfig::Node& graphNodeConfig = config.node(0);
     mediapipe::LLMCalculatorOptions nodeOptions;
     graphNodeConfig.node_options(0).UnpackTo(&nodeOptions);
-    return determinePipelineType(pipelineType, nodeOptions, "");
+    ModelsFormat modelsFormat{ModelsFormat::NONE};
+    return determinePipelineType(pipelineType, nodeOptions, "", modelsFormat);
 }
 
 // Initialization tests
 class VLMServableInitializationTest : public ::testing::Test {};
+
+class PipelineTypeSelectionTest : public TestWithTempDir {
+protected:
+    inline static constexpr const char* modalityModelFiles[] = {
+        "openvino_vision_embeddings_model.bin",
+        "openvino_audio_embeddings_model.xml",
+        "openvino_audio_encoder_model.xml",
+    };
+
+    void addModelFile(const std::string& filename) {
+        std::ofstream file(std::filesystem::path(directoryPath) / filename);
+        ASSERT_TRUE(file.is_open());
+    }
+
+    void removeModelFile(const std::string& filename) {
+        ASSERT_TRUE(std::filesystem::remove(std::filesystem::path(directoryPath) / filename));
+    }
+
+    void addTextEmbeddingsModel() {
+        addModelFile("openvino_text_embeddings_model.xml");
+    }
+
+    void removeTextEmbeddingsModel() {
+        removeModelFile("openvino_text_embeddings_model.xml");
+    }
+
+    void addVisionModelFiles() {
+        addTextEmbeddingsModel();
+        addModelFile("openvino_vision_embeddings_model.bin");
+    }
+
+    void addAudioDecoderModel() {
+        addModelFile("openvino_audio_decoder_model.xml");
+    }
+
+    void addAudioEncoderModel() {
+        addModelFile("openvino_audio_encoder_model.xml");
+    }
+
+    void addTalkerModel() {
+        addModelFile("openvino_talker_model.xml");
+    }
+
+    void removeTalkerModel() {
+        removeModelFile("openvino_talker_model.xml");
+    }
+
+    Status selectPipeline(mediapipe::LLMCalculatorOptions::PipelineType requested, PipelineType& selected, const std::string& device = "") {
+        mediapipe::LLMCalculatorOptions options;
+        options.set_models_path(directoryPath);
+        options.set_pipeline_type(requested);
+        options.set_device(device);
+        ModelsFormat modelsFormat{ModelsFormat::NONE};
+        return determinePipelineType(selected, options, "", modelsFormat);
+    }
+};
+
+TEST_F(PipelineTypeSelectionTest, VlmRequiresMultimodalCapabilities) {
+    for (const auto requested : {mediapipe::LLMCalculatorOptions::VLM, mediapipe::LLMCalculatorOptions::VLM_CB}) {
+        PipelineType selected;
+        EXPECT_EQ(selectPipeline(requested, selected), StatusCode::INTERNAL_ERROR);
+    }
+    addTextEmbeddingsModel();
+    for (const auto requested : {mediapipe::LLMCalculatorOptions::VLM, mediapipe::LLMCalculatorOptions::VLM_CB}) {
+        PipelineType selected;
+        EXPECT_EQ(selectPipeline(requested, selected), StatusCode::INTERNAL_ERROR);
+    }
+}
+
+TEST_F(PipelineTypeSelectionTest, OmniRejectsEmptyModelDirectory) {
+    PipelineType selected;
+    EXPECT_EQ(selectPipeline(mediapipe::LLMCalculatorOptions::OMNI, selected), StatusCode::INTERNAL_ERROR);
+}
+
+TEST_F(PipelineTypeSelectionTest, OmniWithoutSpeechOutputRejectsMultimodalModel) {
+    addVisionModelFiles();
+    PipelineType selected;
+    EXPECT_EQ(selectPipeline(mediapipe::LLMCalculatorOptions::OMNI, selected), StatusCode::INTERNAL_ERROR);
+}
+
+TEST_F(PipelineTypeSelectionTest, MultimodalPipelinesAcceptedForOmniCapableModel) {
+    addVisionModelFiles();
+    addTalkerModel();
+    const std::pair<mediapipe::LLMCalculatorOptions::PipelineType, PipelineType> cases[] = {
+        {mediapipe::LLMCalculatorOptions::VLM, PipelineType::VLM},
+        {mediapipe::LLMCalculatorOptions::VLM_CB, PipelineType::VLM_CB},
+        {mediapipe::LLMCalculatorOptions::OMNI, PipelineType::OMNI},
+    };
+    for (const auto& testCase : cases) {
+        PipelineType selected;
+        ASSERT_EQ(selectPipeline(testCase.first, selected), StatusCode::OK);
+        EXPECT_EQ(selected, testCase.second);
+    }
+}
+
+TEST_F(PipelineTypeSelectionTest, LanguageModelPipelinesRejectEmbeddingInputExportsDuringLoad) {
+    addTextEmbeddingsModel();
+    for (const bool multimodal : {false, true}) {
+        if (multimodal) {
+            addVisionModelFiles();
+            addTalkerModel();
+        }
+        for (const auto requested : {mediapipe::LLMCalculatorOptions::LM, mediapipe::LLMCalculatorOptions::LM_CB}) {
+            SCOPED_TRACE(mediapipe::LLMCalculatorOptions_PipelineType_Name(requested));
+            PipelineType selected;
+            EXPECT_EQ(selectPipeline(requested, selected), StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
+
+            mediapipe::LLMCalculatorOptions options;
+            options.set_models_path(directoryPath);
+            options.set_pipeline_type(requested);
+            mediapipe::CalculatorGraphConfig::Node node;
+            node.add_node_options()->PackFrom(options);
+            std::shared_ptr<GenAiServable> servable;
+            EXPECT_EQ(initializeGenAiServable(servable, node, ""), StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
+            EXPECT_EQ(servable, nullptr);
+        }
+    }
+}
+
+TEST_F(PipelineTypeSelectionTest, LanguageModelPipelinesAcceptTokenInputExports) {
+    addModelFile("openvino_vision_embeddings_model.bin");
+    for (const auto requested : {mediapipe::LLMCalculatorOptions::LM, mediapipe::LLMCalculatorOptions::LM_CB}) {
+        PipelineType selected;
+        EXPECT_EQ(selectPipeline(requested, selected), StatusCode::OK);
+    }
+}
+
+TEST_F(PipelineTypeSelectionTest, AudioDecoderEnablesOmniSelection) {
+    addAudioDecoderModel();
+    PipelineType selected;
+    EXPECT_EQ(selectPipeline(mediapipe::LLMCalculatorOptions::OMNI, selected), StatusCode::INTERNAL_ERROR);
+    ASSERT_EQ(selectPipeline(mediapipe::LLMCalculatorOptions::AUTO, selected), StatusCode::OK);
+    EXPECT_EQ(selected, PipelineType::LM_CB);
+    addTextEmbeddingsModel();
+    addAudioEncoderModel();
+    ASSERT_EQ(selectPipeline(mediapipe::LLMCalculatorOptions::OMNI, selected), StatusCode::OK);
+    EXPECT_EQ(selected, PipelineType::OMNI);
+    ASSERT_EQ(selectPipeline(mediapipe::LLMCalculatorOptions::AUTO, selected), StatusCode::OK);
+    EXPECT_EQ(selected, PipelineType::OMNI);
+}
+
+TEST_F(PipelineTypeSelectionTest, MultimodalDetectionRequiresTextAndAModality) {
+    for (const std::string filename : modalityModelFiles) {
+        SCOPED_TRACE(filename);
+        addModelFile(filename);
+        PipelineType selected;
+        EXPECT_EQ(selectPipeline(mediapipe::LLMCalculatorOptions::VLM, selected), StatusCode::INTERNAL_ERROR);
+        addTextEmbeddingsModel();
+        EXPECT_EQ(selectPipeline(mediapipe::LLMCalculatorOptions::VLM, selected), StatusCode::OK);
+        EXPECT_EQ(selected, PipelineType::VLM);
+        removeModelFile(filename);
+        removeTextEmbeddingsModel();
+    }
+}
+
+TEST_F(PipelineTypeSelectionTest, AutoSelectionAndOmniWithTalker) {
+    PipelineType selected;
+    ASSERT_EQ(selectPipeline(mediapipe::LLMCalculatorOptions::AUTO, selected), StatusCode::OK);
+    EXPECT_EQ(selected, PipelineType::LM_CB);
+    ASSERT_EQ(selectPipeline(mediapipe::LLMCalculatorOptions::AUTO, selected, "NPU"), StatusCode::OK);
+    EXPECT_EQ(selected, PipelineType::LM);
+    addTalkerModel();
+    EXPECT_EQ(selectPipeline(mediapipe::LLMCalculatorOptions::OMNI, selected), StatusCode::INTERNAL_ERROR);
+    ASSERT_EQ(selectPipeline(mediapipe::LLMCalculatorOptions::AUTO, selected), StatusCode::OK);
+    EXPECT_EQ(selected, PipelineType::LM_CB);
+    addVisionModelFiles();
+    ASSERT_EQ(selectPipeline(mediapipe::LLMCalculatorOptions::AUTO, selected), StatusCode::OK);
+    EXPECT_EQ(selected, PipelineType::OMNI);
+    removeTalkerModel();
+    ASSERT_EQ(selectPipeline(mediapipe::LLMCalculatorOptions::AUTO, selected), StatusCode::OK);
+    EXPECT_EQ(selected, PipelineType::VLM_CB);
+    ASSERT_EQ(selectPipeline(mediapipe::LLMCalculatorOptions::AUTO, selected, "NPU"), StatusCode::OK);
+    EXPECT_EQ(selected, PipelineType::VLM);
+}
 
 TEST_F(VLMServableInitializationTest, determinePipelineTypeDefault) {
     std::string testPbtxt = R"(
@@ -120,7 +299,7 @@ TEST_F(VLMServableInitializationTest, determinePipelineType_VLM_Specified) {
     ASSERT_EQ(pipelineType, PipelineType::VLM);
 }
 
-TEST_F(VLMServableInitializationTest, determinePipelineType_LM_CB_Specified) {
+TEST_F(VLMServableInitializationTest, determinePipelineType_LM_CB_RejectedForVlm) {
     std::string testPbtxt = R"(
         input_stream: "HTTP_REQUEST_PAYLOAD:input"
         output_stream: "HTTP_RESPONSE_PAYLOAD:output"
@@ -158,7 +337,7 @@ TEST_F(VLMServableInitializationTest, determinePipelineType_LM_CB_Specified) {
     adjustConfigForTargetPlatform(testPbtxt);
     PipelineType pipelineType;
     auto status = callDeterminePipelineType(pipelineType, testPbtxt);
-    ASSERT_EQ(status, StatusCode::INTERNAL_ERROR);
+    ASSERT_EQ(status, StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
 }
 
 // Fast Draft (draft_models_path without draft_eagle3_mode) is not supported for VLM pipelines.

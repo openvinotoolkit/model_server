@@ -454,7 +454,7 @@ TEST_P(VLMServableExecutionTestParameterized, unaryResponsesWithTools) {
     EXPECT_STREQ(parsedResponse["tool_choice"].GetString(), "auto");
 }
 
-TEST_P(VLMServableExecutionTestParameterized, unaryResponsesWithFunctionToolChoiceObject) {
+TEST_P(VLMServableExecutionTestParameterized, unaryResponsesFunctionToolChoiceRejectedWithoutToolParser) {
     auto modelName = GetParam();
     std::vector<std::pair<std::string, std::string>> fields = {
         {"max_output_tokens", "5"},
@@ -483,16 +483,7 @@ TEST_P(VLMServableExecutionTestParameterized, unaryResponsesWithFunctionToolChoi
 
     ASSERT_EQ(
         handler->dispatchToProcessor(endpointResponses, requestBody, &response, responsesComp, responseComponents, writer, multiPartParser),
-        ovms::StatusCode::OK);
-
-    parsedResponse.Parse(response.c_str());
-    ASSERT_TRUE(parsedResponse.IsObject());
-    ASSERT_TRUE(parsedResponse.HasMember("tool_choice"));
-    ASSERT_TRUE(parsedResponse["tool_choice"].IsObject());
-    ASSERT_TRUE(parsedResponse["tool_choice"].HasMember("type"));
-    EXPECT_STREQ(parsedResponse["tool_choice"]["type"].GetString(), "function");
-    ASSERT_TRUE(parsedResponse["tool_choice"].HasMember("name"));
-    EXPECT_STREQ(parsedResponse["tool_choice"]["name"].GetString(), "get_weather");
+        ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
 }
 
 // Stream flow

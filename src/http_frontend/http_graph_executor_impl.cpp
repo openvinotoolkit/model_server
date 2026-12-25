@@ -22,16 +22,14 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #include "mediapipe/framework/calculator_graph.h"
-#include "mediapipe/framework/formats/image_frame.h"
-#include "mediapipe/framework/formats/image_frame_opencv.h"
 #pragma GCC diagnostic pop
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wall"
-#include "mediapipe/framework/formats/tensor.h"
 #include "mediapipe/framework/port/status.h"
 #pragma GCC diagnostic pop
 #pragma warning(pop)
 
+#include "../logging.hpp"
 #include "../mediapipe_internal/mediapipegraphexecutor.hpp"
 #include "../mediapipe_internal/mediapipe_utils.hpp"
 
@@ -92,6 +90,11 @@ Status onPacketReadySerializeImpl(
     const mediapipe_packet_type_enum packetType,
     const ::mediapipe::Packet& packet,
     std::string& response) {
+    auto validationStatus = packet.ValidateAsType<std::string>();
+    if (!validationStatus.ok()) {
+        SPDLOG_DEBUG("Invalid packet on output stream: {} in graph: {}: {}", packetName, endpointName, validationStatus.ToString());
+        return Status(StatusCode::MEDIAPIPE_EXECUTION_ERROR, "Invalid packet payload type for HTTP output");
+    }
     response = packet.Get<std::string>();
     return StatusCode::OK;
 }

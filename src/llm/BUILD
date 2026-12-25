@@ -27,6 +27,7 @@ ovms_cc_library(
             "@mediapipe//mediapipe/framework:calculator_cc_proto",
         "@com_github_tencent_rapidjson//:rapidjson",
         "//src/mediapipe_internal:graph_side_packets",
+        "//src/mediapipe_internal:ovms_calculator_base",
         "//src:libovms_graph_metadata",
         "//src/mediapipe_calculators/utils:timestamp_advance_guard",
         "//src/kfserving_api:kfserving_api_cpp",
@@ -35,6 +36,8 @@ ovms_cc_library(
         "//src:httppayload",
         "//third_party:genai",
         "//src/mediapipe_internal:node_initializer",
+        "//src/metrics:libovms_metric_provider",
+        "//src/metrics:libovmsmetrics",
         "//src:libovmslogging",
         "//src:libovmsstring_utils",],
     visibility = ["//visibility:public"],
@@ -105,6 +108,7 @@ ovms_cc_library(
         "//src/filesystem:libovmsfilesystem",
         "@stb//:image",
         ":openai_request",
+        ":io_processing_text_generation_response",
         ":output_parsers",
         ":generation_config_builders",
         "//third_party:genai",],
@@ -130,6 +134,24 @@ ovms_cc_library(
         ":io_processing_input_processor",
         ":video_utils",
         "//third_party:genai",],
+    visibility = ["//visibility:public"],
+)
+
+ovms_cc_library(
+    name = "openai_transcriptions_handler",
+    hdrs = ["apis/openai_transcriptions.hpp"],
+    srcs = ["apis/openai_transcriptions.cpp"],
+    deps = [
+        "@com_github_tencent_rapidjson//:rapidjson",
+        "@com_google_absl//absl/status",
+            "//src:httppayload",
+        "//src:libovms_config",
+        "//src/port:rapidjson_stringbuffer",
+        "//src/port:rapidjson_writer",
+        "//src/utils:rapidjson_utils",
+        ":openai_api_handler",
+        "//third_party:genai",
+    ],
     visibility = ["//visibility:public"],
 )
 
@@ -174,6 +196,7 @@ ovms_cc_library(
         "@mediapipe//mediapipe/framework/port:status",
         "//third_party:curl",
         "//src/image_utils:image_conversion",
+        "//src/image_utils:image_decoder",
         "//src/image_utils:decoded_image_size",
         "//src:predict_request_validation_utils_impl",
         "//src/filesystem:libovmsfilesystem",
@@ -192,6 +215,8 @@ ovms_cc_library(
         ":image_utils",
         "//src:predict_request_validation_utils_impl",
         "//third_party:genai",
+        "@minimp4//:minimp4",
+        "@openh264//:decoder",
         "//src:libovmslogging",
     ],
     visibility = ["//visibility:public"],
@@ -221,6 +246,7 @@ ovms_cc_library(
             "io_processing/input_processors/empty_content_array_normalization_processor.hpp",
             "io_processing/input_processors/empty_tool_calls_array_removing_processor.hpp",
             "io_processing/input_processors/raw_prompt_extractor.hpp",
+            "io_processing/input_processors/speech_to_text_prompt_to_chat_history_processor.hpp",
             "io_processing/input_processors/text_content_normalization_processor.hpp",
             "io_processing/input_processors/tokenization_processor.hpp"],
     srcs = ["io_processing/input_processors/image_decoding_processor.cpp",
@@ -230,6 +256,7 @@ ovms_cc_library(
             "io_processing/input_processors/chat_template_adapter.cpp",
             "io_processing/input_processors/empty_content_array_normalization_processor.cpp",
             "io_processing/input_processors/empty_tool_calls_array_removing_processor.cpp",
+            "io_processing/input_processors/speech_to_text_prompt_to_chat_history_processor.cpp",
             "io_processing/input_processors/text_content_normalization_processor.cpp",
             "io_processing/input_processors/tokenization_processor.cpp"],
     deps = [
@@ -251,6 +278,8 @@ ovms_cc_library(
     hdrs = ["io_processing/input_processor.hpp"],
     srcs = ["io_processing/input_processor.cpp"],
     deps = [
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:statusor",
         "@mediapipe//mediapipe/framework:calculator_cc_proto",
         ":io_processing_input_request",
         ":io_processing_input_processors",
@@ -291,6 +320,24 @@ ovms_cc_library(
 )
 
 ovms_cc_library(
+    name = "chat_template_adjuster",
+    hdrs = [
+        "io_processing/chat_template/adjuster.hpp",
+        "io_processing/chat_template/adjustments/base_chat_template_adjustment.hpp",
+        "io_processing/chat_template/adjustments/remove_filters_adjustment.hpp",
+        "io_processing/chat_template/adjustments/remove_function_params_adjustment.hpp",
+    ],
+    srcs = [
+        "io_processing/chat_template/adjuster.cpp",
+        "io_processing/chat_template/adjustments/remove_filters_adjustment.cpp",
+        "io_processing/chat_template/adjustments/remove_function_params_adjustment.cpp",
+        "io_processing/chat_template/adjustments/adjustment_utils.hpp",
+    ],
+    deps = ["//src:libovmsstring_utils"],
+    visibility = ["//visibility:public"],
+)
+
+ovms_cc_library(
     name = "chat_template_probe",
     hdrs = ["io_processing/chat_template/probe.hpp",
             "io_processing/chat_template/caps.hpp"],
@@ -298,6 +345,7 @@ ovms_cc_library(
     deps = [
         "//third_party:genai",
         "//src:libovmslogging",
+        "//src:libovmsstring_utils",
     ],
     visibility = ["//visibility:public"],
 )
@@ -340,6 +388,16 @@ ovms_cc_library(
 )
 
 ovms_cc_library(
+    name = "io_processing_text_generation_response",
+    hdrs = ["io_processing/text_generation_response.hpp"],
+    deps = [
+        ":io_processing_delta",
+        "//third_party:genai",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+ovms_cc_library(
     name = "openai_delta_serializer",
     hdrs = [
         "apis/openai_idelta_serializer.hpp",
@@ -366,6 +424,7 @@ ovms_cc_library(
         ":io_processing_delta",
         ":io_processing_utils",
         ":apis_tool_schema_wrapper",
+        ":io_processing_model_generation_context",
         "//third_party:genai",
     ],
 )
@@ -453,6 +512,26 @@ ovms_cc_library(
 )
 
 ovms_cc_library(
+    name = "io_processing_devstral_tool_parser",
+    hdrs = [
+        "io_processing/devstral/devstral_reasoning_parser.hpp",
+        "io_processing/devstral/tool_parser.hpp",
+    ],
+    srcs = [
+        "io_processing/devstral/tool_parser.cpp",
+    ],
+    deps = [                
+        "//src:libovmslogging",
+        "//src:libovmsstring_utils",
+        ":io_processing_utils",
+        ":io_processing_base_output_parser",
+        ":io_processing_qwen3_reasoning_parser",
+        ":apis_tool_schema_wrapper",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+ovms_cc_library(
     name = "io_processing_qwen3_reasoning_parser",
     hdrs = ["io_processing/qwen3/reasoning_parser.hpp"],
     srcs = ["io_processing/qwen3/reasoning_parser.cpp"],
@@ -475,6 +554,18 @@ ovms_cc_library(
     deps = [
         "//src/port:rapidjson_stringbuffer",
         "//src/port:rapidjson_writer",
+        "//src:libovmsstring_utils",
+        ":io_processing_base_output_parser",
+        "//third_party:genai",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+ovms_cc_library(
+    name = "io_processing_qwen3asr_content_parser",
+    hdrs = ["io_processing/qwen3asr/content_parser.hpp"],
+    srcs = ["io_processing/qwen3asr/content_parser.cpp"],
+    deps = [
         "//src:libovmsstring_utils",
         ":io_processing_base_output_parser",
         "//third_party:genai",
@@ -541,17 +632,32 @@ ovms_cc_library(
     visibility = ["//visibility:public"],
 )
 
+ovms_cc_library(
+    name = "io_processing_model_generation_context",
+    hdrs = ["io_processing/model_generation_context.hpp",
+            "io_processing/output_parsing_config.hpp"],
+    visibility = ["//visibility:public"],
+)
+
+ovms_cc_library(
+    name = "io_processing_gptoss_generation_context",
+    hdrs = ["io_processing/gptoss/generation_context.hpp"],
+    srcs = ["io_processing/gptoss/generation_context.cpp"],
+    deps = [":io_processing_model_generation_context"],
+    visibility = ["//visibility:public"],
+)
+
 ovms_cc_library( # TODO split further so we don't have to recompile everything when changing one parser ...
     name = "output_parsers",
     hdrs = [
             "io_processing/hermes3/tool_parser.hpp",
             "io_processing/llama3/tool_parser.hpp",
             "io_processing/phi4/tool_parser.hpp",
-            "io_processing/devstral/tool_parser.hpp",
             "io_processing/mistral/tool_parser.hpp",
             "io_processing/gptoss/reasoning_parser.hpp",
             "io_processing/gptoss/tool_parser.hpp",
             "io_processing/gptoss/content_parser.hpp",
+            "io_processing/gptoss/generation_context.hpp",
             "io_processing/gptoss/harmony.hpp",
             "io_processing/output_parser.hpp",
     ],
@@ -559,7 +665,6 @@ ovms_cc_library( # TODO split further so we don't have to recompile everything w
             "io_processing/hermes3/tool_parser.cpp",
             "io_processing/llama3/tool_parser.cpp",
             "io_processing/phi4/tool_parser.cpp",
-            "io_processing/devstral/tool_parser.cpp",
             "io_processing/mistral/tool_parser.cpp",
             "io_processing/gptoss/reasoning_parser.cpp",
             "io_processing/gptoss/tool_parser.cpp",
@@ -576,16 +681,20 @@ ovms_cc_library( # TODO split further so we don't have to recompile everything w
         "//third_party:genai",
         ":partial_json_builder",
         ":io_processing_base_output_parser",
+        ":io_processing_gptoss_generation_context",
+        ":io_processing_model_generation_context",
         ":io_processing_parser_config_validation",
         ":io_processing_qwen3coder_tool_parser",
         ":io_processing_lfm2_tool_parser",
         ":io_processing_gemma4_tool_parser",
         ":io_processing_minicpm5_tool_parser",
+        ":io_processing_devstral_tool_parser",
         ":io_processing_qwen3_reasoning_parser",
         ":io_processing_onyx_tool_parser",
         ":io_processing_onyx_reasoning_parser",
         ":io_processing_onyx_content_parser",
         ":io_processing_default_content_parser",
+        ":io_processing_qwen3asr_content_parser",
         ":io_processing_lfm25_reasoning_parser",
         ":io_processing_utils",
         ":apis_tool_schema_wrapper",
@@ -596,24 +705,33 @@ ovms_cc_library( # TODO split further so we don't have to recompile everything w
 ovms_cc_library(
     name = "generation_config_builders",
     hdrs = ["io_processing/base_generation_config_builder.hpp",
-            "io_processing/output_parsing_config.hpp",
             "io_processing/phi4/generation_config_builder.hpp",
             "io_processing/llama3/generation_config_builder.hpp",
             "io_processing/hermes3/generation_config_builder.hpp",
             "io_processing/devstral/generation_config_builder.hpp",
+            "io_processing/qwen3coder/generation_config_builder.hpp",
+            "io_processing/mistral/generation_config_builder.hpp",
+            "io_processing/gptoss/generation_config_builder.hpp",
+            "io_processing/gptoss/generation_context.hpp",
             "io_processing/generation_config_builder.hpp"],
     srcs = ["io_processing/base_generation_config_builder.cpp",
             "io_processing/phi4/generation_config_builder.cpp",
             "io_processing/llama3/generation_config_builder.cpp",
             "io_processing/hermes3/generation_config_builder.cpp",
-            "io_processing/devstral/generation_config_builder.cpp"],
+            "io_processing/devstral/generation_config_builder.cpp",
+            "io_processing/qwen3coder/generation_config_builder.cpp",
+            "io_processing/mistral/generation_config_builder.cpp",
+            "io_processing/gptoss/generation_config_builder.cpp"],
     deps = [
         "@com_github_tencent_rapidjson//:rapidjson",
         "//src/port:rapidjson_stringbuffer",
         "//src/port:rapidjson_writer",
         ":openai_request",
         "//src:libovmslogging",
-        "//third_party:genai",],
+        "//third_party:genai",
+        ":io_processing_gptoss_generation_context",
+        ":io_processing_model_generation_context",
+    ],
     visibility = ["//visibility:public"],
 )
 
@@ -664,6 +782,7 @@ ovms_cc_library(
             "omni_model/legacy/servable_initializer.cpp",
             "omni_model/legacy/legacy_executor.cpp"],
     deps = [
+        "//src/metrics:libovmsmetrics",
         "//third_party:openvino",
         "@mediapipe//mediapipe/framework:calculator_cc_proto",
         "@mediapipe//mediapipe/framework/port:ret_check",
@@ -681,9 +800,12 @@ ovms_cc_library(
         ":text_streamer",
         ":openai_completions_api_handler",
         ":openai_responses_handler",
+        ":openai_transcriptions_handler",
         ":generation_config_builders",
+        ":chat_template_adjuster",
         ":chat_template_analyzer",
         ":chat_template_probe",
+        ":io_processing_base_output_parser",
         ":io_processing_input_processor_context",
         "//src:httppayload",
         "//src:libhttpclientconnection",
@@ -765,5 +887,3 @@ ovms_cc_library(
     ],
     visibility = ["//visibility:public"],
 )
-
-

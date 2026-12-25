@@ -19,7 +19,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include <openvino/genai/json_container.hpp>
@@ -35,16 +34,15 @@ constexpr std::string_view VIDEO_TAG_PREFIX = "<ov_genai_video_";
 
 VideoFramesProcessor::VideoFramesProcessor(
     std::optional<std::string> allowedLocalMediaPath,
-    std::optional<std::vector<std::string>> allowedMediaDomains) :
+    std::optional<std::vector<std::string>> allowedMediaDomains,
+    std::optional<float> requestedFps, uint32_t maxDecodedFrames) :
     allowedLocalMediaPath(std::move(allowedLocalMediaPath)),
-    allowedMediaDomains(std::move(allowedMediaDomains)) {}
+    allowedMediaDomains(std::move(allowedMediaDomains)),
+    requestedFps(requestedFps),
+    maxDecodedFrames(maxDecodedFrames) {}
 
-absl::Status VideoFramesProcessor::process(InputRequest& req) {
-    if (!std::holds_alternative<ov::genai::ChatHistory>(req.input)) {
-        return absl::Status(absl::StatusCode::kInternal,
-            "VideoFramesProcessor received input that is not a ChatHistory");
-    }
-    auto& chatHistory = std::get<ov::genai::ChatHistory>(req.input);
+absl::Status VideoFramesProcessor::process(ConversationRequest& request, PipelineInput& pipelineInput) {
+    auto& chatHistory = request.chatHistory;
 
     // Injection guard: reject reserved video tags in any client-controlled
     // container the chat template renders (messages, tools, extra context).
@@ -68,20 +66,26 @@ absl::Status VideoFramesProcessor::process(InputRequest& req) {
             const auto part = content[j];
             if (part["type"].as_string().value_or("") == "video_url") {
                 const auto urls = part["video_url"]["url"];
-                // Reject oversized frame arrays before allocating from an untrusted length.
-                if (static_cast<int64_t>(urls.size()) > MAX_VIDEO_FRAMES) {
-                    return absl::InvalidArgumentError("Number of video frames exceeds the allowed maximum of " + std::to_string(MAX_VIDEO_FRAMES));
+                absl::StatusOr<ov::Tensor> videoResult = absl::InvalidArgumentError("Invalid video source");
+                if (urls.is_string()) {
+                    videoResult = decodeVideoSource(urls.as_string().value_or(""), allowedLocalMediaPath,
+                        allowedMediaDomains, requestedFps, maxDecodedFrames, pipelineInput.totalDecodedVideoPixels);
+                } else if (urls.is_array()) {
+                    // Reject oversized frame arrays before allocating from an untrusted length.
+                    if (urls.size() > this->maxDecodedFrames) {
+                        return absl::InvalidArgumentError("Number of video frames exceeds the allowed maximum of " + std::to_string(this->maxDecodedFrames));
+                    }
+                    std::vector<std::string> frameSources;
+                    frameSources.reserve(urls.size());
+                    for (size_t k = 0; k < urls.size(); k++) {
+                        frameSources.push_back(urls[k].as_string().value_or(""));
+                    }
+                    videoResult = loadVideoFrames(frameSources, allowedLocalMediaPath, allowedMediaDomains, this->maxDecodedFrames, pipelineInput.totalDecodedPixels);
                 }
-                std::vector<std::string> frameSources;
-                frameSources.reserve(urls.size());
-                for (size_t k = 0; k < urls.size(); k++) {
-                    frameSources.push_back(urls[k].as_string().value_or(""));
-                }
-                auto videoResult = loadVideoFrames(frameSources, allowedLocalMediaPath, allowedMediaDomains, req.totalDecodedPixels);
                 if (!videoResult.ok()) {
                     return videoResult.status();
                 }
-                req.inputVideos.push_back(std::move(videoResult).value());
+                pipelineInput.inputVideos.push_back(std::move(videoResult).value());
                 std::string tag = std::string(VIDEO_TAG_PREFIX) + std::to_string(videoIndex++) + ">";
                 ov::genai::JsonContainer textEntry({{"type", "text"}, {"text", tag}});
                 content[j] = textEntry;

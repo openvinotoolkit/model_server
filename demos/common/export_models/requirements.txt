@@ -1,7 +1,7 @@
 --extra-index-url "https://download.pytorch.org/whl/cpu"
 --extra-index-url "https://storage.openvinotoolkit.org/simple/wheels/nightly"
 --extra-index-url "https://storage.openvinotoolkit.org/simple/wheels/pre-release"
-optimum-intel>=2.2.0
+optimum-intel[openvino] @ git+https://github.com/huggingface/optimum-intel.git@ceb47c40c7ec8dbe2431b6576c9157b4037196b0
 accelerate
 datasets
 diffusers  # for image generation
@@ -13,6 +13,10 @@ openvino==2026.5.0.dev20260917
 pillow
 sentence_transformers==5.6.0
 sentencepiece  # Required by: transformers`
-torchvision
+torch==2.11.0+cpu
+torchaudio==2.11.0+cpu
+torchvision==0.26.0+cpu
 requests
-kokoro==0.9.4
+qwen-tts==0.1.1
+jinja2
+kokoro>=0.9.2; python_version >= "3.10" and python_version < "3.13"

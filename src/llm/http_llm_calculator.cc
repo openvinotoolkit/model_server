@@ -13,8 +13,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //*****************************************************************************
-#include <atomic>
-#include <mutex>
 #include <string>
 
 #pragma warning(push)
@@ -33,6 +31,7 @@
 #include "../http_payload.hpp"
 #include "../logging.hpp"
 #include "../mediapipe_internal/graph_side_packets.hpp"
+#include "../mediapipe_internal/ovms_calculator_base.hpp"
 #include "../mediapipe_calculators/utils/timestamp_advance_guard.hpp"
 #include "../profiler.hpp"
 #include "apis/openai_completions.hpp"
@@ -45,10 +44,9 @@ namespace mediapipe {
 const std::string LLM_SESSION_SIDE_PACKET_TAG = "LLM_NODE_RESOURCES";
 const std::string LLM_EXECUTION_CONTEXT_SIDE_PACKET_TAG = "LLM_NODE_EXECUTION_CONTEXTS";
 
-class HttpLLMCalculator : public CalculatorBase {
+class HttpLLMCalculator : public OvmsCalculatorBase {
     std::shared_ptr<GenAiServable> servable;
     std::shared_ptr<GenAiExecutionContextHolder> executionContextHolder;
-    std::shared_ptr<GenAiServableExecutionContext> executionContext;
 
     static const std::string INPUT_TAG_NAME;
     static const std::string OUTPUT_TAG_NAME;
@@ -63,9 +61,8 @@ public:
         cc->Inputs().Tag(INPUT_TAG_NAME).Set<ovms::HttpPayload>();
         cc->Inputs().Tag(LOOPBACK_TAG_NAME).Set<bool>();
         cc->InputSidePackets().Tag(LLM_SESSION_SIDE_PACKET_TAG).Set<ovms::GenAiServableMap>();
-        if (cc->InputSidePackets().HasTag(LLM_EXECUTION_CONTEXT_SIDE_PACKET_TAG)) {
-            cc->InputSidePackets().Tag(LLM_EXECUTION_CONTEXT_SIDE_PACKET_TAG).Set<ovms::GenAiExecutionContextMap>();
-        }
+        SetCalculatorMetricsContract(cc);
+        cc->InputSidePackets().Tag(LLM_EXECUTION_CONTEXT_SIDE_PACKET_TAG).Set<ovms::GenAiExecutionContextMap>();
         cc->Outputs().Tag(OUTPUT_TAG_NAME).Set<std::string>();
         cc->Outputs().Tag(LOOPBACK_TAG_NAME).Set<bool>();
         return absl::OkStatus();
@@ -80,21 +77,19 @@ public:
     absl::Status Open(CalculatorContext* cc) final {
         OVMS_PROFILE_FUNCTION();
         SPDLOG_LOGGER_TRACE(llm_calculator_logger, "LLMCalculator  [Node: {}] Open start", cc->NodeName());
+        const auto metricsStatus = InitializeCalculatorMetrics(cc);
+        if (!metricsStatus.ok()) {
+            SPDLOG_LOGGER_ERROR(llm_calculator_logger, "LLMCalculator [Node: {}] Metrics initialization failed: {}", cc->NodeName(), metricsStatus.ToString());
+            return metricsStatus;
+        }
         ovms::GenAiServableMap servableMap = cc->InputSidePackets().Tag(LLM_SESSION_SIDE_PACKET_TAG).Get<ovms::GenAiServableMap>();
         auto it = servableMap.find(cc->NodeName());
         RET_CHECK(it != servableMap.end()) << "Could not find initialized LLM node named: " << cc->NodeName();
         this->servable = it->second;
-
-        if (cc->InputSidePackets().HasTag(LLM_EXECUTION_CONTEXT_SIDE_PACKET_TAG) && !cc->InputSidePackets().Tag(LLM_EXECUTION_CONTEXT_SIDE_PACKET_TAG).IsEmpty()) {
-            ovms::GenAiExecutionContextMap executionContextMap = cc->InputSidePackets().Tag(LLM_EXECUTION_CONTEXT_SIDE_PACKET_TAG).Get<ovms::GenAiExecutionContextMap>();
-            auto contextIt = executionContextMap.find(cc->NodeName());
-            RET_CHECK(contextIt != executionContextMap.end()) << "Could not find LLM execution context holder for node named: " << cc->NodeName();
-            this->executionContextHolder = contextIt->second;
-        }
-
-        if (!this->executionContextHolder) {
-            this->executionContext = servable->createExecutionContext();
-        }
+        const auto& executionContextMap = cc->InputSidePackets().Tag(LLM_EXECUTION_CONTEXT_SIDE_PACKET_TAG).Get<ovms::GenAiExecutionContextMap>();
+        auto contextIt = executionContextMap.find(cc->NodeName());
+        RET_CHECK(contextIt != executionContextMap.end() && contextIt->second != nullptr) << "Could not find LLM execution context holder for node named: " << cc->NodeName();
+        this->executionContextHolder = contextIt->second;
         SPDLOG_LOGGER_TRACE(llm_calculator_logger, "LLMCalculator [Node: {}] Open end", cc->NodeName());
         return absl::OkStatus();
     }
@@ -103,14 +98,14 @@ public:
         return status;
     }
 
-    absl::Status handlePostSchedulingError(CalculatorContext* cc, absl::Status status, TimestampAdvanceGuard& timestampAdvanceGuard) {
-        if (executionContext->apiHandler && executionContext->apiHandler->isStream() && executionContext->streamFrameEmitted) {
+    absl::Status handlePostSchedulingError(CalculatorContext* cc, GenAiServableExecutionContext& executionContext, absl::Status status, TimestampAdvanceGuard& timestampAdvanceGuard) {
+        if (executionContext.apiHandler && executionContext.apiHandler->isStream() && executionContext.streamFrameEmitted) {
             const std::string errorMessage(status.message());
-            std::string failedEvent = executionContext->apiHandler->serializeStreamingError(errorMessage);
+            std::string failedEvent = executionContext.apiHandler->serializeStreamingError(errorMessage);
             if (!failedEvent.empty()) {
-                executionContext->response = wrapTextInServerSideEventMessage(failedEvent);
-                executionContext->response += wrapTextInServerSideEventMessage("[DONE]");
-                cc->Outputs().Tag(OUTPUT_TAG_NAME).Add(new std::string{std::move(executionContext->response)}, iterationBeginTimestamp);
+                executionContext.response = wrapTextInServerSideEventMessage(failedEvent);
+                executionContext.response += wrapTextInServerSideEventMessage("[DONE]");
+                cc->Outputs().Tag(OUTPUT_TAG_NAME).Add(new std::string{std::move(executionContext.response)}, iterationBeginTimestamp);
                 timestampAdvanceGuard.markSucceeded();
                 return absl::OkStatus();
             }
@@ -125,15 +120,14 @@ public:
         OVMS_PROFILE_FUNCTION();
         RET_CHECK(this->servable != nullptr);
 
-        if (this->executionContextHolder) {
-            this->executionContext = this->executionContextHolder->get();
-        }
-        RET_CHECK(this->executionContext != nullptr) << "LLM execution context not initialized for node: " << cc->NodeName();
-
         // For cases where MediaPipe decides to trigger Process() when there are no inputs
         if (cc->Inputs().Tag(INPUT_TAG_NAME).IsEmpty() && cc->Inputs().Tag(LOOPBACK_TAG_NAME).IsEmpty()) {
             return absl::OkStatus();
         }
+
+        // Local copy only: the holder owns the context and releases it when the request ends.
+        std::shared_ptr<GenAiServableExecutionContext> executionContext = this->executionContextHolder->get();
+        RET_CHECK(executionContext != nullptr) << "LLM execution context not initialized for node: " << cc->NodeName();
 
         TimestampAdvanceGuard timestampAdvanceGuard(iterationBeginTimestamp);
         executionContext->response = "";  // always enter new process with initialized, empty response
@@ -205,12 +199,12 @@ public:
                 OVMS_PROFILE_SCOPE("Unary generation cycle");
                 auto status = servable->readCompleteExecutionResults(executionContext);
                 if (status != absl::OkStatus())
-                    return handlePostSchedulingError(cc, std::move(status), timestampAdvanceGuard);
+                    return handlePostSchedulingError(cc, *executionContext, std::move(status), timestampAdvanceGuard);
                 SPDLOG_LOGGER_TRACE(llm_calculator_logger, "LLMCalculator  [Node: {}] Received complete execution results, preparing response", cc->NodeName());
 
                 status = servable->prepareCompleteResponse(executionContext);
                 if (status != absl::OkStatus())
-                    return handlePostSchedulingError(cc, std::move(status), timestampAdvanceGuard);
+                    return handlePostSchedulingError(cc, *executionContext, std::move(status), timestampAdvanceGuard);
                 SPDLOG_LOGGER_TRACE(llm_calculator_logger, "LLMCalculator  [Node: {}] Response prepared, sending it down the graph", cc->NodeName());
 
                 std::string& response = executionContext->response;
@@ -220,14 +214,14 @@ public:
                 auto status = servable->readPartialExecutionResults(executionContext);
                 if (status != absl::OkStatus()) {
                     SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Streaming generation failed: {}", status.ToString());
-                    return handlePostSchedulingError(cc, std::move(status), timestampAdvanceGuard);
+                    return handlePostSchedulingError(cc, *executionContext, std::move(status), timestampAdvanceGuard);
                 }
                 SPDLOG_LOGGER_TRACE(llm_calculator_logger, "LLMCalculator  [Node: {}] Received partial execution results", cc->NodeName());
 
                 status = servable->preparePartialResponse(executionContext);
                 if (status != absl::OkStatus()) {
                     SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Streaming response serialization failed: {}", status.ToString());
-                    return handlePostSchedulingError(cc, std::move(status), timestampAdvanceGuard);
+                    return handlePostSchedulingError(cc, *executionContext, std::move(status), timestampAdvanceGuard);
                 }
                 std::string& response = executionContext->response;
                 if (!response.empty()) {
@@ -240,19 +234,19 @@ public:
             }
         } catch (ov::AssertFailure& e) {
             if (postSchedulingPhase) {
-                return handlePostSchedulingError(cc, absl::InternalError(e.what()), timestampAdvanceGuard);
+                return handlePostSchedulingError(cc, *executionContext, absl::InternalError(e.what()), timestampAdvanceGuard);
             } else {
                 return handlePreSchedulingError(cc, absl::InternalError(e.what()));
             }
         } catch (const std::exception& e) {
             if (postSchedulingPhase) {
-                return handlePostSchedulingError(cc, absl::InternalError(e.what()), timestampAdvanceGuard);
+                return handlePostSchedulingError(cc, *executionContext, absl::InternalError(e.what()), timestampAdvanceGuard);
             } else {
                 return handlePreSchedulingError(cc, absl::InternalError(e.what()));
             }
         } catch (...) {
             if (postSchedulingPhase) {
-                return handlePostSchedulingError(cc, absl::InternalError("Response generation failed"), timestampAdvanceGuard);
+                return handlePostSchedulingError(cc, *executionContext, absl::InternalError("Response generation failed"), timestampAdvanceGuard);
             } else {
                 return handlePreSchedulingError(cc, absl::InternalError("Request processing failed"));
             }

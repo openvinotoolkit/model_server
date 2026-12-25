@@ -14,13 +14,14 @@
 // limitations under the License.
 //*****************************************************************************
 #pragma once
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
 
 #include <openvino/genai/generation_config.hpp>
 #include <openvino/genai/tokenizer.hpp>
-#include "../apis/openai_request.hpp"
+#include "input_request.hpp"
 
 namespace ovms {
 
@@ -29,7 +30,24 @@ public:
     using std::runtime_error::runtime_error;
 };
 
-struct ReasoningGenerationContext;
+class ToolGuidanceRequestError : public std::invalid_argument {
+public:
+    using std::invalid_argument::invalid_argument;
+};
+
+struct ModelGenerationContext;
+
+// TODO: Move chat-template metadata extraction into execution preparation in the next refactor PR.
+std::optional<bool> getChatTemplateEnableThinking(const ov::genai::ChatHistory& history);
+
+// TODO: Consolidate task-derived tool preparation with execution setup in the next refactor PR.
+struct PreparedToolInputs {
+    std::map<std::string, std::string> schemas;
+    ToolChoiceMode choice = ToolChoiceMode::Auto;
+
+    // TODO: Avoid eagerly serializing schemas when guidance is inactive in the next refactor PR.
+    static PreparedToolInputs fromChatHistory(const ov::genai::ChatHistory& history, const ConversationRequest::Options::ToolCallingOptions& toolCalling);
+};
 
 /*
  * DecodingMethod enum is used to properly set defaults and validate GenerationConfig depending on whether pipeline has been
@@ -77,15 +95,16 @@ protected:
     const bool enableToolGuidedGeneration;
     DecodingMethod decodingMethod;
     void setStructuralTagsConfig(const ov::genai::StructuredOutputConfig::StructuralTag& structuralTag);
-    static bool requiresNamedToolCall(const OpenAIRequest& request);
+    static bool requiresNamedToolCall(const PreparedToolInputs& requestOptions);
     virtual bool supportsToolGuidance() const { return false; }
-    bool shouldApplyToolGuidance(const OpenAIRequest& request) const;
-    static bool shouldApplyResponseFormatGuidance(const OpenAIRequest& request);
-    void setToolGrammar(const OpenAIRequest& request, const std::shared_ptr<ov::genai::StructuredOutputConfig::TriggeredTags>& tags);
+    bool shouldApplyToolGuidance(const PreparedToolInputs& requestOptions) const;
+    static bool shouldApplyResponseFormatGuidance(const ConversationRequest::Options::Guidance& guidance);
+    void setToolGrammar(const PreparedToolInputs& requestOptions, const std::shared_ptr<ov::genai::StructuredOutputConfig::TriggeredTags>& tags,
+        const ModelGenerationContext& generationContext);
     static ov::genai::StructuredOutputConfig::StructuralTag buildToolArgumentGrammar(const std::string& schema);
-    void setTaggedToolGrammar(const OpenAIRequest& request, const ToolCallFormat& format);
-    virtual void applyToolGuidance(const OpenAIRequest& request);
-    void applyResponseFormatGuidance(const OpenAIRequest& request, const ReasoningGenerationContext& reasoningContext, const std::string& reasoningParserName);
+    void setTaggedToolGrammar(const PreparedToolInputs& requestOptions, const ToolCallFormat& format, const ModelGenerationContext& generationContext);
+    virtual void applyToolGuidance(const PreparedToolInputs& requestOptions, const ModelGenerationContext& generationContext);
+    void applyResponseFormatGuidance(const ConversationRequest::Options::Guidance& guidance, std::optional<bool> enableThinking, const ModelGenerationContext& generationContext, const std::string& reasoningParserName);
 
 public:
     BaseGenerationConfigBuilder() = delete;
@@ -123,12 +142,12 @@ public:
     void unsetStructuredOutputConfig();
 
     /** Selects tool guidance or response formatting and composes any supported reasoning envelope. */
-    void configureStructuredGeneration(const OpenAIRequest& request, const ReasoningGenerationContext& reasoningContext, const std::string& reasoningParserName);
+    void configureStructuredGeneration(const ConversationRequest::Options::Guidance& guidance, std::optional<bool> enableThinking, const PreparedToolInputs& tools, const ModelGenerationContext& generationContext, const std::string& reasoningParserName);
 
     /*
-     * Fills sampling parameters from the OpenAI request. Structured output is
+     * Fills sampling parameters from task options. Structured output is
      * configured separately after the reasoning context is available.
      */
-    void parseConfigFromRequest(const OpenAIRequest& request);
+    void applyGenerationOptions(const TokenGenerationOptions& requestOptions, bool echo = false);
 };
 }  // namespace ovms

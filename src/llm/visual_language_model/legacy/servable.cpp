@@ -20,6 +20,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "../../../logging.hpp"
@@ -75,6 +76,9 @@ absl::Status VisualLanguageModelLegacyServable::validateEndpoint(Endpoint endpoi
     if (endpoint == Endpoint::COMPLETIONS) {
         return absl::InvalidArgumentError("VLM Servable does not support the /completions endpoint. Use /chat/completions or /responses.");
     }
+    if (endpoint == Endpoint::TRANSCRIPTIONS) {
+        return absl::InvalidArgumentError("Legacy VLM Servable does not support audio transcriptions");
+    }
     return absl::OkStatus();
 }
 
@@ -116,24 +120,26 @@ absl::Status VisualLanguageModelLegacyServable::parseRequest(std::shared_ptr<Gen
     }
     auto& config = ovms::Config::instance();
 
-    auto status = executionContext->apiHandler->parseRequest(getProperties()->maxTokensLimit, getProperties()->bestOfLimit, getProperties()->maxModelLength, config.getServerSettings().allowedLocalMediaPath, config.getServerSettings().allowedMediaDomains);
+    auto status = executionContext->apiHandler->parseRequest(getProperties()->maxTokensLimit, getProperties()->bestOfLimit, getProperties()->maxModelLength, config.getServerSettings().allowedLocalMediaPath, config.getServerSettings().allowedMediaDomains, getProperties()->inputProcessorContext.config.visionInputConfig->videoMaxFrames);
     if (!status.ok()) {
         SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Failed to parse request: {}", status.message());
         return status;
     }
 
-    auto inputRequestResult = legacyExecutionContext->apiHandler->extractInputRequest();
-    if (!inputRequestResult.ok()) {
-        return inputRequestResult.status();
+    const auto textGenerationHandler = std::static_pointer_cast<OpenAITextGenerationHandler>(legacyExecutionContext->apiHandler);
+    auto requestResult = textGenerationHandler->extractRequest();
+    if (!requestResult.ok()) {
+        return requestResult.status();
     }
-    legacyExecutionContext->inputRequest = std::move(*inputRequestResult);
+    std::visit([&](auto& task) { legacyExecutionContext->request.emplace(std::move(task)); }, *requestResult);
     return absl::OkStatus();
 }
 
 void VisualLanguageModelLegacyServable::initializeTextStreamer(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto legacyExecutionContext = std::static_pointer_cast<VisualLanguageModelLegacyServableExecutionContext>(executionContext);
     ov::AnyMap streamerConfig;
-    if (!legacyExecutionContext->apiHandler->getRequest().skipSpecialTokens) {
+    const auto* generationOptions = legacyExecutionContext->getTokenGenerationOptions();
+    if (generationOptions != nullptr && !generationOptions->skipSpecialTokens) {
         streamerConfig.insert(ov::genai::skip_special_tokens(false));
     }
     auto ovmsCallback = [&ctx = *legacyExecutionContext](Delta delta, bool isLast) -> ov::genai::StreamingStatus {

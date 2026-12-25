@@ -1,122 +1,150 @@
-# OpenHands Integration with OpenVINO Model Server {#ovms_demos_integration_with_openhands}
+# OpenHands with OpenVINO Model Server {#ovms_demos_integration_with_openhands}
 
 ## Description
 
-[OpenHands](https://github.com/All-Hands-AI/OpenHands) is an open-source software engineering agent that automates coding tasks through iterative LLM inference, tool execution, and runtime sandbox environments. Unlike simple chat interfaces, OpenHands maintains long-running conversations, creates code execution sandboxes, and performs multi-step problem solving.
-
-This demo integrates OpenHands with [OpenVINO Model Server](https://github.com/openvinotoolkit/model_server) using OVMS's OpenAI-compatible REST API. It demonstrates how to deploy OVMS as a backend for OpenHands, enabling agent workflows on local hardware with OpenVINO-optimized models.
-
-Quick start: run `./scripts/deploy_model_ovms.sh OpenVINO/Qwen3-8b-int8-ov` to deploy both OVMS and OpenHands containers.
+[OpenHands](https://github.com/All-Hands-AI/OpenHands) is an open-source software engineering agent that can reason over multi-step tasks, write code, run commands in isolated sandboxes, and inspect the results. This demo configures OpenHands to use a model served by [OpenVINO Model Server](https://github.com/openvinotoolkit/model_server) through the OpenAI-compatible REST API.
 
 ---
 
-## Prerequisites
+## Setup
 
-- **Host architecture:** x86_64
-- **Operating system:** Linux with Docker Engine and Docker Compose
-- **Memory:** Minimum 8GB RAM (16GB+ recommended)
-- **Hugging Face token:** Required for gated models (set `HF_TOKEN`)
+### Prerequisites
 
----
+Requirements:
+* Linux host with x86_64 architecture
+* [Docker Engine](https://docs.docker.com/engine/) and the Docker Compose v2 plugin
+* Enough RAM or GPU memory for the chosen model, plus disk space for the model and container images. The default 27B model requires substantially more memory than smaller models.
+* Access to `ghcr.io` to download the OpenHands Agent Canvas image
+* An Intel GPU supported by OpenVINO for the optional GPU deployment
+* A Hugging Face token in `HF_TOKEN` when the selected model requires authentication
 
-## Running the Deployment
+Clone the repository and enter the demo directory:
 
-1. **Clone and navigate:**
-   ```bash
-   git clone https://github.com/openvinotoolkit/model_server.git
-   cd model_server/demos/integration_with_OpenHands
-   ```
-
-2. **Set Hugging Face token** (required for gated models):
-   ```bash
-   export HF_TOKEN="your_token_here"
-   ```
-
-3. **Deploy (CPU):**
-   ```bash
-   ./scripts/deploy_model_ovms.sh OpenVINO/Qwen3-8b-int8-ov
-   ```
-
-4. **Deploy (GPU):**
-   ```bash
-   ./scripts/deploy_model_ovms.sh OpenVINO/Qwen3-8b-int8-ov --device GPU
-   ```
-   Requires OpenVINO-compatible Intel GPU runtime on the host. Same model works on CPU or GPU—only the `--device` flag changes.
-
-The script validates the environment, downloads the model, generates `docker-compose.yml`, and starts both containers.
-
----
-
-## Verifying the Deployment
-
-### Stage 1: Verify OVMS
-
-The deployment script sets the published OVMS REST port (default: 8000). Use this port for verification.
-
-**Check health:**
-```bash
-curl -s http://localhost:${OVMS_REST_PORT:-8000}/v1/config
+```text
+git clone https://github.com/openvinotoolkit/model_server.git
+cd model_server/demos/integration_with_OpenHands
 ```
 
-The response should include `"model_status": "AVAILABLE"`.
+## Step 1: Start OVMS and OpenHands
 
-**Test a completion request:**
+Compose starts both services, and OVMS downloads the default model, `OpenVINO/Qwen3.8-27B-int8-ov`, into a local cache.
+
+The model cache defaults to `${HOME}/ovms-openhands/models`. To use another location, export `MODEL_CACHE_DIR` before running the following commands. Set the host user and group IDs and create the cache directory so OVMS can write to it:
+
 ```bash
+export HOST_UID="$(id -u)"
+export HOST_GID="$(id -g)"
+mkdir -p "${MODEL_CACHE_DIR:-${HOME}/ovms-openhands/models}"
+```
+
+> **NOTE**: Other OpenVINO text-generation models from the [OpenVINO model collection](https://huggingface.co/OpenVINO) can also be used. If the default model does not fit in available memory, try a smaller model such as `OpenVINO/gpt-oss-20b-int4-ov` or `OpenVINO/Qwen3-8b-int8-ov`. Set its Hugging Face ID before starting Compose:
+>
+> ```text
+> export MODEL_ID="OpenVINO/gpt-oss-20b-int4-ov"
+> ```
+>
+> For gated models, set `HF_TOKEN` in your shell before starting Compose. The token is passed to the OVMS container; avoid putting it in the Compose file or shell history.
+
+Select the Compose profile based on whether a render device is present, then start the services. The GPU profile passes `/dev/dri` to OVMS; the CPU profile does not:
+
+```text
+export COMPOSE_PROFILES="$(if ls /dev/dri/render* >/dev/null 2>&1; then printf gpu; else printf cpu; fi)"
+export GPU_DEVICE_GID="$(stat -c '%g' /dev/dri/render* 2>/dev/null | head -n 1)"
+```
+
+```text
+docker compose -f compose.yaml up -d
+```
+
+OVMS selects a target device from those available inside its container. To select a device explicitly, export `TARGET_DEVICE` (for example, `CPU` or `GPU`) before starting Compose. Unset it to let OVMS choose automatically. A render device does not necessarily mean that a supported Intel GPU is available.
+
+The default published ports are `8000` for OVMS and `3000` for OpenHands. To change them, export `OVMS_REST_PORT` and `OPENHANDS_PORT` before starting Compose. `MODEL_CACHE_DIR` changes the cache location and `OVMS_IMAGE` overrides the default `openvino/model_server:weekly` image. OpenHands starts while OVMS downloads and loads the model.
+
+## Step 2: Verify OVMS
+
+Check that the model is available:
+
+```text
+curl http://localhost:${OVMS_REST_PORT:-8000}/v1/config
+```
+
+The response should contain `"model_status": "AVAILABLE"`. Send a request through the same OpenAI-compatible endpoint used by OpenHands:
+
+```text
 curl -X POST http://localhost:${OVMS_REST_PORT:-8000}/v3/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "<your-model-name>",
-    "messages": [{"role": "user", "content": "Say hello"}],
+    "model": "ovms-model",
+    "messages": [{"role": "user", "content": "Say this is a test"}],
     "max_tokens": 10
   }'
 ```
 
-Replace `<your-model-name>` with the actual model name (e.g., `qwen3-8b-int8-ov` for the example above).
+The served model name is always `ovms-model`, including when `MODEL_ID` is changed.
 
-### Stage 2: Verify OpenHands
+## Step 3: Start an OpenHands Task
 
-The deployment script sets the published OpenHands port (default: 3000).
+Open [http://localhost:3000/canvas](http://localhost:3000/canvas), or use the configured `OPENHANDS_PORT`. OpenHands Agent Canvas 1.46.0 stores its settings and conversations in a Docker volume. Settings from the previous 0.59 demo are not imported, and the existing `.openhands` directory is left unchanged.
 
-1. **Open the web UI** at `http://localhost:${OPENHANDS_PORT:-3000}`
+On the welcome screen, select **Skip for now**:
 
-2. **Configure the OVMS-backed model:**
-   - Click **Settings** → **LLM**
-   - Enable **Advanced** mode if needed
-   - Set **Custom Model:** `openai/<your-model-name>` (e.g., `openai/qwen3-8b-int8-ov`)
-   - Set **Base URL:** `http://ovms-llm:8000/v3`
-   - Set **API Key:** `unused`
-   - Click **Save**
+![OpenHands welcome screen](screenshots/welcome_screen.jpg)
 
-3. **Create an agent task:**
-   ```
-   Create a Python function that calculates the factorial of a number.
-   ```
+On the main screen, select **Set up LLM**:
 
-4. **Verify behavior:**
-   - OpenHands creates a runtime sandbox container
-   - The agent writes and tests code
-   - OVMS logs show incoming `/v3/chat/completions` requests
+![OpenHands main screen before LLM setup](screenshots/main_screen_before_setup.jpg)
 
----
+Select **Add LLM Profile**, then **Advanced**, and enter:
+
+* **Profile Name:** `ovms-model`
+* **Custom Model:** `openai/ovms-model`
+* **Base URL:** `http://ovms-llm:8000/v3`
+* **API Key:** `unused`
+* **Native tool calling:** enabled
+
+![OpenHands LLM profile setup](screenshots/setup_screen.jpg)
+
+Save and select the profile before starting a task. Existing profiles are preserved; update any profile that uses a previous model name. The backend must be able to reach the base URL; `localhost` inside the OpenHands container does not refer to OVMS.
+
+Create a task such as:
+
+```text
+Create a Python function that calculates the factorial of a number and run a test.
+```
+
+![Completed OpenHands factorial task](screenshots/task_finished.jpg)
+
+OpenHands should write the implementation and execute the test inside the Agent Canvas container. Choose a model that supports tool calling. Conversations share the container environment; this deployment does not create a separate sandbox container for each conversation. Do not mount sensitive host directories into it.
+
+If the UI or backend does not start, inspect its logs:
+
+```text
+docker compose -f compose.yaml logs openhands
+```
+
+> The OVMS base URL is an internal Docker network address. Use `http://localhost:8000/v3` only for clients running directly on the host.
+
+To confirm that requests reach OVMS, run:
+
+```text
+docker compose -f compose.yaml logs -f
+```
 
 ## Container Management
 
-Use `docker compose` for routine operations on the generated `docker-compose.yml`:
-```bash
-docker compose ps          # status
-docker compose logs -f     # follow logs
-docker compose restart     # restart all
-docker compose restart openhands  # restart one service
-docker compose down        # stop and remove
+Use the Compose configuration for routine operations:
+
+```text
+docker compose -f compose.yaml ps
+docker compose -f compose.yaml logs -f
+docker compose -f compose.yaml restart
+docker compose -f compose.yaml down
 ```
 
-Run the deployment script again when changing model, device, or ports—it regenerates the compose file each time.
-
----
+These commands use `COMPOSE_PROFILES` from the startup steps; set it again in a new shell. To switch profiles, run `down` with the current profile before starting the other one; this preserves the model cache and OpenHands data. After changing the model, device, image, or ports, run `up -d` again to recreate the affected containers. The old generated `docker-compose.yml`, if present, is not used by these commands.
 
 ## References
 
-- [OpenHands](https://github.com/All-Hands-AI/OpenHands)
-- [OpenVINO Model Server](https://github.com/openvinotoolkit/model_server)
-- [Hugging Face Models](https://huggingface.co/models)
-- [OpenVINO Toolkit Models](https://huggingface.co/OpenVINO)
+* [OpenHands documentation](https://docs.all-hands.dev/)
+* [OpenVINO model collection](https://huggingface.co/OpenVINO)
+* [OpenVINO Model Server chat API](../../docs/model_server_rest_api_chat.md)

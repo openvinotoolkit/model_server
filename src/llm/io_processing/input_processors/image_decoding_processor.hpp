@@ -25,12 +25,12 @@ namespace ovms {
 
 // Decodes image_url content entries from ChatHistory messages into tensors and
 // injects <ov_genai_image_N> tags into message content.
-// Active when: config.supportsVisualInputs and input is a ChatHistory variant.
-class ImageDecodingProcessor : public BaseInputProcessor {
+// Active when: config.visionInputConfig has a value and input is a ChatHistory variant.
+class ImageDecodingProcessor : public BaseConversationInputProcessor {
 public:
     ImageDecodingProcessor(std::optional<std::string> allowedLocalMediaPath,
         std::optional<std::vector<std::string>> allowedMediaDomains);
-    absl::Status process(InputRequest& req) override;
+    absl::Status process(ConversationRequest& request, PipelineInput& pipelineInput) override;
 
 private:
     std::optional<std::string> allowedLocalMediaPath;

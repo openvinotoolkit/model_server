@@ -12,8 +12,6 @@ Note: Model Server cache feature does not avoid downloading the model files from
 
 Note: In some cases model cache might have undesirable side effects. Special considerations are required in the following cases:
 - custom loader library is in use - [custom loaders](custom_model_loader.md) might be used to import encrypted model files so using unencrypted cache might potentially lead to a security risk
-- using the model with `auto` batch size or `auto` shape parameters - it can lead to model cache regenerating each time the model gets reloaded for new inference requests with new input shape.
-It could potentially cause disk space overloading and it will improve initialization performance only for repeated input shape.
 
 
 ## Enabling the cache functionality
@@ -25,22 +23,7 @@ The model server security context must have read-write access to the cache stora
 
 `--cache_dir` also applies to GenAI LLM/VLM servables (legacy and continuous batching). With it set, compiled-model cache artifacts are persisted across restarts, so a model that has already been compiled (or idle-unloaded) reloads from the cache instead of recompiling. An explicit `CACHE_DIR` in a node's `plugin_config` takes precedence over the global `--cache_dir`.
 
-When using Model Server with configuration file, it is possible to serve more than one model. In such case, model cache is applied to all the models, with an exception to:
-- Models with custom loader (for security reasons explained earlier)
-- Models configured to shape `auto` or batch_size `auto`
-
-In case there are valid reasons to enable the model cache also for models with auto shape or auto batch, it is possible to force enablement with `"allow_cache": true` parameter:
-```
-{
-    "model_config_list": [
-        {"config": {
-            "name": "face_detection",
-            "base_path": "/models/face-detection-retail-0004/",
-            "shape": "auto",
-            "allow_cache": true}},
-    ],
-}
-```
+When serving multiple models with a configuration file, the cache applies to each model except those using custom loaders. Legacy configurations using deprecated automatic shape or batch settings also disable caching by default. Forcing caching in those configurations can generate cache files for each new shape and consume disk space.
 
 > IMPORTANT: Models imported via the custom loaders never create or use any cache.
 

@@ -104,12 +104,18 @@ private:
         currentState = State::Content;
         currentFunction.clear();
         currentParameterName.clear();
+        currentParameterHasCdata = false;
+        insideCdata = false;
+        parameterValueStartPosition = 0;
         streamContent.clear();
         lastProcessedPosition = 0;
     }
     State currentState = State::Content;
     Minicpm5Functool currentFunction;
     std::string currentParameterName;
+    bool currentParameterHasCdata{false};
+    bool insideCdata{false};
+    size_t parameterValueStartPosition{0};
     std::string streamContent;
     size_t lastProcessedPosition{0};
 
@@ -140,6 +146,8 @@ public:
     static const std::string PARAM_START_TAG;     // <param
     static const std::string PARAM_END_TAG;       // </param>
     static const std::string FUNCTION_END_TAG;    // </function>
+    static const std::string CDATA_START_TAG;     // <![CDATA[
+    static const std::string CDATA_END_TAG;       // ]]>
 
     static const std::string EOS_TOKEN_STR;  // <|im_end|>
     static const std::string SOS_TOKEN_STR;  // <s>
@@ -167,7 +175,7 @@ public:
         return cfg;
     }
 
-    explicit Minicpm5ToolParser(ov::genai::Tokenizer& tokenizer, const ToolsSchemas_t& toolSchemas);
+    explicit Minicpm5ToolParser(ov::genai::Tokenizer& tokenizer, const ToolsSchemas_t& toolSchemas, const ModelGenerationContext& context);
 
     void resetState() override {
         streamParser.reset();

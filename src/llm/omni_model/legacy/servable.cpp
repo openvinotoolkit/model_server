@@ -15,11 +15,13 @@
 //*****************************************************************************
 
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #pragma warning(push)
@@ -58,6 +60,9 @@ namespace ovms {
 absl::Status OmniModelLegacyServable::validateEndpoint(Endpoint endpoint) const {
     if (endpoint == Endpoint::COMPLETIONS) {
         return absl::InvalidArgumentError("Omni Servable does not support the /completions endpoint. Use /chat/completions or /responses.");
+    }
+    if (endpoint == Endpoint::TRANSCRIPTIONS) {
+        return absl::InvalidArgumentError("Omni Servable does not support audio transcriptions");
     }
     return absl::OkStatus();
 }
@@ -99,45 +104,46 @@ absl::Status OmniModelLegacyServable::parseRequest(std::shared_ptr<GenAiServable
     }
     auto& config = ovms::Config::instance();
 
-    auto status = executionContext->apiHandler->parseRequest(getProperties()->maxTokensLimit, getProperties()->bestOfLimit, getProperties()->maxModelLength, config.getServerSettings().allowedLocalMediaPath, config.getServerSettings().allowedMediaDomains);
+    auto status = executionContext->apiHandler->parseRequest(getProperties()->maxTokensLimit, getProperties()->bestOfLimit, getProperties()->maxModelLength, config.getServerSettings().allowedLocalMediaPath, config.getServerSettings().allowedMediaDomains, getProperties()->inputProcessorContext.config.visionInputConfig->videoMaxFrames);
     if (!status.ok()) {
         SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Failed to parse request: {}", status.message());
         return status;
     }
 
-    auto inputRequestResult = omniExecutionContext->apiHandler->extractInputRequest();
-    if (!inputRequestResult.ok()) {
-        return inputRequestResult.status();
+    const auto textGenerationHandler = std::static_pointer_cast<OpenAITextGenerationHandler>(omniExecutionContext->apiHandler);
+    auto requestResult = textGenerationHandler->extractRequest();
+    if (!requestResult.ok()) {
+        return requestResult.status();
     }
-    omniExecutionContext->inputRequest = std::move(*inputRequestResult);
-
-    // Copy audio output config from parsed request to execution context
-    const auto& req = omniExecutionContext->apiHandler->getRequest();
-    omniExecutionContext->audioOutputRequested = req.audioOutputRequested;
-    omniExecutionContext->textOutputRequested = req.textOutputRequested;
-    omniExecutionContext->audioVoice = req.audioVoice;
-    omniExecutionContext->audioFormat = req.audioFormat;
-    omniExecutionContext->audioChunkFrames = req.audioChunkFrames;
-
-    // Prepare OmniTalkerSpeechConfig
-    omniExecutionContext->speechConfig.audio_chunk_frames = req.audioChunkFrames;
-    omniExecutionContext->speechConfig.return_audio = req.audioOutputRequested;
-    if (!req.audioVoice.empty()) {
-        omniExecutionContext->speechConfig.speaker = req.audioVoice;
+    auto* conversationRequest = std::get_if<ConversationRequest>(&*requestResult);
+    if (conversationRequest == nullptr) {
+        return absl::InvalidArgumentError("Omni Servable requires a conversation request");
     }
+    const auto& outputOptions = conversationRequest->options.output;
+    auto& speechConfig = omniExecutionContext->speechConfig;
+    speechConfig.audio_chunk_frames = AudioOutputOptions::DEFAULT_CHUNK_FRAMES;
+    speechConfig.return_audio = outputOptions.audio.has_value();
+    if (outputOptions.audio.has_value()) {
+        const auto& audioOutput = *outputOptions.audio;
+        speechConfig.audio_chunk_frames = audioOutput.chunkFrames;
+        if (!audioOutput.voice.empty()) {
+            speechConfig.speaker = audioOutput.voice;
+        }
+    }
+    omniExecutionContext->request.emplace(std::move(*conversationRequest));
 
     return absl::OkStatus();
 }
 
 void OmniModelLegacyServable::initializeTextStreamer(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto omniExecutionContext = std::static_pointer_cast<OmniModelLegacyServableExecutionContext>(executionContext);
-    const auto& req = omniExecutionContext->apiHandler->getRequest();
     ov::AnyMap streamerConfig;
-    if (!req.skipSpecialTokens) {
+    const auto* generationOptions = omniExecutionContext->getTokenGenerationOptions();
+    if (generationOptions != nullptr && !generationOptions->skipSpecialTokens) {
         streamerConfig.insert(ov::genai::skip_special_tokens(false));
     }
+    const bool audioRequested = omniExecutionContext->getOutputOptions().audio.has_value();
     if (omniExecutionContext->apiHandler->isStream()) {
-        const bool audioRequested = req.audioOutputRequested;
         auto ovmsCallback = [&ctx = *omniExecutionContext, audioRequested](Delta delta, bool isLast) -> ov::genai::StreamingStatus {
             if (ctx.clientDisconnected.load()) {
                 ctx.deltaChannel.signalComplete();
@@ -171,23 +177,14 @@ void OmniModelLegacyServable::initializeTextStreamer(std::shared_ptr<GenAiServab
     }
 
     // Prepare speech streamer for streaming audio output via SSE
-    if (req.audioOutputRequested && omniExecutionContext->textStreamer) {
+    if (audioRequested && omniExecutionContext->textStreamer) {
         omniExecutionContext->speechStreamer = [&ctx = *omniExecutionContext](const ov::Tensor& audio_chunk) -> ov::genai::StreamingStatus {
             if (ctx.clientDisconnected.load()) {
                 return ov::genai::StreamingStatus::CANCEL;
             }
-            // Convert float32 PCM to int16 and base64 encode
             const float* pcm = audio_chunk.data<const float>();
             const size_t count = audio_chunk.get_size();
-            std::vector<int16_t> pcm16(count);
-            for (size_t i = 0; i < count; i++) {
-                float s = pcm[i];
-                if (s > 1.0f)
-                    s = 1.0f;
-                if (s < -1.0f)
-                    s = -1.0f;
-                pcm16[i] = static_cast<int16_t>(s * 32767.0f);
-            }
+            auto pcm16 = ovms::audio_utils::convertWaveformToPcm16(count, pcm);
             std::string b64 = absl::Base64Escape(
                 std::string_view(reinterpret_cast<const char*>(pcm16.data()), pcm16.size() * sizeof(int16_t)));
 
@@ -230,6 +227,9 @@ absl::Status OmniModelLegacyServable::prepareCompleteResponse(std::shared_ptr<Ge
     if (omniExecutionContext->payload.client->isDisconnected()) {
         return absl::CancelledError();
     }
+    const auto& outputOptions = omniExecutionContext->getOutputOptions();
+    const bool audioRequested = outputOptions.audio.has_value();
+    const bool textRequested = outputOptions.text.has_value();
 
     executionContext->apiHandler->setPromptTokensUsage(omniExecutionContext->results.perf_metrics.get_num_input_tokens());
     executionContext->apiHandler->setCompletionTokensUsage(omniExecutionContext->results.perf_metrics.get_num_generated_tokens());
@@ -243,31 +243,22 @@ absl::Status OmniModelLegacyServable::prepareCompleteResponse(std::shared_ptr<Ge
         deltas, finishReason);
 
     // If audio output was requested and waveforms are available, inject audio field into response
-    if (omniExecutionContext->audioOutputRequested && !omniExecutionContext->results.speech_result.waveforms.empty()) {
+    if (audioRequested && !omniExecutionContext->results.speech_result.waveforms.empty()) {
         const auto& waveform = omniExecutionContext->results.speech_result.waveforms[0];
         const size_t sampleCount = waveform.get_size();
         const float* pcmData = waveform.data<const float>();
 
         std::string audioBase64;
-        if (omniExecutionContext->audioFormat == OpenAIRequest::AudioFormat::WAV) {
+        if (outputOptions.audio->format == AudioOutputFormat::WAV) {
             constexpr uint32_t OMNI_SAMPLE_RATE = 24000;
-            constexpr uint16_t BITS_PER_SAMPLE = 32;
+            constexpr uint16_t OMNI_BITS_PER_SAMPLE = 32;
             void* wavData = nullptr;
             size_t wavSize = 0;
-            ovms::audio_utils::prepareAudioOutput(&wavData, wavSize, OMNI_SAMPLE_RATE, BITS_PER_SAMPLE, sampleCount, pcmData);
+            ovms::audio_utils::prepareAudioOutput(&wavData, wavSize, OMNI_SAMPLE_RATE, OMNI_BITS_PER_SAMPLE, sampleCount, pcmData);
             audioBase64 = absl::Base64Escape(std::string_view(reinterpret_cast<const char*>(wavData), wavSize));
-            free(wavData);
+            std::free(wavData);
         } else {
-            // pcm16: convert float32 to int16
-            std::vector<int16_t> pcm16(sampleCount);
-            for (size_t i = 0; i < sampleCount; i++) {
-                float sample = pcmData[i];
-                if (sample > 1.0f)
-                    sample = 1.0f;
-                if (sample < -1.0f)
-                    sample = -1.0f;
-                pcm16[i] = static_cast<int16_t>(sample * 32767.0f);
-            }
+            auto pcm16 = ovms::audio_utils::convertWaveformToPcm16(sampleCount, pcmData);
             audioBase64 = absl::Base64Escape(std::string_view(reinterpret_cast<const char*>(pcm16.data()), pcm16.size() * sizeof(int16_t)));
         }
 
@@ -305,7 +296,7 @@ absl::Status OmniModelLegacyServable::prepareCompleteResponse(std::shared_ptr<Ge
             }
 
             // When text output is not requested (modalities: ["audio"]), suppress text content
-            if (!omniExecutionContext->textOutputRequested) {
+            if (!textRequested) {
                 if (executionContext->apiHandler->getEndpoint() == Endpoint::CHAT_COMPLETIONS) {
                     if (responseDoc.HasMember("choices") && responseDoc["choices"].IsArray() && responseDoc["choices"].Size() > 0) {
                         auto& message = responseDoc["choices"][0]["message"];
@@ -343,8 +334,8 @@ absl::Status OmniModelLegacyServable::prepareCompleteResponse(std::shared_ptr<Ge
 
     // When text output is not requested and audio injection didn't already handle it,
     // suppress text content in the response
-    if (!omniExecutionContext->textOutputRequested &&
-        !(omniExecutionContext->audioOutputRequested && !omniExecutionContext->results.speech_result.waveforms.empty())) {
+    if (!textRequested &&
+        !(audioRequested && !omniExecutionContext->results.speech_result.waveforms.empty())) {
         rapidjson::Document responseDoc;
         responseDoc.Parse(executionContext->response.c_str());
         if (!responseDoc.HasParseError()) {
@@ -470,7 +461,7 @@ absl::Status OmniModelLegacyServable::preparePartialResponse(std::shared_ptr<Gen
             executionContext->response += wrapTextInServerSideEventMessage(executionContext->apiHandler->serializeStreamingUsageChunk());
 
         // Emit response.audio.done if audio was streamed (Responses API only)
-        if (omniExecutionContext->audioOutputRequested &&
+        if (omniExecutionContext->getOutputOptions().audio.has_value() &&
             executionContext->apiHandler->getEndpoint() == Endpoint::RESPONSES) {
             rapidjson::StringBuffer audioDoneBuf;
             rapidjson::Writer<rapidjson::StringBuffer> audioDoneWriter(audioDoneBuf);

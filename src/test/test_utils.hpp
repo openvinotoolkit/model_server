@@ -790,6 +790,8 @@ public:
         return this->validateForConfigLoadableness();
     }
 
+    const ::mediapipe::CalculatorGraphConfig& getConfigForTest() const { return this->config; }
+
     ovms::GenAiServableMap& getGenAiServableMap() { return this->sidePacketMaps->genAiServableMap; }
 
     // Test seams for idle-unload concurrency tests.
@@ -813,8 +815,9 @@ public:
         const ovms::MediapipeGraphConfig& config,
         std::string inputConfig,
         ovms::PythonBackend* pythonBackend = nullptr,
-        bool lazyLoad = false) :
-        ovms::MediapipeGraphDefinition(name, config, nullptr, nullptr, pythonBackend, lazyLoad) {
+        bool lazyLoad = false,
+        const ovms::MetricProvider* metrics = nullptr) :
+        ovms::MediapipeGraphDefinition(name, config, metrics, pythonBackend, lazyLoad) {
         this->inputConfig = inputConfig;
     }
 

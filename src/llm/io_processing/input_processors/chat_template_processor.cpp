@@ -19,7 +19,6 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <variant>
 
 #include "../../../logging.hpp"
 #include "../../runtime_chat_template_runtime_loader.hpp"
@@ -62,12 +61,23 @@ absl::Status ChatTemplateProcessor::extractAddGenerationPrompt(const ov::genai::
     return absl::OkStatus();
 }
 
-absl::Status ChatTemplateProcessor::process(InputRequest& req) {
-    if (!std::holds_alternative<ov::genai::ChatHistory>(req.input)) {
-        return absl::Status(absl::StatusCode::kInternal,
-            "ChatTemplateProcessor received input that is not a ChatHistory");
+absl::Status ChatTemplateProcessor::process(ConversationRequest& request, PipelineInput& pipelineInput) {
+    const auto& chatHistory = request.chatHistory;
+    return processChatHistory(chatHistory, pipelineInput);
+}
+
+absl::Status ChatTemplateProcessor::process(const SpeechToTextRequest&, PipelineInput& pipelineInput) {
+    if (!pipelineInput.chatHistory.has_value()) {
+        return absl::InternalError("Speech-to-text ChatHistory was not initialized");
     }
-    const auto& chatHistory = std::get<ov::genai::ChatHistory>(req.input);
+    auto status = processChatHistory(*pipelineInput.chatHistory, pipelineInput);
+    if (status.ok()) {
+        pipelineInput.chatHistory.reset();
+    }
+    return status;
+}
+
+absl::Status ChatTemplateProcessor::processChatHistory(const ov::genai::ChatHistory& chatHistory, PipelineInput& pipelineInput) {
     if (llm_calculator_logger->should_log(spdlog::level::trace)) {
         SPDLOG_LOGGER_TRACE(llm_calculator_logger, "Chat history messages: {}", chatHistory.get_messages().to_json_string());
         SPDLOG_LOGGER_TRACE(llm_calculator_logger, "chatHistory.get_extra_context(): {}", chatHistory.get_extra_context().to_json_string());
@@ -80,7 +90,7 @@ absl::Status ChatTemplateProcessor::process(InputRequest& req) {
         if (!templateProcessor->apply(serializeForJinja(chatHistory), jinjaOutput)) {
             return absl::Status(absl::StatusCode::kInvalidArgument, jinjaOutput);
         }
-        req.promptText = std::move(jinjaOutput);
+        pipelineInput.promptText = std::move(jinjaOutput);
     } else {
         const auto& tools = chatHistory.get_tools();
         ov::genai::JsonContainer kwargs;
@@ -94,8 +104,8 @@ absl::Status ChatTemplateProcessor::process(InputRequest& req) {
         const std::optional<ov::genai::JsonContainer> optKwargs =
             kwargs.empty() ? std::nullopt : std::make_optional(kwargs);
         try {
-            req.promptText = tokenizer.apply_chat_template(
-                chatHistory, addGenerationPrompt, {}, optTools, optKwargs);
+            pipelineInput.promptText = tokenizer.apply_chat_template(
+                chatHistory, addGenerationPrompt, {}, optTools, optKwargs, ov::AnyMap{{"apply_polyfills", false}});
         } catch (const std::exception& e) {
             SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Failed to apply chat template: {}", e.what());
             return absl::Status(absl::StatusCode::kInvalidArgument,
@@ -103,7 +113,7 @@ absl::Status ChatTemplateProcessor::process(InputRequest& req) {
         }
     }
 
-    if (req.promptText.empty()) {
+    if (pipelineInput.promptText.empty()) {
         return absl::Status(absl::StatusCode::kInvalidArgument,
             "Final prompt after applying chat template is empty");
     }

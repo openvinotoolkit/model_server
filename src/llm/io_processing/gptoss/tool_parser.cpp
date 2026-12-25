@@ -28,6 +28,8 @@
 
 namespace ovms {
 
+static const std::string FUNCTIONS_PREFIX = "functions.";
+
 /*
     Prepares document with {"arguments": "escaped_chunk"}
     String gets escaped automatically by rapidjson
@@ -40,6 +42,37 @@ void GptOssToolParser::clearHeaderState() {
     cache.clear();
     isStreamingFunctionName = false;
     functionNameCache.clear();
+}
+
+GptOssToolParser::GptOssToolParser(ov::genai::Tokenizer& tokenizer,
+    std::optional<OutputParsingConfig> configOverride, const ModelGenerationContext& context) :
+    BaseOutputParser(tokenizer,
+        configOverride.has_value() ? std::move(*configOverride) : defaultParsingConfig(), context) {
+    promptState = GptOssGenerationContextAdapter::adapt(context);
+    parsingConfig.startsInsidePhase = promptState.header == GptOssGenerationContext::Header::ToolRecipient;
+    parsingConfig.promptContinuationStartTags.clear();
+    if (promptState.header == GptOssGenerationContext::Header::Assistant ||
+        (promptState.header == GptOssGenerationContext::Header::Channel && promptState.channel != "final")) {
+        parsingConfig.promptContinuationStartTags = {" to=functions."};
+    }
+    initializeStateFromPrompt();
+}
+
+void GptOssToolParser::resetState() {
+    initializeStateFromPrompt();
+}
+
+void GptOssToolParser::initializeStateFromPrompt() {
+    streamState = StreamState::READING_HEADER;
+    toolCallIndex = promptState.header == GptOssGenerationContext::Header::ToolRecipient ? 0 : -1;
+    clearHeaderState();
+    initialRecipientContinuationPending = promptState.header == GptOssGenerationContext::Header::Assistant ||
+                                          (promptState.header == GptOssGenerationContext::Header::Channel && promptState.channel != "final");
+    initialRecipientNamePending = promptState.header == GptOssGenerationContext::Header::ToolRecipient;
+    if (initialRecipientNamePending) {
+        functionNameCache = promptState.partialToolName;
+        isStreamingFunctionName = true;
+    }
 }
 
 // <|start|>assistant to=functions.foo <|constrain|>json<|message|>{...}<|call|>
@@ -91,10 +124,34 @@ bool GptOssToolParser::consumeToolCallStartTag(std::string& chunk) {
             return true;
         }
     }
+    if (initialRecipientContinuationPending) {
+        for (const auto& parsingStartTag : parsingConfig.promptContinuationStartTags) {
+            if (chunk.compare(0, parsingStartTag.size(), parsingStartTag) == 0) {
+                toolCallIndex++;
+                clearHeaderState();
+                chunk = chunk.substr(parsingStartTag.size());
+                initialRecipientNamePending = true;
+                initialRecipientContinuationPending = false;
+                return true;
+            }
+        }
+    }
     return false;
 }
 
 GptOssToolParser::StepResult GptOssToolParser::consumeHeader(std::string& chunk, std::optional<Delta>& pendingDelta) {
+    if (initialRecipientNamePending) {
+        const std::size_t nameEnd = chunk.find_first_of(" \t\n\r<");
+        if (nameEnd == std::string::npos) {
+            functionNameCache += chunk;
+            chunk.clear();
+            return needMoreInput();
+        }
+        functionNameCache.append(chunk, 0, nameEnd);
+        chunk.erase(0, nameEnd);
+        initialRecipientNamePending = false;
+        isStreamingFunctionName = false;
+    }
     const StreamState startingState = streamState;
     if (consumeCompleteHeader(chunk, pendingDelta)) {
         return pendingDelta.has_value() ? emitDelta(std::move(*pendingDelta)) : needMoreInput();
@@ -152,7 +209,7 @@ GptOssToolParser::StepResult GptOssToolParser::consumeMessage(std::string& chunk
 }
 
 GptOssToolParser::StepResult GptOssToolParser::consumePartialHeader(std::string chunk) {
-    if (!isStreamingFunctionName && startsWith(cache, "functions.")) {
+    if (!isStreamingFunctionName && startsWith(cache, FUNCTIONS_PREFIX)) {
         isStreamingFunctionName = true;
         functionNameCache.clear();
         const std::size_t dotPos = chunk.find('.');
@@ -162,10 +219,10 @@ GptOssToolParser::StepResult GptOssToolParser::consumePartialHeader(std::string 
     }
 
     if (isStreamingFunctionName) {
-        const std::size_t spacePos = chunk.find(' ');
-        if (spacePos != std::string::npos) {
+        const std::size_t delimiterPos = chunk.find_first_of(" \t\n\r");
+        if (delimiterPos != std::string::npos) {
             isStreamingFunctionName = false;
-            chunk = chunk.substr(0, spacePos);
+            chunk = chunk.substr(0, delimiterPos);
             cache.clear();
         }
         if (!chunk.empty()) {
@@ -179,9 +236,9 @@ bool GptOssToolParser::consumeCompleteHeader(std::string& chunk, std::optional<D
     const std::size_t constrainPos = chunk.find(openai::Harmony::TOKEN_CONSTRAIN);
     const std::size_t messagePos = chunk.find(openai::Harmony::TOKEN_MESSAGE);
     const std::size_t headerEnd = std::min(constrainPos, messagePos);
-    const std::size_t functionPos = chunk.find("functions.");
+    const std::size_t functionPos = chunk.find(FUNCTIONS_PREFIX);
     if (functionPos != std::string::npos && headerEnd != std::string::npos && functionPos < headerEnd) {
-        const std::size_t nameStart = functionPos + std::string("functions.").size();
+        const std::size_t nameStart = functionPos + FUNCTIONS_PREFIX.size();
         const std::size_t nameEnd = chunk.find_first_of(" \t\n\r<", nameStart);
         functionNameCache = chunk.substr(nameStart, nameEnd == std::string::npos ? std::string::npos : nameEnd - nameStart);
         if (!functionNameCache.empty()) {

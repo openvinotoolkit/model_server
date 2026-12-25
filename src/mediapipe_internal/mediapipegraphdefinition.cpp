@@ -33,6 +33,8 @@
 #include "src/utils/env_guard.hpp"
 #include "src/filesystem/filesystem.hpp"
 #include "src/metrics/metric.hpp"
+#include "src/metrics/metric_config.hpp"
+#include "src/metrics/metric_provider.hpp"
 #include "../model_metric_reporter.hpp"
 #include "../ov_utils.hpp"
 #include "../servable_definition_unload_guard.hpp"
@@ -52,6 +54,7 @@
 #include "mediapipe_utils.hpp"
 #include "mediapipegraphexecutor.hpp"
 #include "node_initializer.hpp"
+#include "opencv_calculators_plugin_loader.hpp"
 
 namespace ovms {
 
@@ -60,6 +63,44 @@ MediapipeGraphConfig MediapipeGraphDefinition::MGC;
 const std::string MediapipeGraphDefinition::SCHEDULER_CLASS_NAME{"Mediapipe"};
 
 MediapipeGraphDefinition::~MediapipeGraphDefinition() = default;
+
+namespace {
+Status initializeCalculatorMetricsForNode(
+    const ::mediapipe::CalculatorGraphConfig_Node& node,
+    GraphSidePackets& sidePacketMaps,
+    const MetricProvider* metricsProvider,
+    const std::string& graphName) {
+    const bool usesMetrics = std::find(node.input_side_packet().begin(), node.input_side_packet().end(),
+                                 "CALCULATOR_METRICS:calculator_metrics") != node.input_side_packet().end();
+    if (!usesMetrics) {
+        return StatusCode::OK;
+    }
+    if (node.name().empty()) {
+        SPDLOG_ERROR("Custom metrics require a named node in graph {}", graphName);
+        return StatusCode::MEDIAPIPE_GRAPH_INITIALIZATION_ERROR;
+    }
+    sidePacketMaps.calculatorMetrics.emplace(node.name(),
+        std::make_shared<CalculatorMetrics>(
+            metricsProvider && metricsProvider->getMetricConfig().metricsEnabled ? metricsProvider->getMetricRegistry() : nullptr,
+            graphName, node.name()));
+    return StatusCode::OK;
+}
+
+void addMissingLlmExecutionContextSidePackets(::mediapipe::CalculatorGraphConfig& config, const std::string& graphName) {
+    static const std::string tagPrefix = "LLM_NODE_EXECUTION_CONTEXTS:";
+    for (auto& node : *config.mutable_node()) {
+        if (node.calculator() != "HttpLLMCalculator") {
+            continue;
+        }
+        const bool hasExecutionContextSidePacket = std::any_of(node.input_side_packet().begin(), node.input_side_packet().end(),
+            [](const std::string& sidePacket) { return startsWith(sidePacket, tagPrefix); });
+        if (!hasExecutionContextSidePacket) {
+            SPDLOG_WARN("Adding missing LLM_NODE_EXECUTION_CONTEXTS side packet to node: {} in mediapipe: {}", node.name(), graphName);
+            node.add_input_side_packet(tagPrefix + LLM_EXECUTION_CONTEXT_SESSION_SIDE_PACKET_TAG);
+        }
+    }
+}
+}  // namespace
 
 const tensor_map_t MediapipeGraphDefinition::getInputsInfo() const {
     std::shared_lock lock(metadataMtx);
@@ -180,30 +221,6 @@ Status MediapipeGraphDefinition::resolveGraphQueueSize() {
                 }
             }
         }
-        // 3. Backward compatibility: HttpLLMCalculator requires LLM_NODE_EXECUTION_CONTEXTS
-        //    side packet for correct graph queue operation. Old pbtxt files may be missing it,
-        //    which causes issues with enabled graph queue
-        for (int i = 0; i < this->config.node_size(); ++i) {
-            const auto& node = this->config.node(i);
-            if (node.calculator() != "HttpLLMCalculator") {
-                continue;
-            }
-            bool hasExecutionContextSidePacket = false;
-            for (const auto& sidePacket : node.input_side_packet()) {
-                if (sidePacket.find("LLM_NODE_EXECUTION_CONTEXTS") != std::string::npos) {
-                    hasExecutionContextSidePacket = true;
-                    break;
-                }
-            }
-            if (!hasExecutionContextSidePacket) {
-                SPDLOG_WARN("HttpLLMCalculator in mediapipe: {} is missing LLM_NODE_EXECUTION_CONTEXTS side packet "
-                            "which is required for graph queue operation. "
-                            "Regenerate graph.pbtxt with the current OVMS version to enable graph pooling.",
-                    getName());
-                this->mgconfig.clearGraphQueueSize();
-                return StatusCode::OK;
-            }
-        }
         return StatusCode::OK;
     }
     SPDLOG_DEBUG("Graph queue disabled by default for mediapipe: {}. Add '# OVMS_GRAPH_QUEUE_MAX_SIZE: <value>' directive in graph.pbtxt to enable.", getName());
@@ -215,6 +232,7 @@ Status MediapipeGraphDefinition::validateForConfigLoadableness() {
         SPDLOG_LOGGER_ERROR(modelmanager_logger, "Trying to parse empty mediapipe graph definition: {} failed", this->getName(), this->chosenConfig);
         return StatusCode::MEDIAPIPE_GRAPH_CONFIG_FILE_INVALID;
     }
+    loadOpenCvCalculatorsPlugin();
     if (this->chosenConfig.find("HttpLLMCalculator") != std::string::npos ||
         this->chosenConfig.find("LLMCalculatorOptions") != std::string::npos) {
         loadLlmCalculatorsPlugin();
@@ -223,8 +241,16 @@ Status MediapipeGraphDefinition::validateForConfigLoadableness() {
     bool success = ::google::protobuf::TextFormat::ParseFromString(this->chosenConfig, &this->config);
     if (!success) {
         SPDLOG_LOGGER_ERROR(modelmanager_logger, "Trying to parse mediapipe graph definition: {} failed", this->getName(), this->chosenConfig);
-        return StatusCode::MEDIAPIPE_GRAPH_CONFIG_FILE_INVALID;
+        std::vector<std::string> operations;
+        static const std::regex calculatorPattern(R"re(calculator\s*:\s*["']([^"']+)["'])re");
+        for (std::sregex_iterator it(this->chosenConfig.begin(), this->chosenConfig.end(), calculatorPattern), end; it != end; ++it) {
+            operations.push_back((*it)[1].str());
+        }
+        return Status(StatusCode::MEDIAPIPE_GRAPH_CONFIG_FILE_INVALID,
+            "Failed parsing graph calculator/operation/options: " + joins(operations, ", ") +
+                getOpenCvCalculatorsPluginDiagnostic());
     }
+    addMissingLlmExecutionContextSidePackets(this->config, getName());
     return StatusCode::OK;
 }
 
@@ -272,7 +298,8 @@ Status MediapipeGraphDefinition::validateReferencedNodesRegistered() {
         missingNamesList);
     return Status(
         StatusCode::MEDIAPIPE_GRAPH_INITIALIZATION_ERROR,
-        "Missing registered calculators/subgraphs: " + missingNamesList);
+        "Missing registered calculators/subgraphs: " + missingNamesList +
+            getOpenCvCalculatorsPluginDiagnostic());
 }
 
 Status MediapipeGraphDefinition::dryInitializeTest() {
@@ -282,7 +309,8 @@ Status MediapipeGraphDefinition::dryInitializeTest() {
         if (!absStatus.ok()) {
             const std::string absMessage = absStatus.ToString();
             SPDLOG_LOGGER_ERROR(modelmanager_logger, "Mediapipe graph: {} initialization failed with message: {}", this->getName(), absMessage);
-            return Status(StatusCode::MEDIAPIPE_GRAPH_INITIALIZATION_ERROR, std::move(absMessage));
+            return Status(StatusCode::MEDIAPIPE_GRAPH_INITIALIZATION_ERROR,
+                absMessage + getOpenCvCalculatorsPluginDiagnostic());
         }
     } catch (std::exception& e) {
         SPDLOG_ERROR("Exception caught whilie trying to initialize MediaPipe graph: {}", e.what());
@@ -354,6 +382,16 @@ Status MediapipeGraphDefinition::validate(const ServableNameChecker& checker) {
         return status;
     }
 
+    struct InitializedResourcesGuard {
+        MediapipeGraphDefinition& definition;
+        const bool& passed;
+        ~InitializedResourcesGuard() {
+            if (!passed) {
+                definition.queue.reset();
+                definition.sidePacketMaps->clear();
+            }
+        }
+    } resourcesGuard{*this, notifier.passed};
     status = this->initializeNodes();
     if (!status.ok()) {
         SPDLOG_LOGGER_ERROR(modelmanager_logger, "Mediapipe validation failed at stage initializeNodes for graph: {} status: {}", getName(), status.string());
@@ -396,21 +434,23 @@ Status MediapipeGraphDefinition::initializeQueueIfRequired() {
         SPDLOG_LOGGER_ERROR(modelmanager_logger, "Failed to create graph queue for mediapipe: {} unknown error", getName());
         return StatusCode::INTERNAL_ERROR;
     }
-    SPDLOG_DEBUG("Created graph queue with size {} for mediapipe: {}", initialQueueSize, getName());
+    SPDLOG_INFO("Created graph queue with size {} for mediapipe: {}", initialQueueSize, getName());
     return StatusCode::OK;
 }
 
-MediapipeGraphDefinition::MediapipeGraphDefinition(const std::string name,
+MediapipeGraphDefinition::MediapipeGraphDefinition(const std::string& name,
     const MediapipeGraphConfig& config,
-    MetricRegistry* registry,
-    const MetricConfig* metricConfig,
+    const MetricProvider* metricsProvider,
     PythonBackend* pythonBackend,
     bool lazyLoad) :
     SingleVersionServableDefinition(name),
     sidePacketMaps(std::make_shared<GraphSidePackets>()),
     status(SCHEDULER_CLASS_NAME, getName()),
     pythonBackend(pythonBackend),
-    reporter(std::make_unique<MediapipeServableMetricReporter>(metricConfig, registry, name)) {
+    metricsProvider(metricsProvider),
+    reporter(std::make_unique<MediapipeServableMetricReporter>(
+        metricsProvider ? &metricsProvider->getMetricConfig() : nullptr,
+        metricsProvider ? metricsProvider->getMetricRegistry() : nullptr, name)) {
     mgconfig = config;
     idleUnloadTimeoutSecondsCache.store(mgconfig.getIdleUnloadTimeoutSeconds(), std::memory_order_relaxed);
     passKfsRequestFlag = false;
@@ -609,6 +649,9 @@ Status MediapipeGraphDefinition::doReload(const ServableNameChecker& checker, co
     this->queue.reset();
     this->sidePacketMaps = std::make_shared<GraphSidePackets>();
     Status validationStatus = validate(checker);
+    if (!validationStatus.ok()) {
+        SET_IF_ENABLED(this->reporter->graphLoaded, 0);
+    }
     if (!validationStatus.ok() && clearMetadataOnFailure) {
         clearMetadata();
     }
@@ -659,33 +702,46 @@ bool MediapipeGraphDefinition::shouldUnloadDueToIdle() const {
 
 [[nodiscard]] Status MediapipeGraphDefinition::putToSleep() {
     std::lock_guard<std::recursive_mutex> lock(lifecycleMtx);
-    if (status.getStateCode() == PipelineDefinitionStateCode::SLEEPING) {
+    const auto state = status.getStateCode();
+    if (state == PipelineDefinitionStateCode::SLEEPING) {
         return StatusCode::OK;
     }
-    if (status.getStateCode() != PipelineDefinitionStateCode::AVAILABLE) {
+    const bool loadFailed = state == PipelineDefinitionStateCode::LOADING_PRECONDITION_FAILED;
+    if (state == PipelineDefinitionStateCode::AVAILABLE) {
+        if (pendingCreateExecutorCount.load(std::memory_order_acquire) != 0) {
+            SPDLOG_LOGGER_DEBUG(modelmanager_logger,
+                "Skipping idle-unload of mediapipe graph {}: requests in flight", getName());
+            return Status(StatusCode::MEDIAPIPE_PUT_TO_SLEEP_REQUESTS_IN_FLIGHT,
+                "Cannot put mediapipe graph to sleep: requests are in flight");
+        }
+        if (activeInferenceCount && activeInferenceCount->load(std::memory_order_acquire) > 0) {
+            SPDLOG_LOGGER_DEBUG(modelmanager_logger,
+                "Skipping idle-unload of mediapipe graph {}: active inferences in progress", getName());
+            return Status(StatusCode::MEDIAPIPE_PUT_TO_SLEEP_ACTIVE_INFERENCES,
+                "Cannot put mediapipe graph to sleep: active inferences in progress");
+        }
+    } else if (loadFailed && activeInferenceCount && activeInferenceCount->load(std::memory_order_acquire) > 0) {
+        SPDLOG_LOGGER_DEBUG(modelmanager_logger,
+            "Skipping idle-unload of mediapipe graph {}: inferences started before the failed reload are in progress", getName());
+        return Status(StatusCode::MEDIAPIPE_PUT_TO_SLEEP_ACTIVE_INFERENCES,
+            "Cannot put mediapipe graph to sleep: inferences started before the failed reload are in progress");
+    } else if (!loadFailed) {
         SPDLOG_LOGGER_DEBUG(modelmanager_logger,
             "Skipping idle-unload of mediapipe graph {}: state is no longer AVAILABLE", getName());
         return Status(StatusCode::MEDIAPIPE_PUT_TO_SLEEP_STATE_NOT_AVAILABLE,
             "Cannot put mediapipe graph to sleep: state is not AVAILABLE");
     }
-    if (pendingCreateExecutorCount.load(std::memory_order_acquire) != 0) {
-        SPDLOG_LOGGER_DEBUG(modelmanager_logger,
-            "Skipping idle-unload of mediapipe graph {}: requests in flight", getName());
-        return Status(StatusCode::MEDIAPIPE_PUT_TO_SLEEP_REQUESTS_IN_FLIGHT,
-            "Cannot put mediapipe graph to sleep: requests are in flight");
-    }
-    if (activeInferenceCount && activeInferenceCount->load(std::memory_order_acquire) > 0) {
-        SPDLOG_LOGGER_DEBUG(modelmanager_logger,
-            "Skipping idle-unload of mediapipe graph {}: active inferences in progress", getName());
-        return Status(StatusCode::MEDIAPIPE_PUT_TO_SLEEP_ACTIVE_INFERENCES,
-            "Cannot put mediapipe graph to sleep: active inferences in progress");
-    }
 
     this->status.handle(SleepEvent());
-
     unloadComponentsAfterPendingExecutorsAreCreated();
-
     SET_IF_ENABLED(this->reporter->graphLoaded, 0);
+
+    if (loadFailed) {
+        SPDLOG_LOGGER_INFO(modelmanager_logger,
+            "Mediapipe graph {} failed to load; put to sleep so the next wake-up retries the load", getName());
+        return StatusCode::OK;
+    }
+
     SPDLOG_LOGGER_INFO(modelmanager_logger,
         "Mediapipe graph {} idle-unloaded (freed GPU/CPU resources after {}s idle timeout)",
         getName(), mgconfig.getIdleUnloadTimeoutSeconds());
@@ -697,10 +753,10 @@ Status MediapipeGraphDefinition::wakeUpIfSleeping(const ServableNameChecker& che
     auto state = status.getStateCode();
     if (state == PipelineDefinitionStateCode::AVAILABLE || state == PipelineDefinitionStateCode::RELOADING)
         return StatusCode::OK;
-    if (state != PipelineDefinitionStateCode::SLEEPING)
+    if (state != PipelineDefinitionStateCode::SLEEPING && state != PipelineDefinitionStateCode::LOADING_PRECONDITION_FAILED)
         return StatusCode::MEDIAPIPE_DEFINITION_NOT_LOADED_ANYMORE;
     SPDLOG_LOGGER_INFO(modelmanager_logger,
-        "Mediapipe graph {} is SLEEPING; triggering lazy wake-up reload", getName());
+        "Mediapipe graph {} is not loaded; triggering lazy wake-up reload", getName());
     auto start = std::chrono::steady_clock::now();
     // A graph that fails to wake up goes back to sleep and stays listed, so it keeps reporting
     // the metadata from its last successful load.
@@ -766,9 +822,13 @@ Status MediapipeGraphDefinition::initializeNodes() {
     auto& registry = NodeInitializerRegistry::instance();
     for (int i = 0; i < config.node().size(); i++) {
         const auto& node = config.node(i);
+        Status metricsStatus = initializeCalculatorMetricsForNode(node, *sidePacketMaps, metricsProvider, getName());
+        if (!metricsStatus.ok()) {
+            return metricsStatus;
+        }
         for (const auto& initializer : registry.all()) {
             if (initializer->matches(node.calculator())) {
-                Status status = initializer->initialize(node, getName(), mgconfig.getBasePath(), *sidePacketMaps, graphMetadata, pythonBackend);
+                Status status = initializer->initialize(node, getName(), mgconfig.getBasePath(), *sidePacketMaps, graphMetadata, pythonBackend, metricsProvider);
                 if (!status.ok()) {
                     return status;
                 }
