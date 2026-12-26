@@ -368,18 +368,11 @@ def add_servable_to_config(config_path, model_name, base_path):
     if not os.path.isfile(config_path):
         print("Creating new config file")
         with open(config_path, 'w') as config_file:
-            json.dump({'mediapipe_config_list': [], "model_config_list": []}, config_file, indent=4)
+            json.dump({"model_config_list": []}, config_file, indent=4)
     with open(config_path, 'r') as config_file:
         config_data = json.load(config_file)
         if 'model_config_list' not in config_data:
             config_data['model_config_list'] = []
-        ## read legacy mediapipe_config_list to model_config_list
-        if 'mediapipe_config_list' in config_data:
-            for mp_config in config_data['mediapipe_config_list']:
-                if 'name' in mp_config and 'base_path' in mp_config:
-                    if not any(d['config']['name'] == mp_config['name'] + "_model" for d in config_data['model_config_list']):
-                        config_data['model_config_list'].append({'config': {'name': mp_config['name'] + "_model", 'base_path': mp_config['base_path']}})
-            del config_data['mediapipe_config_list']
         model_list = config_data['model_config_list']
         updated = False
         for model_config in model_list:
