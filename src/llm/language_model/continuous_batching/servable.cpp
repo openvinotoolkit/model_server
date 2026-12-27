@@ -167,7 +167,12 @@ absl::Status ContinuousBatchingServable::scheduleExecution(std::shared_ptr<GenAi
 }
 
 // GenAI rethrows the pipeline failure to every handle that was active when ContinuousBatchingPipeline::step() threw.
-static absl::Status generationFailedStatus(const std::exception& e) {
+// Reading a handle that was stopped in the meantime, e.g. by a client disconnection, throws as well.
+static absl::Status readFailedStatus(ov::genai::GenerationHandleImpl& generationHandle, const std::exception& e) {
+    const auto generationStatus = generationHandle.get_status();
+    if (generationStatus == ov::genai::GenerationStatus::STOP || generationStatus == ov::genai::GenerationStatus::CANCEL) {
+        return absl::CancelledError();
+    }
     SPDLOG_LOGGER_ERROR(llm_calculator_logger, "Generation failed because the LLM pipeline has failed: {}", e.what());
     return absl::UnavailableError(std::string("LLM pipeline has failed: ") + e.what());
 }
@@ -191,7 +196,7 @@ absl::Status ContinuousBatchingServable::readCompleteExecutionResults(std::share
     try {
         cbExecutionContext->generationOutputs = cbExecutionContext->generationHandle->read_all();
     } catch (const std::exception& e) {
-        return generationFailedStatus(e);
+        return readFailedStatus(*cbExecutionContext->generationHandle, e);
     }
     const auto generationStatus = cbExecutionContext->generationHandle->get_status();
     if (generationStatus == ov::genai::GenerationStatus::STOP || generationStatus == ov::genai::GenerationStatus::CANCEL) {
@@ -223,7 +228,7 @@ absl::Status ContinuousBatchingServable::readPartialExecutionResults(std::shared
         try {
             generationOutputs = cbExecutionContext->generationHandle->read();
         } catch (const std::exception& e) {
-            return generationFailedStatus(e);
+            return readFailedStatus(*cbExecutionContext->generationHandle, e);
         }
         const auto statusAfterRead = cbExecutionContext->generationHandle->get_status();
         if (statusAfterRead == ov::genai::GenerationStatus::STOP || statusAfterRead == ov::genai::GenerationStatus::CANCEL) {
