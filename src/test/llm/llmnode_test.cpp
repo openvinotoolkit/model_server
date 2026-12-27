@@ -264,6 +264,40 @@ TEST_F(LLMCompletionMetricsTest, FailedPartialResponseDoesNotRecordCompletionMet
     EXPECT_THAT(registry.collect(), testing::HasSubstr("ovms_llm_tpot_milliseconds_count{name=\"model\",node=\"llm\"} 0\n"));
 }
 
+TEST(ContinuousBatchingServableTest, DisconnectWithoutCallbackStopsScheduledRequest) {
+    ov::genai::ContinuousBatchingPipeline pipeline(
+        getGenericFullPathForSrcTest("/ovms/src/test/llm_testing/mzeglars/dummy-cyclic-gpt2-ov"),
+        ov::genai::SchedulerConfig{}, "CPU");
+    const auto inputIds = pipeline.get_tokenizer().encode("Keep generating tokens.").input_ids;
+    ov::genai::GenerationConfig config;
+    config.max_new_tokens = 64;
+    config.ignore_eos = true;
+    ContinuousBatchingServable servable;
+    uint64_t requestId = 0;
+    for (const bool streaming : {false, true}) {
+        SCOPED_TRACE(streaming ? "streaming" : "unary");
+        auto context = std::make_shared<ContinuousBatchingServableExecutionContext>();
+        auto writer = std::make_shared<MockedServerRequestInterface>();
+        context->payload.client = std::make_shared<HttpClientConnection>(writer);
+        context->generationHandle = pipeline.add_request(requestId++, inputIds, config);
+        pipeline.step();
+        ASSERT_EQ(context->generationHandle->get_status(), ov::genai::GenerationStatus::RUNNING);
+
+        // The transport reports the disconnect only when polled.
+        EXPECT_CALL(*writer, IsDisconnected()).WillOnce(testing::Return(true));
+        std::shared_ptr<GenAiServableExecutionContext> baseContext = context;
+        const auto status = streaming ? servable.readPartialExecutionResults(baseContext) : servable.readCompleteExecutionResults(baseContext);
+        EXPECT_EQ(status.code(), absl::StatusCode::kCancelled);
+        EXPECT_EQ(context->generationHandle->get_status(), ov::genai::GenerationStatus::STOP);
+        EXPECT_EQ(context->perfMetrics, nullptr);
+
+        // The calculator also runs cleanup before emitting a terminal error.
+        servable.stopGenerationOnResponseError(*context);
+        pipeline.step();
+        EXPECT_FALSE(pipeline.has_non_finished_requests());
+    }
+}
+
 TEST(ContinuousBatchingServableTest, CancellationDuringReadDoesNotAccessIncompleteMetrics) {
     ov::genai::ContinuousBatchingPipeline pipeline(
         getGenericFullPathForSrcTest("/ovms/src/test/llm_testing/mzeglars/dummy-cyclic-gpt2-ov"),

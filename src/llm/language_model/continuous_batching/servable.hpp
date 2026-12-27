@@ -46,7 +46,6 @@ protected:
     void logPerfMetrics(ov::genai::PerfMetrics& perfMetrics);
     bool canRecordCompletedRequestMetrics(const GenAiServableExecutionContext& executionContext) const;
     void recordCompletedRequestMetrics(GenAiServableExecutionContext& executionContext);
-    void stopGenerationOnResponseError(const std::shared_ptr<ContinuousBatchingServableExecutionContext>& executionContext);
 
 public:
     ContinuousBatchingServable() {
@@ -62,6 +61,7 @@ public:
     std::shared_ptr<GenAiServableExecutionContext> createExecutionContext() override;
     std::shared_ptr<GenAiServableProperties> getProperties() override;
     absl::Status scheduleExecution(std::shared_ptr<GenAiServableExecutionContext>& executionContext) override;
+    void stopGenerationOnResponseError(GenAiServableExecutionContext& executionContext) override;
     absl::Status readCompleteExecutionResults(std::shared_ptr<GenAiServableExecutionContext>& executionContext) override;
     absl::Status readPartialExecutionResults(std::shared_ptr<GenAiServableExecutionContext>& executionContext) override;
     absl::Status prepareCompleteResponse(std::shared_ptr<GenAiServableExecutionContext>& executionContext) override;
