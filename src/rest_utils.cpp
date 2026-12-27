@@ -67,7 +67,7 @@ static Status parseResponseParameters(const ::KFSResponse& response_proto, rapid
                 writer.Bool(protoParameter.second.bool_param());
                 break;
             case inference::InferParameter::ParameterChoiceCase::kInt64Param:
-                writer.Int(protoParameter.second.int64_param());
+                writer.Int64(protoParameter.second.int64_param());
                 break;
             case inference::InferParameter::ParameterChoiceCase::kStringParam:
                 writer.String(protoParameter.second.string_param().c_str());
@@ -94,7 +94,7 @@ static Status parseOutputParameters(const inference::ModelInferResponse_InferOut
                 writer.Bool(protoParameter.second.bool_param());
                 break;
             case inference::InferParameter::ParameterChoiceCase::kInt64Param:
-                writer.Int(protoParameter.second.int64_param());
+                writer.Int64(protoParameter.second.int64_param());
                 break;
             case inference::InferParameter::ParameterChoiceCase::kStringParam:
                 writer.String(protoParameter.second.string_param().c_str());

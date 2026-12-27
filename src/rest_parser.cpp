@@ -51,9 +51,9 @@ Status KFSRestParser::parseId(rapidjson::Value& node) {
         } else if (parameter.value.IsBool()) {                                                                \
             auto requestParameters = PROTO.mutable_parameters();                                              \
             ((*requestParameters)[parameter.name.GetString()]).set_bool_param(parameter.value.GetBool());     \
-        } else if (parameter.value.IsInt()) {                                                                 \
+        } else if (parameter.value.IsInt64()) {                                                               \
             auto requestParameters = PROTO.mutable_parameters();                                              \
-            ((*requestParameters)[parameter.name.GetString()]).set_int64_param(parameter.value.GetInt());     \
+            ((*requestParameters)[parameter.name.GetString()]).set_int64_param(parameter.value.GetInt64());   \
         } else {                                                                                              \
             return StatusCode::REST_COULD_NOT_PARSE_PARAMETERS;                                               \
         }                                                                                                     \
