@@ -20,12 +20,12 @@
 namespace ovms {
 
 // Decodes audio inputs into backend tensors and replaces inline request media with template tags.
-class AudioDecodingProcessor : public BaseInputProcessor, public BaseSpeechToTextInputProcessor {
+class AudioDecodingProcessor : public BaseConversationInputProcessor, public BaseSpeechToTextInputProcessor {
 public:
     explicit AudioDecodingProcessor(bool resamplingRequired = true) :
         resamplingRequired(resamplingRequired) {}
 
-    absl::Status process(TextGenerationRequest& request, PipelineInput& pipelineInput) override;
+    absl::Status process(ConversationRequest& request, PipelineInput& pipelineInput) override;
     absl::Status process(const SpeechToTextRequest& request, PipelineInput& pipelineInput) override;
 
 private:

@@ -23,6 +23,7 @@
 #include <unordered_map>
 #include <optional>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #pragma warning(push)
@@ -139,8 +140,7 @@ struct GenAiServableExecutionContext {
     HttpPayload payload;
     Endpoint endpoint;
     std::shared_ptr<OpenAIApiHandler> apiHandler;
-    std::optional<std::variant<TextGenerationRequest, SpeechToTextRequest>> request;
-    TextGenerationOptions taskOptions;
+    std::optional<std::variant<CompletionRequest, ConversationRequest, SpeechToTextRequest>> request;
     PipelineInput pipelineInput;
     // Required for generating output and handle request on the calculator side
     std::vector<ov::genai::GenerationOutput> generationOutputs;
@@ -153,6 +153,20 @@ struct GenAiServableExecutionContext {
     bool lifecyclePrimed = false;  // true once RESPONSES lifecycle events have been primed
     DeltaChannel deltaChannel;     // thread-safe delta queue used by all streaming paths
     GenerationPhase generationPhase = GenerationPhase::INPUT_TOKEN_PROCESSING;
+
+    // TODO: Will be subject to further refactoring
+    const TokenGenerationOptions* getTokenGenerationOptions() const {
+        if (!request.has_value()) {
+            return nullptr;
+        }
+        if (const auto* completion = std::get_if<CompletionRequest>(&*request)) {
+            return &completion->options.generation;
+        }
+        if (const auto* conversation = std::get_if<ConversationRequest>(&*request)) {
+            return &conversation->options.generation;
+        }
+        return nullptr;
+    }
 };
 
 // Base execution context shared by all Legacy (non-CB) servables.

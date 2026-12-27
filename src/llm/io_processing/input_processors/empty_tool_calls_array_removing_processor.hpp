@@ -22,9 +22,9 @@ namespace ovms {
 // Removes empty tool_calls arrays ("tool_calls": []) from ChatHistory messages.
 // Runs for all chat paths (LM and VLM) and must execute before ChatTemplateProcessor
 // so downstream processors and chat templates do not render an empty tool_calls list.
-class EmptyToolCallsArrayRemovingProcessor : public BaseInputProcessor {
+class EmptyToolCallsArrayRemovingProcessor : public BaseConversationInputProcessor {
 public:
-    absl::Status process(TextGenerationRequest& request, PipelineInput& pipelineInput) override;
+    absl::Status process(ConversationRequest& request, PipelineInput& pipelineInput) override;
 };
 
 }  // namespace ovms

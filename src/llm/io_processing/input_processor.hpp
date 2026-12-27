@@ -26,14 +26,14 @@
 namespace ovms {
 
 // Orchestrates the input processing chain.
-// The constructor selects concrete processors based on InputProcessorContext
-// and the selected task request. The chain writes backend-ready data separately.
+// Selects concrete processors based on InputProcessorContext and the selected task.
 class InputProcessor {
 public:
     explicit InputProcessor(InputProcessorContext& context);
 
-    absl::StatusOr<PipelineInput> process(TextGenerationRequest request);
-    absl::StatusOr<PipelineInput> process(SpeechToTextRequest request);
+    absl::StatusOr<PipelineInput> process(CompletionRequest request);
+    absl::StatusOr<PipelineInput> process(ConversationRequest request);
+    absl::StatusOr<PipelineInput> process(const SpeechToTextRequest& request);
 
 private:
     InputProcessorContext& context;

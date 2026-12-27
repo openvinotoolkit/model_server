@@ -269,13 +269,20 @@ Status ServableGroupManager::unloadGroup(const std::string& groupName, ModelMana
     }
 #endif
 
+    Status firstFailure = StatusCode::OK;
     for (auto& [name, future] : futures) {
         auto status = future.get();
         if (!status.ok()) {
             SPDLOG_LOGGER_WARN(modelmanager_logger, "Failed to unload '{}' in group '{}': {}", name, groupName, status.string());
+            if (firstFailure.ok()) {
+                firstFailure = status;
+            }
         } else {
             SPDLOG_LOGGER_INFO(modelmanager_logger, "Unloaded '{}' in group '{}'", name, groupName);
         }
+    }
+    if (!firstFailure.ok()) {
+        return firstFailure;
     }
 
     if (isActiveGroup(groupName)) {

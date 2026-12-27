@@ -15,6 +15,7 @@
 //*****************************************************************************
 #pragma once
 
+#include <string>
 #include <utility>
 
 #include "../../../llm/io_processing/input_request.hpp"
@@ -22,13 +23,18 @@
 namespace ovms {
 
 struct InputProcessorTestState {
-    TextGenerationRequest request;
+    ConversationRequest request;
     PipelineInput pipelineInput;
 };
 
-inline InputProcessorTestState makeInputProcessorTestState(InputPayload input) {
-    InputProcessorTestState state;
-    state.request.input = std::move(input);
+struct CompletionProcessorTestState {
+    CompletionRequest request;
+    PipelineInput pipelineInput;
+};
+
+inline CompletionProcessorTestState makeInputProcessorTestState(std::string input) {
+    CompletionProcessorTestState state;
+    state.request.prompt = std::move(input);
     return state;
 }
 

@@ -16,16 +16,10 @@
 
 #include "empty_tool_calls_array_removing_processor.hpp"
 
-#include <variant>
-
 namespace ovms {
 
-absl::Status EmptyToolCallsArrayRemovingProcessor::process(TextGenerationRequest& request, PipelineInput&) {
-    if (!std::holds_alternative<ov::genai::ChatHistory>(request.input)) {
-        return absl::Status(absl::StatusCode::kInternal,
-            "EmptyToolCallsArrayRemovingProcessor received input that is not a ChatHistory");
-    }
-    ov::genai::ChatHistory& chatHistory = std::get<ov::genai::ChatHistory>(request.input);
+absl::Status EmptyToolCallsArrayRemovingProcessor::process(ConversationRequest& request, PipelineInput&) {
+    ov::genai::ChatHistory& chatHistory = request.chatHistory;
     for (size_t i = 0; i < chatHistory.size(); i++) {
         if (!chatHistory[i].contains("tool_calls")) {
             continue;

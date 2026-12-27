@@ -790,6 +790,8 @@ public:
         return this->validateForConfigLoadableness();
     }
 
+    const ::mediapipe::CalculatorGraphConfig& getConfigForTest() const { return this->config; }
+
     ovms::GenAiServableMap& getGenAiServableMap() { return this->sidePacketMaps->genAiServableMap; }
 
     // Test seams for idle-unload concurrency tests.

@@ -19,7 +19,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include <openvino/genai/json_container.hpp>
@@ -42,12 +41,8 @@ VideoFramesProcessor::VideoFramesProcessor(
     requestedFps(requestedFps),
     maxDecodedFrames(maxDecodedFrames) {}
 
-absl::Status VideoFramesProcessor::process(TextGenerationRequest& request, PipelineInput& pipelineInput) {
-    if (!std::holds_alternative<ov::genai::ChatHistory>(request.input)) {
-        return absl::Status(absl::StatusCode::kInternal,
-            "VideoFramesProcessor received input that is not a ChatHistory");
-    }
-    auto& chatHistory = std::get<ov::genai::ChatHistory>(request.input);
+absl::Status VideoFramesProcessor::process(ConversationRequest& request, PipelineInput& pipelineInput) {
+    auto& chatHistory = request.chatHistory;
 
     // Injection guard: reject reserved video tags in any client-controlled
     // container the chat template renders (messages, tools, extra context).

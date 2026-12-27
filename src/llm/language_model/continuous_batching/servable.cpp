@@ -193,7 +193,8 @@ absl::Status ContinuousBatchingServable::readCompleteExecutionResults(std::share
     } catch (const std::exception& e) {
         return generationFailedStatus(e);
     }
-    if (cbExecutionContext->generationHandle->get_status() == ov::genai::GenerationStatus::STOP) {
+    const auto generationStatus = cbExecutionContext->generationHandle->get_status();
+    if (generationStatus == ov::genai::GenerationStatus::STOP || generationStatus == ov::genai::GenerationStatus::CANCEL) {
         return absl::CancelledError();
     }
     if (cbExecutionContext->generationOutputs.size() == 0) {
@@ -210,7 +211,8 @@ absl::Status ContinuousBatchingServable::readPartialExecutionResults(std::shared
     }
     // Streaming scenario
     // Each iteration is single execution of Process() method in the calculator
-    if (cbExecutionContext->generationHandle->get_status() == ov::genai::GenerationStatus::STOP) {
+    const auto generationStatus = cbExecutionContext->generationHandle->get_status();
+    if (generationStatus == ov::genai::GenerationStatus::STOP || generationStatus == ov::genai::GenerationStatus::CANCEL) {
         return absl::CancelledError();
     }
 
@@ -223,14 +225,19 @@ absl::Status ContinuousBatchingServable::readPartialExecutionResults(std::shared
         } catch (const std::exception& e) {
             return generationFailedStatus(e);
         }
-        RET_CHECK(generationOutputs.size() <= 1);  // TODO: Support multiple generations
-        if (generationOutputs.size() == 0) {
-            cbExecutionContext->generationOutputs = {prepareEmptyStopReasonOutput()};
+        const auto statusAfterRead = cbExecutionContext->generationHandle->get_status();
+        if (statusAfterRead == ov::genai::GenerationStatus::STOP || statusAfterRead == ov::genai::GenerationStatus::CANCEL) {
+            return absl::CancelledError();
         } else {
-            cbExecutionContext->generationOutputs = {generationOutputs.begin()->second};
-        }
-        if (cbExecutionContext->generationOutputs[0].finish_reason != ov::genai::GenerationFinishReason::NONE) {
-            executionContext->perfMetrics = std::make_unique<ov::genai::PerfMetrics>(cbExecutionContext->generationHandle->get_perf_metrics());
+            RET_CHECK(generationOutputs.size() <= 1);
+            if (generationOutputs.size() == 0) {
+                cbExecutionContext->generationOutputs = {prepareEmptyStopReasonOutput()};
+            } else {
+                cbExecutionContext->generationOutputs = {generationOutputs.begin()->second};
+            }
+            if (cbExecutionContext->generationOutputs[0].finish_reason != ov::genai::GenerationFinishReason::NONE) {
+                executionContext->perfMetrics = std::make_unique<ov::genai::PerfMetrics>(cbExecutionContext->generationHandle->get_perf_metrics());
+            }
         }
     }
     return absl::OkStatus();

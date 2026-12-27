@@ -17,16 +17,11 @@
 #include "text_content_normalization_processor.hpp"
 
 #include <string>
-#include <variant>
 
 namespace ovms {
 
-absl::Status TextContentNormalizationProcessor::process(TextGenerationRequest& request, PipelineInput&) {
-    if (!std::holds_alternative<ov::genai::ChatHistory>(request.input)) {
-        return absl::Status(absl::StatusCode::kInternal,
-            "TextContentNormalizationProcessor received input that is not a ChatHistory");
-    }
-    ov::genai::ChatHistory& chatHistory = std::get<ov::genai::ChatHistory>(request.input);
+absl::Status TextContentNormalizationProcessor::process(ConversationRequest& request, PipelineInput&) {
+    ov::genai::ChatHistory& chatHistory = request.chatHistory;
     for (size_t i = 0; i < chatHistory.size(); i++) {
         const auto content = chatHistory[i]["content"];
         if (!content.is_array()) {

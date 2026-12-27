@@ -21,13 +21,13 @@
 
 namespace ovms {
 
-void MistralGenerationConfigBuilder::applyToolGuidance(const TextGenerationOptions& requestOptions, const ModelGenerationContext& generationContext) {
+void MistralGenerationConfigBuilder::applyToolGuidance(const PreparedToolInputs& requestOptions, const ModelGenerationContext& generationContext) {
     using SOC = ov::genai::StructuredOutputConfig;
     auto calls = std::make_shared<SOC::TagsWithSeparator>();
     calls->separator = ", ";
     calls->at_least_one = true;
     calls->stop_after_first = requiresNamedToolCall(requestOptions);
-    for (const auto& [name, schema] : requestOptions.toolSchemas) {
+    for (const auto& [name, schema] : requestOptions.schemas) {
         // Allow optional header whitespace: requiring a space after "name": caused repeated <unk>
         // tokens in a Mistral probe; the relaxed header completed. The underlying cause is unconfirmed.
         auto content = std::make_shared<SOC::Concat>(std::vector<SOC::StructuralTag>{

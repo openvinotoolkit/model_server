@@ -385,6 +385,39 @@ TEST_F(Minicpm5OutputParserTest, ToolCallDroppedWhenStoppedBeforeFunctionName) {
     EXPECT_TRUE(parsedOutput.toolCalls.empty());
 }
 
+TEST_F(Minicpm5OutputParserTest, ParseCdataLiteralParameter) {
+    const std::string input =
+        R"(<function name="search"><param name="query"><![CDATA["code\n</param></function> &amp;]]]]><![CDATA[>"]]> )"
+        R"(</param></function>)";
+    ParsedOutput parsedOutput = generateParsedOutput(input);
+    ASSERT_EQ(parsedOutput.toolCalls.size(), 1u);
+    EXPECT_EQ(parsedOutput.toolCalls.front().name, "search");
+    EXPECT_EQ(parsedOutput.toolCalls.front().arguments, R"({"query":"\"code\\n</param></function> &amp;]]>\" "})");
+    EXPECT_TRUE(parsedOutput.content.empty());
+}
+
+TEST_F(Minicpm5OutputParserTest, StreamingWithSplitCdataDelimiters) {
+    const std::vector<std::tuple<std::string, ov::genai::GenerationFinishReason, std::optional<std::string>>> chunks{
+        {R"(<function name="search"><param name="query"><![C)", ov::genai::GenerationFinishReason::NONE,
+            R"({"delta":{"tool_calls":[{"id":"XXXXXXXXX","type":"function","index":0,"function":{"name":"search"}}]}})"},
+        {"DATA[line1\n", ov::genai::GenerationFinishReason::NONE, std::nullopt},
+        {"</param> &amp;]", ov::genai::GenerationFinishReason::NONE, std::nullopt},
+        {"]", ov::genai::GenerationFinishReason::NONE, std::nullopt},
+        {">", ov::genai::GenerationFinishReason::NONE, std::nullopt},
+        {"</param></function>", ov::genai::GenerationFinishReason::NONE,
+            R"({"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"query\":\"line1\\n</param> &amp;\"}"}}]}})"},
+    };
+    assertStreamingVec(chunks);
+}
+
+TEST_F(Minicpm5OutputParserTest, RecoverUnterminatedCdataParameter) {
+    const std::string input = "<function name=\"search\"><param name=\"query\"><![CDATA[\n</param> &amp;\n";
+    ParsedOutput parsedOutput = generateParsedOutput(input);
+    ASSERT_EQ(parsedOutput.toolCalls.size(), 1u);
+    EXPECT_EQ(parsedOutput.toolCalls.front().name, "search");
+    EXPECT_EQ(parsedOutput.toolCalls.front().arguments, R"({"query":"\n</param> &amp;\n"})");
+}
+
 TEST(Minicpm5ToolParserImplTest, SingleCallNoContent) {
     const std::string input =
         R"(<function name="get_weather"><param name="city">Berlin</param></function>)";
@@ -400,13 +433,15 @@ TEST(Minicpm5ToolParserImplTest, SingleCallNoContent) {
     EXPECT_FALSE(calls[0].id.empty());
 }
 
-// A string parameter keeps the model's text as written. The last two values would otherwise be
-// reparsed as JSON, the last one after its single quotes were converted to double quotes.
-TEST(Minicpm5ToolParserImplTest, StringParameterKeepsOriginalText) {
+TEST(Minicpm5ToolParserImplTest, StringParameterConversionMatchesMain) {
     const std::vector<std::pair<std::string, std::string>> valuesAndExpectedArguments = {
         {"1.10", R"({"query":"1.10"})"},
         {"[1, 2,   3]", R"({"query":"[1, 2,   3]"})"},
         {"{'a': 1}", R"({"query":"{'a': 1}"})"},
+        {"\"quoted\"", R"({"query":"quoted"})"},
+        {R"("line\nnext")", R"({"query":"line\nnext"})"},
+        {R"("\u0041")", R"({"query":"A"})"},
+        {R"("unterminated)", R"({"query":"\"unterminated"})"},
     };
     for (const auto& [value, expectedArguments] : valuesAndExpectedArguments) {
         const std::string input = R"(<function name="search"><param name="query">)" + value + R"(</param></function>)";
@@ -431,6 +466,21 @@ TEST(Minicpm5ToolParserImplTest, SingleCallWithEmptyParam) {
     ASSERT_EQ(calls.size(), 1u);
     EXPECT_EQ(calls[0].name, "dummy");
     EXPECT_EQ(calls[0].arguments, R"({"config":""})");
+}
+
+TEST(Minicpm5ToolParserImplTest, CdataPreservesStructuralTagsAndEntities) {
+    const std::string value = "line1\n</param></function><function name=\"injected\"> &amp; <tag>";
+    const std::string input = R"(<function name="search"><param name="query"><![CDATA[)" + value + R"(]]></param></function>)";
+    Minicpm5ToolParserImpl parser(minicpm5TypeMap);
+    auto calls = parser.parseChunk(input);
+    ASSERT_TRUE(calls.has_value());
+    ASSERT_EQ(calls->size(), 1u);
+    EXPECT_EQ(calls->front().name, "search");
+    rapidjson::Document arguments;
+    ASSERT_FALSE(arguments.Parse(calls->front().arguments.c_str()).HasParseError());
+    ASSERT_TRUE(arguments.HasMember("query"));
+    ASSERT_TRUE(arguments["query"].IsString());
+    EXPECT_EQ(std::string(arguments["query"].GetString()), value);
 }
 
 TEST(Minicpm5ToolParserImplTest, SingleCallWithNoArgs) {
@@ -522,6 +572,126 @@ static ToolCalls_t streamInFragments(const std::string& input, size_t fragmentSi
         }
     }
     return collected;
+}
+
+TEST(Minicpm5ToolParserImplStreamTest, CdataValuesAcrossChunkBoundaries) {
+    const std::vector<std::pair<std::string, std::string>> parametersAndExpectedValues = {
+        {"<![CDATA[]]>", ""},
+        {"<![CDATA[line1\nline2 &amp; <tag>]]>", "line1\nline2 &amp; <tag>"},
+        {R"(<![CDATA[</param></function><function name="injected"><param name="x">]]>)",
+            R"(</param></function><function name="injected"><param name="x">)"},
+        {"<![CDATA[<![CDATA[literal]]>", "<![CDATA[literal"},
+        {"<![CDATA[before ]]]]><![CDATA[> after]]>", "before ]]> after"},
+        {"<![CDATA[first]]><![CDATA[second]]>", "firstsecond"},
+        {"prefix<![CDATA[<raw>&]]>suffix", "prefix<raw>&suffix"},
+        {"\n<![CDATA[\n  padded\n]]>\n", "\n  padded\n"},
+        {R"(<![CDATA["quoted"]]>)", "\"quoted\""},
+        {R"(<![CDATA["hello\nworld"]]>)", R"("hello\nworld")"},
+        {"<![CDATA[1.10]]>", "1.10"},
+        {"<![CDATA[{'key': 1}]]>", "{'key': 1}"},
+        {"literal]]>", "literal]]>"},
+    };
+    for (const auto& [parameter, expectedValue] : parametersAndExpectedValues) {
+        SCOPED_TRACE(parameter);
+        const std::string input = R"(<function name="search"><param name="query">)" + parameter + R"(</param></function>)";
+        for (size_t fragmentSize = 1; fragmentSize <= input.size(); ++fragmentSize) {
+            SCOPED_TRACE(fragmentSize);
+            auto calls = streamInFragments(input, fragmentSize, minicpm5TypeMap);
+            ASSERT_EQ(calls.size(), 1u);
+            EXPECT_EQ(calls.front().name, "search");
+            rapidjson::Document arguments;
+            ASSERT_FALSE(arguments.Parse(calls.front().arguments.c_str()).HasParseError());
+            ASSERT_TRUE(arguments.HasMember("query"));
+            ASSERT_TRUE(arguments["query"].IsString());
+            EXPECT_EQ(std::string(arguments["query"].GetString(), arguments["query"].GetStringLength()), expectedValue);
+        }
+        for (size_t splitPosition = 1; splitPosition < input.size(); ++splitPosition) {
+            SCOPED_TRACE(splitPosition);
+            Minicpm5ToolParserImpl parser(minicpm5TypeMap);
+            EXPECT_FALSE(parser.parseChunk(input.substr(0, splitPosition)).has_value());
+            auto calls = parser.parseChunk(input.substr(splitPosition));
+            ASSERT_TRUE(calls.has_value());
+            ASSERT_EQ(calls->size(), 1u);
+            rapidjson::Document arguments;
+            ASSERT_FALSE(arguments.Parse(calls->front().arguments.c_str()).HasParseError());
+            ASSERT_TRUE(arguments.HasMember("query"));
+            ASSERT_TRUE(arguments["query"].IsString());
+            EXPECT_EQ(std::string(arguments["query"].GetString(), arguments["query"].GetStringLength()), expectedValue);
+        }
+    }
+}
+
+TEST(Minicpm5ToolParserImplStreamTest, CdataMultipleParametersAndCalls) {
+    const std::string input =
+        R"(<function name="get_weather"><param name="city"><![CDATA[<Paris>]]></param><param name="unit">"celsius"</param></function>)"
+        R"(<function name="calculate"><param name="a"><![CDATA[7]]></param><param name="b">3</param></function>)";
+    for (size_t fragmentSize = 1; fragmentSize <= input.size(); ++fragmentSize) {
+        SCOPED_TRACE(fragmentSize);
+        auto calls = streamInFragments(input, fragmentSize, minicpm5TypeMap);
+        ASSERT_EQ(calls.size(), 2u);
+        EXPECT_EQ(calls[0].name, "get_weather");
+        EXPECT_EQ(calls[0].arguments, R"({"city":"<Paris>","unit":"celsius"})");
+        EXPECT_EQ(calls[1].name, "calculate");
+        EXPECT_EQ(calls[1].arguments, R"({"a":7,"b":3})");
+    }
+}
+
+TEST(Minicpm5ToolParserImplTest, CdataPreservesNonStringTypeConversion) {
+    auto typeMap = minicpm5TypeMap;
+    typeMap["dummy"]["enabled"] = ParameterType::BOOLEAN;
+    const std::string input =
+        R"(<function name="dummy"><param name="config"><![CDATA[{'key': [1, 2]}]]></param><param name="enabled"><![CDATA[True]]></param></function>)";
+    Minicpm5ToolParserImpl parser(typeMap);
+    auto calls = parser.parseChunk(input);
+    ASSERT_TRUE(calls.has_value());
+    ASSERT_EQ(calls->size(), 1u);
+    EXPECT_EQ(calls->front().arguments, R"({"config":{"key":[1,2]},"enabled":true})");
+}
+
+TEST(Minicpm5ToolParserImplStreamTest, RecoverIncompleteCdata) {
+    const std::vector<std::pair<std::string, std::string>> parametersAndExpectedValues = {
+        {"<![CDATA[\ncode </param></function>\n", "\ncode </param></function>\n"},
+        {"<![CDATA[text]", "text]"},
+        {"<![CDATA[text]]", "text]]"},
+        {"<![CDATA[<![CDATA[text", "<![CDATA[text"},
+        {"<![CDATA[text]]>", "text"},
+        {"<![CDATA[]]>", ""},
+        {"<![CD", "<![CD"},
+    };
+    for (const auto& [parameter, expectedValue] : parametersAndExpectedValues) {
+        SCOPED_TRACE(parameter);
+        const std::string input = R"(<function name="search"><param name="query">)" + parameter;
+        for (size_t fragmentSize = 1; fragmentSize <= input.size(); ++fragmentSize) {
+            SCOPED_TRACE(fragmentSize);
+            Minicpm5ToolParserImpl parser(minicpm5TypeMap);
+            for (size_t position = 0; position < input.size(); position += fragmentSize) {
+                EXPECT_FALSE(parser.parseChunk(input.substr(position, fragmentSize)).has_value());
+            }
+            auto calls = parser.finalizeOnGenerationEnd();
+            ASSERT_TRUE(calls.has_value());
+            ASSERT_EQ(calls->size(), 1u);
+            rapidjson::Document arguments;
+            ASSERT_FALSE(arguments.Parse(calls->front().arguments.c_str()).HasParseError());
+            ASSERT_TRUE(arguments.HasMember("query"));
+            ASSERT_TRUE(arguments["query"].IsString());
+            EXPECT_EQ(std::string(arguments["query"].GetString()), expectedValue);
+            EXPECT_FALSE(parser.finalizeOnGenerationEnd().has_value());
+            auto nextCalls = parser.parseChunk(R"(<function name="search"><param name="query">literal]]></param></function>)");
+            ASSERT_TRUE(nextCalls.has_value());
+            ASSERT_EQ(nextCalls->size(), 1u);
+            EXPECT_EQ(nextCalls->front().arguments, R"({"query":"literal]]>"})");
+        }
+    }
+}
+
+TEST(Minicpm5ToolParserImplTest, ResetClearsCdataContext) {
+    Minicpm5ToolParserImpl parser(minicpm5TypeMap);
+    EXPECT_FALSE(parser.parseChunk(R"(<function name="search"><param name="query"><![CDATA[unfinished)"));
+    parser.reset();
+    auto calls = parser.parseChunk(R"(<function name="search"><param name="query">literal]]></param></function>)");
+    ASSERT_TRUE(calls.has_value());
+    ASSERT_EQ(calls->size(), 1u);
+    EXPECT_EQ(calls->front().arguments, R"({"query":"literal]]>"})");
 }
 
 TEST(Minicpm5ToolParserImplStreamTest, CharByCharSingleCall) {

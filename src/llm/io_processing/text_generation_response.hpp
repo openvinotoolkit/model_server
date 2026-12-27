@@ -29,7 +29,13 @@ struct UnaryChoiceLogprobs {
     std::vector<float> logProbs;
 };
 
-struct TextGenerationResponse {
+struct CompletionResponse {
+    std::vector<std::vector<Delta>> choices;
+    std::vector<ov::genai::GenerationFinishReason> finishReasons;
+    std::vector<UnaryChoiceLogprobs> logprobs;
+};
+
+struct ConversationResponse {
     std::vector<std::vector<Delta>> choices;
     std::vector<ov::genai::GenerationFinishReason> finishReasons;
     std::vector<UnaryChoiceLogprobs> logprobs;
