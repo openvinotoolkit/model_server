@@ -66,8 +66,8 @@ The composer defaults to `openvino/model_server:weekly` and pulls the current ve
 
 ```bash
 mkdir -p ${HOME}/models
-curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.bin -o ${HOME}/models/resnet50.bin
-curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.xml -o ${HOME}/models/resnet50.xml
+curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.bin -o ${HOME}/models/resnet50/resnet50.bin
+curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.xml -o ${HOME}/models/resnet50/resnet50.xml
 docker run -u $(id -u) -v ${HOME}/models:/models -p 9000:9000 openvino/model_server:latest \
 --model_name resnet --model_path /models/resnet50.xml --batch_size 1 \
 --mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" --color_format "RGB:BGR" --port 9000

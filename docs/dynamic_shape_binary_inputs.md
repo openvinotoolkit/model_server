@@ -13,8 +13,8 @@ Learn more about the [binary inputs](binary_input.md) feature.
 Download the model files and store them in the `models` directory
 ```bash
 mkdir -p ${HOME}/models
-curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.bin -o ${HOME}/models/resnet50.bin
-curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.xml -o ${HOME}/models/resnet50.xml
+curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.bin -o ${HOME}/models/resnet50/resnet50.bin
+curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.xml -o ${HOME}/models/resnet50/resnet50.xml
 ```
 
 #### Pull the Latest Model Server Image from Docker Hub
