@@ -91,7 +91,7 @@ function Remove-EnvironmentVariableIfMatches {
     }
 
     $matches = $false
-    if ($Name -eq 'OVMS_DIR' -or $Name -eq 'PYTHONHOME' -or $Name -eq 'ESPEAK_DATA_PATH') {
+    if ($Name -eq 'OVMS_DIR' -or $Name -eq 'PYTHONHOME' -or $Name -eq 'ESPEAK_DATA_PATH' -or $Name -eq 'OVMS_MODEL_REPOSITORY_PATH') {
         $normalizedCurrent = [System.IO.Path]::GetFullPath($currentValue).TrimEnd('\')
         $normalizedTarget = [System.IO.Path]::GetFullPath($TargetValue).TrimEnd('\')
         $matches = $normalizedCurrent.Equals($normalizedTarget, [System.StringComparison]::OrdinalIgnoreCase)
@@ -151,6 +151,13 @@ Invoke-CleanupStep -Name "Clear OVMS environment variables" -Action {
         Remove-EnvironmentVariableIfMatches -Name 'OVMS_DIR' -TargetValue $installDirFull -Scope $scope
         Remove-EnvironmentVariableIfMatches -Name 'PYTHONHOME' -TargetValue $pythonHome -Scope $scope
         Remove-EnvironmentVariableIfMatches -Name 'ESPEAK_DATA_PATH' -TargetValue $espeakData -Scope $scope
+        # OVMSInstaller.iss's PersistModelRepositoryPath persists this via `setx` (User scope)
+        # on every install but nothing previously reversed it, leaking the value into any
+        # later process on the same machine (e.g. unrelated CI test runs). Only clear it when
+        # it still points at the model repository configured for *this* installation.
+        if ($script:ModelRepositoryPath) {
+            Remove-EnvironmentVariableIfMatches -Name 'OVMS_MODEL_REPOSITORY_PATH' -TargetValue $script:ModelRepositoryPath -Scope $scope
+        }
     }
 }
 
