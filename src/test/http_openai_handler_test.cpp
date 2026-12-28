@@ -1611,6 +1611,93 @@ TEST_F(HttpOpenAIHandlerParsingTest, textStreamerKeepsLogprobsWithDelayedTokens)
     }
 }
 
+class SplitUtf8TextStreamerTest : public HttpOpenAIHandlerParsingTest {
+protected:
+    const std::string grinningFace = "\xf0\x9f\x98\x80";      // 😀 (U+1F600)
+    const std::string replacementCharacter = "\xef\xbf\xbd";  // � (U+FFFD), used for incomplete UTF-8. NOLINT(readability/utf8)
+    static constexpr int64_t prefixTokenId = 51;              // GPT-2 token for "T".
+    static constexpr float tokenLogprob = -0.5f;
+    std::vector<int64_t> group;
+    std::vector<ovms::ContentDelta> chunks;
+    std::unique_ptr<ovms::OVMSTextStreamer> streamer;
+
+    void SetUp() override {
+        const auto& vocab = tokenizer->get_vocab_vector();
+        for (const char byte : grinningFace) {
+            const auto token = std::find(vocab.begin(), vocab.end(), std::string(1, byte));
+            ASSERT_NE(token, vocab.end());
+            group.push_back(static_cast<int64_t>(token - vocab.begin()));
+        }
+        ASSERT_EQ(tokenizer->decode(group), grinningFace);
+        for (size_t i = 1; i < group.size(); ++i) {
+            const std::vector<int64_t> prefix(group.begin(), group.begin() + i);
+            ASSERT_TRUE(tokenizer->decode(prefix).ends_with(replacementCharacter));
+        }
+        ASSERT_EQ(tokenizer->decode(std::vector<int64_t>{prefixTokenId}), "T");
+        streamer = std::make_unique<ovms::OVMSTextStreamer>(*tokenizer, nullptr, false, [&](ovms::Delta delta, bool) {
+                if (auto* content = std::get_if<ovms::ContentDelta>(&delta))
+                    chunks.push_back(std::move(*content));
+                return ov::genai::StreamingStatus::RUNNING; }, ov::AnyMap{});
+    }
+
+    void expectGroupLogprobs(const ovms::ContentDelta& chunk, size_t groupStart, size_t groupOffset) {
+        ASSERT_EQ(chunk.logprobs.size(), group.size() + groupStart);
+        std::string recovered;
+        for (size_t i = 0; i < group.size(); ++i) {
+            const auto& entry = chunk.logprobs[groupStart + i];
+            EXPECT_EQ(entry.tokenId, group[i]);
+            EXPECT_FLOAT_EQ(entry.logprob, tokenLogprob);
+            EXPECT_EQ(entry.byteOffset, groupOffset);
+            ASSERT_TRUE(entry.bytes.has_value());
+            recovered += *entry.bytes;
+            EXPECT_EQ(*entry.bytes, std::string(1, grinningFace[i]));
+        }
+        EXPECT_EQ(recovered, grinningFace);
+    }
+};
+
+TEST_F(SplitUtf8TextStreamerTest, RecoversBytesDuringDelayedWrite) {
+    // "T" followed by the character's byte tokens.
+    std::vector<int64_t> ids{prefixTokenId};
+    ids.insert(ids.end(), group.begin(), group.end());
+    ASSERT_EQ(streamer->write(ids, std::vector<float>(ids.size(), tokenLogprob)), ov::genai::StreamingStatus::RUNNING);
+    // The delay-selected position is inside the incomplete character, so nothing is emitted.
+    ASSERT_TRUE(chunks.empty());
+
+    // The three-token delay counts the character's final byte token. Two more writes
+    // move the selected position to that token, allowing "T" and the character to flush.
+    const std::vector<int64_t> trailingIds{prefixTokenId, prefixTokenId};
+    ASSERT_EQ(streamer->write(trailingIds, std::vector<float>(trailingIds.size(), tokenLogprob)), ov::genai::StreamingStatus::RUNNING);
+    ASSERT_EQ(chunks.size(), 1);
+    EXPECT_EQ(chunks.front().text, "T" + grinningFace);
+    ASSERT_FALSE(chunks.front().logprobs.empty());
+    EXPECT_EQ(chunks.front().logprobs.front().byteOffset, 0);
+    expectGroupLogprobs(chunks.front(), 1, 1);
+
+    // The two trailing "T" tokens are still unprinted; end() emits them separately.
+    streamer->end();
+    ASSERT_EQ(chunks.size(), 3);
+    EXPECT_EQ(chunks[1].text, "T");
+    EXPECT_EQ(chunks[2].text, "T");
+}
+
+TEST_F(SplitUtf8TextStreamerTest, RecoversBytesDuringEnd) {
+    // With no trailing tokens, "T" and the character stay buffered until end().
+    std::vector<int64_t> ids{prefixTokenId};
+    ids.insert(ids.end(), group.begin(), group.end());
+    ASSERT_EQ(streamer->write(ids, std::vector<float>(ids.size(), tokenLogprob)), ov::genai::StreamingStatus::RUNNING);
+    ASSERT_TRUE(chunks.empty());
+    streamer->end();
+
+    // end() emits the prefix and character as separate chunks.
+    ASSERT_EQ(chunks.size(), 2);
+    EXPECT_EQ(chunks.front().text, "T");
+    ASSERT_EQ(chunks.front().logprobs.size(), 1);
+    EXPECT_EQ(chunks.front().logprobs.front().byteOffset, 0);
+    EXPECT_EQ(chunks.back().text, grinningFace);
+    expectGroupLogprobs(chunks.back(), 0, 0);
+}
+
 TEST_F(HttpOpenAIHandlerParsingTest, textStreamerEmitsLogprobsOfTokensWithoutText) {
     const auto tensor = tokenizer->encode("Alpha beta gamma delta", ov::genai::add_special_tokens(false)).input_ids;
     std::vector<int64_t> ids(tensor.data<int64_t>(), tensor.data<int64_t>() + tensor.get_size());
