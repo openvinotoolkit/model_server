@@ -157,4 +157,5 @@ message LLMCalculatorOptions {
     }
 
     optional VisionInputOptions input_vision = 27;
+    optional string offload_moe_ratio = 28;
 }

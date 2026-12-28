@@ -18,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <mutex>
+#include <sstream>
 #include <stdexcept>
 
 #include "../logging.hpp"
@@ -82,6 +83,20 @@ LLMMetricReporter::LLMMetricReporter(const MetricConfig* config, MetricRegistry*
     addSeries(*this, gaugeFamilies, labels, GAUGE_REGISTRATIONS);
     addSeries(*this, counterFamilies, labels, COUNTER_REGISTRATIONS);
     addSeries(*this, histogramFamilies, labels, HISTOGRAM_REGISTRATIONS);
+
+    if (llm_calculator_logger->should_log(spdlog::level::debug)) {
+        std::ostringstream metricFamilies;
+        const auto& availableMetrics = MetricConfig::getLLMMetricFamilies();
+        for (size_t index = 0; index < availableMetrics.size(); ++index) {
+            if (index > 0) {
+                metricFamilies << ", ";
+            }
+            metricFamilies << availableMetrics[index];
+        }
+        SPDLOG_LOGGER_DEBUG(llm_calculator_logger,
+            "LLMCalculator [Graph: {}, Node: {}] Available metric families (select with --metrics_list or {}): {}",
+            graphName, nodeName, ALL_LLM_METRICS_PRESET, metricFamilies.str());
+    }
 
     pipelineMetricsOwnership = &registry->getPipelineMetricsOwnership(graphName, nodeName);
     std::lock_guard<std::mutex> lock(pipelineMetricsOwnership->mutex);

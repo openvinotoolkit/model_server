@@ -62,6 +62,8 @@ namespace ovms {
 //                        active phase (REASONING for reasoning parsers; TOOL_CALLS_* for tool
 //                        parsers). The parser's internal state machine relies on special-token
 //                        strings being visible in the decoded text during that phase.
+//                        A tool parser's flag also applies to the REASONING phase, since its
+//                        start tag may be decoded together with the reasoning end tag.
 //
 //   Parsers that detect phase boundaries via token IDs only (Llama3, Hermes3, Phi4, Mistral,
 //   Qwen3, Qwen3Coder) leave this flag false — the proactive token-ID switch in OVMSTextStreamer

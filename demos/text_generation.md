@@ -15,4 +15,5 @@ Speculative decoding <ovms_demos_continuous_batching_speculative_decoding>
 LLM on NPU <ovms_demos_llm_npu>
 Scaling on multi CPU and GPU <ovms_demos_continuous_batching_scaling>
 Loading models in GGUF <ovms_demos_gguf>
+Offloading MOE experts to disk <ovms_demos_continuous_batching_offload_moe>
 ```

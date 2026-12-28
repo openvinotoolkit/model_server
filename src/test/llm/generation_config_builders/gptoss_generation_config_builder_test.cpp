@@ -181,10 +181,11 @@ after-end-pipe ::= "" | "<" after-open | [^<>] body
 )";
 
 // Each tool can be called with its recipient right after the role, or after a commentary or analysis channel.
-std::vector<std::string> toolCallMessages(const OpenAIRequest& request) {
+std::vector<std::string> toolCallMessages(const ToolGuidanceInput& input) {
     std::vector<std::string> calls;
-    for (const auto& [name, schema] : request.toolNameSchemaMap) {
-        const std::string arguments = R"({"type":"json_schema","json_schema":)" + schema.stringRepr + "}";
+    for (const auto& tool : input.tools) {
+        const std::string name(tool.name);
+        const std::string arguments = R"({"type":"json_schema","json_schema":)" + std::string(tool.parametersSchema) + "}";
         calls.push_back(tag("<|start|>assistant to=functions." + name,
             inOrder({regex(R"(([ \t]+<\|channel\|>(commentary|analysis)([ \t]+json)?[ \t]*|[ \t]*)(<\|constrain\|>json)?<\|message\|>)"), arguments}),
             "<|call|>"));
@@ -197,8 +198,8 @@ std::vector<std::string> toolCallMessages(const OpenAIRequest& request) {
     return calls;
 }
 
-std::string fragment(Step step, const OpenAIRequest& request) {
-    const std::vector<std::string> toolCalls = toolCallMessages(request);
+std::string fragment(Step step, const ToolGuidanceInput& input) {
+    const std::vector<std::string> toolCalls = toolCallMessages(input);
     switch (step) {
     case Step::ToolCall:
         return oneOf(toolCalls);
@@ -227,7 +228,7 @@ std::string fragment(Step step, const OpenAIRequest& request) {
     return {};
 }
 
-std::string expectedGrammarJson(const std::vector<Path>& paths, const OpenAIRequest& request) {
+std::string expectedGrammarJson(const std::vector<Path>& paths, const ToolGuidanceInput& input) {
     if (paths.empty()) {
         return {};
     }
@@ -235,7 +236,7 @@ std::string expectedGrammarJson(const std::vector<Path>& paths, const OpenAIRequ
     for (const auto& path : paths) {
         std::vector<std::string> steps;
         for (const Step step : path) {
-            steps.push_back(fragment(step, request));
+            steps.push_back(fragment(step, input));
         }
         alternatives.push_back(inOrder(steps));
     }
@@ -277,17 +278,17 @@ std::unique_ptr<ov::genai::Tokenizer> GptOssGrammarValidationTest::tokenizer;
 TEST_P(GptOssToolGuidanceConfigTest, BuildsExpectedGrammarForInput) {
     const auto& testCase = GetParam();
     SCOPED_TRACE(testCase.name);
-    const OpenAIRequest request = makeToolGuidanceRequest(testCase.input);
+    const ConversationRequest request = makeToolGuidanceConversation(testCase.input);
     const bool guidanceEnabled = testCase.input.serverGuidance == ServerGuidance::Enabled;
     GenerationConfigBuilder configBuilder{{}, "gptoss", guidanceEnabled, DecodingMethod::STANDARD};
-    configBuilder.configureStructuredGeneration(request, {}, "gptoss");
-    expectGrammarJson(configBuilder.getConfig(), expectedGrammarJson(testCase.expectedPaths, request));
+    configBuilder.configureStructuredGeneration(request.options.guidance, getChatTemplateEnableThinking(request.chatHistory), PreparedToolInputs::fromChatHistory(request.chatHistory, request.options.toolCalling), {}, "gptoss");
+    expectGrammarJson(configBuilder.getConfig(), expectedGrammarJson(testCase.expectedPaths, testCase.input));
 }
 
 TEST(GptOssGrammarFailureTest, ExplicitChoiceDoesNotFallBackWhenGrammarSetupFails) {
     const ToolGuidanceInput input{ToolChoiceMode::Required, ServerGuidance::Disabled, PromptState::NotApplicable,
         {{"echo", echoArgumentsSchema}}, {}};
-    const OpenAIRequest request = makeToolGuidanceRequest(input);
+    const ConversationRequest request = makeToolGuidanceConversation(input);
     const std::string unsupportedPrompt = "<|start|>assistant<|channel|>unsupported";
     const ModelGenerationContext generationContext{unsupportedPrompt, {}};
     GenerationConfigBuilder configBuilder{{}, "gptoss", false, DecodingMethod::STANDARD};
@@ -299,7 +300,7 @@ TEST(GptOssGrammarFailureTest, ExplicitChoiceDoesNotFallBackWhenGrammarSetupFail
 TEST(GptOssGrammarFailureTest, AutomaticChoiceFallsBackWhenGrammarSetupFails) {
     const ToolGuidanceInput input{ToolChoiceMode::Auto, ServerGuidance::Enabled, PromptState::NotApplicable,
         {{"echo", echoArgumentsSchema}}, {}};
-    const OpenAIRequest request = makeToolGuidanceRequest(input);
+    const ConversationRequest request = makeToolGuidanceConversation(input);
     const std::string unsupportedPrompt = "<|start|>assistant<|channel|>unsupported";
     const ModelGenerationContext generationContext{unsupportedPrompt, {}};
     GenerationConfigBuilder configBuilder{{}, "gptoss", true, DecodingMethod::STANDARD};
@@ -312,7 +313,7 @@ TEST(GptOssGrammarFailureTest, AutomaticChoiceFallsBackWhenGrammarSetupFails) {
 TEST_F(GptOssGrammarValidationTest, AutomaticChoiceFallsBackWhenToolSchemaIsUnsupported) {
     const ToolGuidanceInput input{ToolChoiceMode::Auto, ServerGuidance::Enabled, PromptState::NotApplicable,
         {{"echo", unsupportedTypeArgumentsSchema}}, {}};
-    const OpenAIRequest request = makeToolGuidanceRequest(input);
+    const ConversationRequest request = makeToolGuidanceConversation(input);
     GenerationConfigBuilder configBuilder{{}, "gptoss", true, DecodingMethod::STANDARD};
 
     EXPECT_NO_THROW(configBuilder.build(request, {}, "gptoss", *tokenizer));
@@ -327,7 +328,7 @@ TEST_F(GptOssGrammarValidationTest, ExplicitChoicesRejectUnsupportedToolSchema) 
             {{"echo", unsupportedTypeArgumentsSchema}}, "echo"},
     };
     for (const auto& input : inputs) {
-        const OpenAIRequest request = makeToolGuidanceRequest(input);
+        const ConversationRequest request = makeToolGuidanceConversation(input);
         GenerationConfigBuilder configBuilder{{}, "gptoss", false, DecodingMethod::STANDARD};
 
         EXPECT_THROW(configBuilder.build(request, {}, "gptoss", *tokenizer), std::invalid_argument);

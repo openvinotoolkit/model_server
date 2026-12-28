@@ -42,7 +42,7 @@ pipeline {
               env
               """
               echo shortCommit
-              build job: "ovmsc/redhat/redhat-ovms-recompile-main", parameters: [[$class: 'StringParameterValue', name: 'OVMSCCOMMIT', value: shortCommit]]
+              build job: "ovmsc/redhat/redhat9-ovms-recompile-main", parameters: [[$class: 'StringParameterValue', name: 'OVMSCCOMMIT', value: shortCommit]]
           }    
         }
 

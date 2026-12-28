@@ -16,21 +16,25 @@
 
 from tests.functional.constants.os_type import OsType
 
-REDHAT_MINIMAL_BASE_IMAGE = "registry.access.redhat.com/ubi9/ubi-minimal:9.7"
-REDHAT_COMMON_BASE_IMAGE = "registry.access.redhat.com/ubi9/ubi:9.7"
+REDHAT_9_MINIMAL_BASE_IMAGE = "registry.access.redhat.com/ubi9/ubi-minimal:9.9"
+REDHAT_9_BASE_IMAGE = "registry.access.redhat.com/ubi9/ubi:9.9"
+REDHAT_10_MINIMAL_BASE_IMAGE = "registry.access.redhat.com/ubi10/ubi-minimal:10.3"
+REDHAT_10_BASE_IMAGE = "registry.access.redhat.com/ubi10/ubi:10.3"
 UBUNTU_22_BASE_IMAGE = "ubuntu:22.04"
 UBUNTU_24_BASE_IMAGE = "ubuntu:24.04"
 UBUNTU_26_BASE_IMAGE = "ubuntu:26.04"
 
 os_type_to_base_image = {
-    OsType.Redhat: REDHAT_COMMON_BASE_IMAGE,
+    OsType.Redhat9: REDHAT_9_BASE_IMAGE,
+    OsType.Redhat10: REDHAT_10_BASE_IMAGE,
     OsType.Ubuntu22: UBUNTU_22_BASE_IMAGE,
     OsType.Ubuntu24: UBUNTU_24_BASE_IMAGE,
     OsType.Ubuntu26: UBUNTU_26_BASE_IMAGE,
 }
 
 os_type_to_base_image_binary_docker = {
-    OsType.Redhat: REDHAT_COMMON_BASE_IMAGE,
+    OsType.Redhat9: REDHAT_9_BASE_IMAGE,
+    OsType.Redhat10: REDHAT_10_BASE_IMAGE,
     OsType.Ubuntu22: UBUNTU_22_BASE_IMAGE,
     OsType.Ubuntu24: UBUNTU_24_BASE_IMAGE,
     OsType.Ubuntu26: UBUNTU_26_BASE_IMAGE,

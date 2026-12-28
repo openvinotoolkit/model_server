@@ -21,9 +21,17 @@ pip install openai
 ```
 
 ## Speech generation
-Kokoro is the primary example in this demo, but SpeechT5 remains supported for existing deployments.
 
-For Kokoro-based requests, the `language` field controls which OpenVINO GenAI phonemization path is used. The currently supported values are `en-us`, `en-gb`, `es`, `fr-fr`, `it`, `pt-br`, and `hi`. If `language` is omitted, OVMS defaults to `en-us`.
+Supported models and variants:
+
+- **Kokoro** - primary example in this demo; uses predefined speaker embeddings from the model's `voices/` directory.
+- **Qwen3 TTS CustomVoice** - selects a model-defined speaker with `voice` and optionally accepts `instructions` to guide delivery.
+- **Qwen3 TTS VoiceDesign** - creates a voice from `instructions`; no `voice` is required.
+
+SpeechT5 remains supported for existing deployments.
+
+Supported languages are model specific; check the model card of the deployed model.
+
 ### Model preparation
 This demo uses the official OpenVINO model [OpenVINO/Kokoro-82M-int8-ov](https://huggingface.co/OpenVINO/Kokoro-82M-int8-ov) available on HuggingFace.
 The model can be pulled directly by OVMS without any conversion step.
@@ -35,93 +43,188 @@ See the [T2s calculator documentation](../../docs/speech_generation/reference.md
 
 ### Deployment
 
+Select the model to deploy.
+
+::::{tab-set}
+:::{tab-item} Kokoro
+:sync: Kokoro
 **Deploying with Docker**
-
 ```bash
 mkdir -p ${HOME}/models
-docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/models:rw openvino/model_server:latest --rest_port 8000 --source_model OpenVINO/Kokoro-82M-int8-ov --model_repository_path /models --model_name Kokoro-82M-int8-ov --target_device CPU
-```
-
-**Deploying with Docker on NPU**
-
-```bash
-mkdir -p ${HOME}/models
-docker run -d --rm --device /dev/accel --group-add=$(stat -c "%g" /dev/dri/render* | head -n 1) -u $(id -u):$(id -g) -p 8000:8000 -v ${HOME}/models:/models:rw openvino/model_server:latest-gpu --rest_port 8000 --source_model OpenVINO/Kokoro-82M-int8-ov --model_repository_path /models --model_name Kokoro-82M-int8-ov --target_device NPU
+docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
+  -v ${HOME}/models:/models:rw openvino/model_server:latest \
+  --rest_port 8000 \
+  --source_model OpenVINO/Kokoro-82M-int8-ov \
+  --model_repository_path /models \
+  --model_name Kokoro-82M-int8-ov \
+  --target_device CPU
 ```
 
 **Deploying on Bare Metal**
-
 ```bat
 mkdir c:\models
 ovms --rest_port 8000 --source_model OpenVINO/Kokoro-82M-int8-ov --model_repository_path c:\models --model_name Kokoro-82M-int8-ov --target_device CPU
 ```
+:::
+:::{tab-item} Qwen3 TTS VoiceDesign
+:sync: Qwen3 TTS VoiceDesign
+> **Note:** A preconverted Qwen3 TTS model is not yet available in the [OpenVINO HuggingFace organization](https://huggingface.co/OpenVINO). Until it is published, export the model with `export_model.py`, which requires Python 3.10 or higher. The same command exports `CustomVoice` variants, for example `Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice`.
 
-### Request Generation 
+```text
+curl https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/export_models/export_model.py -o export_model.py
+pip install -r https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/export_models/requirements.txt
+```
 
-:::{dropdown} **Unary call with curl**
+**Exporting on Linux**
+```text
+mkdir -p ${HOME}/models
+python export_model.py text2speech --source_model Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign --model_type qwen3_tts --weight-format fp16 --model_name qwen3-tts-voicedesign --model_repository_path ${HOME}/models
+```
 
+**Exporting on Windows**
+```text
+mkdir c:\models
+python export_model.py text2speech --source_model Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign --model_type qwen3_tts --weight-format fp16 --model_name qwen3-tts-voicedesign --model_repository_path c:\models
+```
 
-```bash
-curl http://localhost:8000/v1/audio/speech -H "Content-Type: application/json" -d "{\"model\": \"Kokoro-82M-int8-ov\", \"voice\": \"af_alloy\", \"input\": \"The quick brown fox jumped over the lazy dog\"}" -o speech.wav
+**Deploying with Docker**
+```text
+docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
+  -v ${HOME}/models:/models:rw openvino/model_server:latest \
+  --rest_port 8000 \
+  --model_path /models/qwen3-tts-voicedesign \
+  --model_name qwen3-tts-voicedesign
+```
+
+**Deploying on Bare Metal**
+```text
+ovms --rest_port 8000 --model_path c:\models\qwen3-tts-voicedesign --model_name qwen3-tts-voicedesign
 ```
 :::
+::::
 
-:::{dropdown} **Unary call with OpenAI python library**
+For deployment on NPU, add `--device /dev/accel --group-add=$(stat -c "%g" /dev/dri/render* | head -n 1)` to the Docker command, use the `openvino/model_server:latest-gpu` image, and set `--target_device NPU`.
 
+### Request Generation
+
+Select the model to show the matching request examples:
+
+::::{tab-set}
+:::{tab-item} Kokoro
+:sync: Kokoro
+**cURL**
+```bash
+curl http://localhost:8000/v1/audio/speech \
+  -o speech.wav \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "Kokoro-82M-int8-ov",
+    "voice": "af_alloy",
+    "input": "The quick brown fox jumped over the lazy dog."
+  }'
+```
+
+**OpenAI Python client**
 ```python
-from pathlib import Path
 from openai import OpenAI
 
-prompt = "The quick brown fox jumped over the lazy dog"
-filename = "speech.wav"
-url="http://localhost:8000/v1"
-
-
-speech_file_path = Path(__file__).parent / "speech.wav"
-client = OpenAI(base_url=url, api_key="not_used")
-
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="not_used")
 with client.audio.speech.with_streaming_response.create(
-  model="Kokoro-82M-int8-ov",
-  voice="af_alloy",
-  input=prompt
+    model="Kokoro-82M-int8-ov",
+    voice="af_alloy",
+    input="The quick brown fox jumped over the lazy dog.",
 ) as response:
-  response.stream_to_file(speech_file_path)
-
-
-print("Generation finished")
+    response.stream_to_file("speech.wav")
 ```
 :::
+:::{tab-item} Qwen3 TTS VoiceDesign
+:sync: Qwen3 TTS VoiceDesign
+**cURL**
+```text
+curl http://localhost:8000/v1/audio/speech \
+  -o designed_voice.wav \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "qwen3-tts-voicedesign",
+    "instructions": "A calm, clear adult voice with a warm conversational tone.",
+    "input": "Welcome to OpenVINO Model Server."
+  }'
+```
 
-Play speech.wav file to check generated speech.
+**OpenAI Python client**
+```text
+from openai import OpenAI, omit
+
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="not_used")
+# The SDK requires voice; omit keeps it out of the request for VoiceDesign.
+with client.audio.speech.with_streaming_response.create(
+    model="qwen3-tts-voicedesign",
+    voice=omit,
+    instructions="A calm, clear adult voice with a warm conversational tone.",
+    input="Welcome to OpenVINO Model Server.",
+) as response:
+    response.stream_to_file("designed_voice.wav")
+```
+:::
+::::
+
+Play the generated audio file to verify the response.
 
 ## Benchmarking speech generation
 For synthetic and real-text benchmark examples, setup, and RTFx interpretation, see
 [Speech Generation](../benchmark/openai/README.md#speech-generation) in the benchmark guide.
 
 ## Transcription
-### Model preparation
-Many variances of Whisper models can be deployed in a single command by using pre-configured models from [OpenVINO HuggingFace organization](https://huggingface.co/collections/OpenVINO/speech-to-text) and used both for translations and transcriptions endpoints.
-In this demo we will use OpenVINO/whisper-large-v3-turbo-fp16-ov, which is a fine-tuned version of Whisper large-v3.
 
-:::{dropdown} **Deploying with Docker**
+### Model selection and deployment
+
+Preconverted speech-to-text models are available in the [OpenVINO speech-to-text model collection](https://huggingface.co/collections/OpenVINO/speech-to-text). The examples below use Whisper Large v3 Turbo and Qwen3 ASR.
+
+::::{tab-set}
+:::{tab-item} Whisper Large v3 Turbo
+:sync: whisper-large-v3-turbo-int8-ov
+**Deploying with Docker**
 ```bash
 mkdir -p ${HOME}/models
-# in case GPU is available
-export GPU_ARGS=$(if ls /dev/dri/render* >/dev/null 2>&1; then echo "--device /dev/dri --group-add $(stat -c '%g' /dev/dri/render* | head -n1)"; fi)
-
-docker run -d ${GPU_ARGS} -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/models:rw openvino/model_server:weekly --rest_port 8000 --source_model OpenVINO/whisper-large-v3-turbo-fp16-ov --model_name whisper-large-v3-turbo-fp16-ov --model_repository_path /models
+docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
+  -v ${HOME}/models:/models:rw openvino/model_server:weekly \
+  --rest_port 8000 \
+  --source_model OpenVINO/whisper-large-v3-turbo-int8-ov \
+  --model_name whisper-large-v3-turbo-int8-ov \
+  --model_repository_path /models
 ```
-:::
 
-:::{dropdown} **Deploying on Bare Metal**
-
-The same command can be used for CPU and GPU deployments. OVMS will auto-detect device settings when `--target_device` is not provided.
-
+**Deploying on Bare Metal**
 ```bat
 mkdir c:\models
-ovms --rest_port 8000 --source_model OpenVINO/whisper-large-v3-turbo-fp16-ov --model_name whisper-large-v3-turbo-fp16-ov --model_repository_path c:\models
+ovms --rest_port 8000 --source_model OpenVINO/whisper-large-v3-turbo-int8-ov --model_name whisper-large-v3-turbo-int8-ov --model_repository_path c:\models
 ```
 :::
+:::{tab-item} Qwen3 ASR
+:sync: qwen3-asr
+**Deploying with Docker**
+```text
+mkdir -p ${HOME}/models
+docker run -d -u $(id -u):$(id -g) --rm -p 8000:8000 \
+  -v ${HOME}/models:/models:rw openvino/model_server:weekly \
+  --rest_port 8000 \
+  --source_model <ovms_model> \
+  --model_name qwen3-asr \
+  --model_repository_path /models \
+  --task text_generation
+```
+
+**Deploying on Bare Metal**
+```text
+mkdir c:\models
+ovms --rest_port 8000 --source_model <ovms_model> --model_name qwen3-asr --model_repository_path c:\models --task text_generation
+```
+
+OVMS automatically selects `VLM_CB` for Qwen3 ASR on CPU and GPU. Add `--pipeline_type VLM_CB` to make that selection explicit.
+:::
+::::
+
+To use GPU in Docker, add `--device /dev/dri --group-add $(stat -c '%g' /dev/dri/render* | head -n1)` to the command.
 
 ### Readiness Check
 
@@ -137,56 +240,103 @@ Transcribe the speech.wav file generated in the [Speech generation](#speech-gene
 
 > **Note:** Streaming responses are supported for `audio/transcriptions`. `audio/translations` does not support streaming.
 
-:::{dropdown} **Unary call with cURL**
-
-
+::::{tab-set}
+:::{tab-item} Whisper Large v3 Turbo
+:sync: whisper-large-v3-turbo-int8-ov
+**Unary call with cURL**
 ```bash
-curl http://localhost:8000/v1/audio/transcriptions -H "Content-Type: multipart/form-data" -F file="@speech.wav" -F model="whisper-large-v3-turbo-fp16-ov" -F language="en"
+curl http://localhost:8000/v1/audio/transcriptions \
+  -F 'file=@speech.wav' \
+  -F 'model=whisper-large-v3-turbo-int8-ov' \
+  -F 'language=en'
 ```
+
+**Unary call with OpenAI Python client**
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="not_used")
+with open("speech.wav", "rb") as audio_file:
+    transcript = client.audio.transcriptions.create(
+        model="whisper-large-v3-turbo-int8-ov",
+        language="en",
+        file=audio_file,
+    )
+print(transcript.text)
+```
+
+**Streaming call with cURL**
+```bash
+curl -N http://localhost:8000/v1/audio/transcriptions \
+  -F 'file=@speech.wav' \
+  -F 'model=whisper-large-v3-turbo-int8-ov' \
+  -F 'language=en' \
+  -F 'stream=true'
+```
+
+**Sentence timestamps**
+```bash
+curl http://localhost:8000/v1/audio/transcriptions \
+  -F 'file=@speech.wav' \
+  -F 'model=whisper-large-v3-turbo-int8-ov' \
+  -F 'language=en' \
+  -F 'timestamp_granularities[]=segment'
+```
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="not_used")
+with open("speech.wav", "rb") as audio_file:
+    transcript = client.audio.transcriptions.create(
+        model="whisper-large-v3-turbo-int8-ov",
+        language="en",
+        response_format="verbose_json",
+        timestamp_granularities=["segment"],
+        file=audio_file,
+    )
+print(transcript.segments)
+```
+:::
+:::{tab-item} Qwen3 ASR
+:sync: qwen3-asr
+**Unary call with cURL**
+```text
+curl http://localhost:8000/v1/audio/transcriptions \
+  -F 'file=@speech.wav' \
+  -F 'model=qwen3-asr'
+```
+
+**Unary call with OpenAI Python client**
+```text
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="not_used")
+with open("speech.wav", "rb") as audio_file:
+    transcript = client.audio.transcriptions.create(
+        model="qwen3-asr",
+        file=audio_file,
+    )
+print(transcript.text)
+```
+
+**Streaming call with cURL**
+```text
+curl -N http://localhost:8000/v1/audio/transcriptions \
+  -F 'file=@speech.wav' \
+  -F 'model=qwen3-asr' \
+  -F 'stream=true'
+```
+
+Qwen3 ASR does not expose Whisper's `timestamp_granularities` fields through this endpoint.
+:::
+::::
+
+Example unary response:
 ```json
 {"text": " The quick brown fox jumped over the lazy dog."}
 ```
-:::
 
-:::{dropdown} **Unary call with python OpenAI library**
-
-```python
-from pathlib import Path
-from openai import OpenAI
-
-filename = "speech.wav"
-url="http://localhost:8000/v1"
-
-
-speech_file_path = Path(__file__).parent / filename
-client = OpenAI(base_url=url, api_key="not_used")
-
-audio_file = open(filename, "rb")
-transcript = client.audio.transcriptions.create(
-  model="whisper-large-v3-turbo-fp16-ov",
-  language="en",
-  file=audio_file
-)
-
-print(transcript.text)
-```
-```
-The quick brown fox jumped over the lazy dog.
-```
-:::
-
-:::{dropdown} **Streaming call with cURL**
-
-```bash
-curl -N http://localhost:8000/v1/audio/transcriptions \
-  -H "Content-Type: multipart/form-data" \
-  -F file="@speech.wav" \
-  -F model="whisper-large-v3-turbo-fp16-ov" \
-  -F language="en" \
-  -F stream="true"
-```
-
-Example streamed chunks (SSE format):
+Example streamed chunks:
 ```text
 data: {"type":"transcript.text.delta","delta":"The quick ","logprobs":[]}
 
@@ -194,76 +344,38 @@ data: {"type":"transcript.text.delta","delta":"brown fox ","logprobs":[]}
 
 data: {"type":"transcript.text.done","text":"The quick brown fox jumped over the lazy dog.","logprobs":[]}
 ```
-:::
 
-:::{dropdown} **Unary call with sentence timestamps**
+### Qwen3 ASR continuous batching
 
-
-```bash
-curl http://localhost:8000/v1/audio/transcriptions -H "Content-Type: multipart/form-data" -F file="@speech.wav" -F model="whisper-large-v3-turbo-fp16-ov" -F language="en" -F timestamp_granularities[]="segment"
-```
-```json
-{"text":" A quick brown fox jumped over the lazy dog","segments":[{"text":" A quick brown fox jumped over the lazy dog","start":0.0,"end":3.1399998664855957}]}
-```
-:::
-
-:::{dropdown} **Unary call with python OpenAI library with sentence timestamps**
-
-```python
-from pathlib import Path
-from openai import OpenAI
-
-filename = "speech.wav"
-url="http://localhost:8000/v1"
-
-
-speech_file_path = Path(__file__).parent / filename
-client = OpenAI(base_url=url, api_key="not_used")
-
-audio_file = open(filename, "rb")
-transcript = client.audio.transcriptions.create(
-  model="whisper-large-v3-turbo-fp16-ov",
-  language="en",
-  response_format="verbose_json",
-  timestamp_granularities=["segment"],
-  file=audio_file
-)
-
-print(transcript.text)
-print(transcript.segments)
-```
-```
- A quick brown fox jumped over the lazy dog
-[TranscriptionSegment(id=None, avg_logprob=None, compression_ratio=None, end=3.1399998664855957, no_speech_prob=None, seek=None, start=0.0, temperature=None, text=' A quick brown fox jumped over the lazy dog', tokens=None)]
-```
-:::
+`VLM_CB` is the default Qwen3 ASR pipeline on CPU and GPU. Whisper is usually the better choice for a small number of concurrent clients, while Qwen3 ASR continuous batching is intended for higher concurrency. This mode supports transcription but not the `/audio/translations` endpoint.
 
 ### Word timestamps
 If you need word-level timestamps support, export the model with `export_model.py` and enable this feature during export.
 
 > **Model preparation:** Python 3.10 or higher with pip is required to run `export_model.py`.
 
-Prepare export script and dependencies:
+Install the export dependencies:
 ```console
-curl https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/export_models/export_model.py -o export_model.py
 pip install -r https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/export_models/requirements.txt
 ```
 
-Export Speech-to-Text model with word timestamps enabled.
+Export to a dedicated directory so its generated `config.json` lists only the Whisper model.
 
 ::::{tab-set}
 :::{tab-item} Linux
 :sync: Linux
 ```bash
-mkdir -p ${HOME}/models
-python export_model.py speech2text --source_model openai/whisper-large-v3-turbo --weight-format fp16 --model_name whisper-large-v3-turbo-word-ts --config_file_path ${HOME}/models/config.json --model_repository_path ${HOME}/models --overwrite_models --enable_word_timestamps
+mkdir -p "${HOME}/models/whisper-word-timestamps"
+curl -fsSL https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/export_models/export_model.py -o export_model.py
+python export_model.py speech2text --source_model openai/whisper-large-v3-turbo --weight-format fp16 --model_name whisper-large-v3-turbo-word-ts --model_repository_path "${HOME}/models/whisper-word-timestamps" --config_file_path "${HOME}/models/whisper-word-timestamps/config.json" --overwrite_models --enable_word_timestamps
 ```
 :::
 :::{tab-item} Windows
 :sync: Windows
 ```bat
-mkdir c:\models
-python export_model.py speech2text --source_model openai/whisper-large-v3-turbo --weight-format fp16 --model_name whisper-large-v3-turbo-word-ts --config_file_path c:\models\config.json --model_repository_path c:\models --overwrite_models --enable_word_timestamps
+if not exist "c:\models\whisper-word-timestamps\" mkdir "c:\models\whisper-word-timestamps"
+curl -fsSL https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/common/export_models/export_model.py -o export_model.py
+python export_model.py speech2text --source_model openai/whisper-large-v3-turbo --weight-format fp16 --model_name whisper-large-v3-turbo-word-ts --model_repository_path c:\models\whisper-word-timestamps --config_file_path c:\models\whisper-word-timestamps\config.json --overwrite_models --enable_word_timestamps
 ```
 :::
 ::::
@@ -273,7 +385,7 @@ python export_model.py speech2text --source_model openai/whisper-large-v3-turbo 
 # in case GPU is available
 export GPU_ARGS=$(if ls /dev/dri/render* >/dev/null 2>&1; then echo "--device /dev/dri --group-add $(stat -c '%g' /dev/dri/render* | head -n1)"; fi)
 
-docker run -d ${GPU_ARGS} -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/models:rw openvino/model_server:weekly --rest_port 8000 --config_path /models/config.json
+docker run -d ${GPU_ARGS} -u $(id -u):$(id -g) --rm -p 8000:8000 -v "${HOME}/models/whisper-word-timestamps:/models:rw" openvino/model_server:weekly --rest_port 8000 --config_path /models/config.json
 ```
 :::
 
@@ -282,8 +394,7 @@ docker run -d ${GPU_ARGS} -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/mode
 The same command can be used for CPU and GPU deployments.
 
 ```bat
-mkdir c:\models
-ovms --rest_port 8000 --config_path c:\models\config.json
+ovms --rest_port 8000 --config_path c:\models\whisper-word-timestamps\config.json
 ```
 :::
 
@@ -362,7 +473,7 @@ pip install -r requirements/requirements.txt -r requirements/requirements-api.tx
 Run evaluation example:
 ```text
 PYTHONPATH=. python api/run_eval.py \
-  --model_name openai/whisper-large-v3-turbo-fp16-ov \
+  --model_name openai/whisper-large-v3-turbo-int8-ov \
   --dataset_path "hf-audio/esb-datasets-test-only-sorted" \
   --max_workers 1 \
   --split test.clean  \
@@ -376,7 +487,7 @@ Transcribing: 100%|█████████▉| 2618/2620 [12:15<00:00,  5.31
 Transcribing: 100%|█████████▉| 2619/2620 [12:16<00:00,  5.41it/s]
 Transcribing: 100%|██████████| 2620/2620 [12:16<00:00,  5.20it/s]
 Transcribing: 100%|██████████| 2620/2620 [12:16<00:00,  3.56it/s]
-Results saved at path: ./results/MODEL_openai-OpenVINO-whisper-large-v3-turbo-fp16-ov_DATASET_hf-audio-esb-datasets-test-only-sorted_librispeech_test.clean.jsonl
+Results saved at path: ./results/MODEL_openai-OpenVINO-whisper-large-v3-turbo-int8-ov_DATASET_hf-audio-esb-datasets-test-only-sorted_librispeech_test.clean.jsonl
 WER: 1.97 %
 RTFx: 28.87
 ```
@@ -385,8 +496,8 @@ Where:
 - WER (Word Error Rate) is the percentage of transcription errors compared to the reference text (substitutions + deletions + insertions). Lower is better.
 - RTFx (Real-Time Factor, expressed as speedup) indicates processing speed relative to audio duration. Values above 1 mean faster-than-real-time transcription (for example, 5.16 means about 5.16x real time).
 
-**For Open ASR Leaderboard, run `run_eval.py` with model name prefixed by `openai/` (for example `openai/whisper-large-v3-turbo-fp16-ov`).**
-**OVMS should still be deployed with `--model_name whisper-large-v3-turbo-fp16-ov` (evaluation script does not include `openai/` prefix in requests).**
+**For Open ASR Leaderboard, run `run_eval.py` with model name prefixed by `openai/` (for example `openai/whisper-large-v3-turbo-int8-ov`).**
+**OVMS should still be deployed with `--model_name whisper-large-v3-turbo-int8-ov` (evaluation script does not include `openai/` prefix in requests).**
 You can replace `librispeech` with other datasets supported by the leaderboard configuration. For multilingual models run_eval_ml.py should be used.
 
 ## Translation
@@ -422,7 +533,7 @@ curl --fail-with-body -sS http://localhost:8000/v1/audio/speech -H "Content-Type
 
 ### Deployment
 Whisper models can be deployed in a single command by using pre-configured models from [OpenVINO HuggingFace organization](https://huggingface.co/collections/OpenVINO/speech-to-text) and used both for translations and transcriptions endpoints.
-Here is an example of OpenVINO/whisper-large-v3-fp16-ov deployment:
+Here is an example of OpenVINO/whisper-large-v3-int8-ov deployment:
 
 :::{dropdown} **Deploying with Docker**
 ```bash
@@ -430,7 +541,7 @@ mkdir -p ${HOME}/models
 # in case GPU is available
 export GPU_ARGS=$(if ls /dev/dri/render* >/dev/null 2>&1; then echo "--device /dev/dri --group-add $(stat -c '%g' /dev/dri/render* | head -n1)"; fi)
 
-docker run -d ${GPU_ARGS} -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/models:rw openvino/model_server:weekly --rest_port 8000 --source_model OpenVINO/whisper-large-v3-fp16-ov --model_repository_path /models --model_name whisper-large-v3-fp16-ov
+docker run -d ${GPU_ARGS} -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/models:rw openvino/model_server:weekly --rest_port 8000 --source_model OpenVINO/whisper-large-v3-int8-ov --model_repository_path /models --model_name whisper-large-v3-int8-ov
 ```
 :::
 
@@ -440,7 +551,7 @@ The same command can be used for CPU and GPU deployments. OVMS will auto-detect 
 
 ```bat
 mkdir c:\models
-ovms --rest_port 8000 --source_model OpenVINO/whisper-large-v3-fp16-ov --model_repository_path c:\models --model_name whisper-large-v3-fp16-ov
+ovms --rest_port 8000 --source_model OpenVINO/whisper-large-v3-int8-ov --model_repository_path c:\models --model_name whisper-large-v3-int8-ov
 ```
 :::
 
@@ -451,7 +562,7 @@ Translate the speech_spanish.wav file generated above.
 
 
 ```bash
-curl http://localhost:8000/v1/audio/translations -H "Content-Type: multipart/form-data" -F file="@speech_spanish.wav" -F model="whisper-large-v3-fp16-ov"
+curl http://localhost:8000/v1/audio/translations -H "Content-Type: multipart/form-data" -F file="@speech_spanish.wav" -F model="whisper-large-v3-int8-ov"
 ```
 ```json
 {"text": " Madrid is the capital of Spain."}
@@ -473,7 +584,7 @@ client = OpenAI(base_url=url, api_key="not_used")
 
 audio_file = open(filename, "rb")
 translation = client.audio.translations.create(
-  model="whisper-large-v3-fp16-ov",
+  model="whisper-large-v3-int8-ov",
   file=audio_file
 )
 

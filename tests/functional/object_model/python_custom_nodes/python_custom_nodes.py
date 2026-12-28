@@ -300,7 +300,7 @@ class SimpleGenerativeNode(SimplePythonCustomNodeMediaPipe):
                 max_tokens_limit=max_tokens_limit,
                 kv_cache_size=kv_cache_size,
                 plugin_config=plugin_config,
-                device=self.target_device,
+                device=kwargs.get("target_device") or self.target_device,
                 enable_tool_guided_generation=enable_tool_guided_generation,
                 enable_word_timestamps=enable_word_timestamps,
             )
@@ -343,6 +343,7 @@ class SimpleImageGeneration(SimpleGenerativeNode):
         kv_cache_size = kwargs.get("kv_cache_size", config.kv_cache_size_value)
         target_device = kwargs.get("target_device", self.target_device)
         resolution = kwargs.get("resolution", None)
+        max_resolution = kwargs.get("max_resolution", None)
         self.calculators = [
             self.calculator_class(
                 models_path=models_path,
@@ -351,6 +352,7 @@ class SimpleImageGeneration(SimpleGenerativeNode):
                 kv_cache_size=kv_cache_size,
                 device=target_device,
                 resolution=resolution,
+                max_resolution=max_resolution,
             )
         ]
         self.name = self.calculators[0].model.name

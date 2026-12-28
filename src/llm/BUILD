@@ -108,6 +108,7 @@ ovms_cc_library(
         "//src/filesystem:libovmsfilesystem",
         "@stb//:image",
         ":openai_request",
+        ":io_processing_text_generation_response",
         ":output_parsers",
         ":generation_config_builders",
         "//third_party:genai",],
@@ -245,6 +246,7 @@ ovms_cc_library(
             "io_processing/input_processors/empty_content_array_normalization_processor.hpp",
             "io_processing/input_processors/empty_tool_calls_array_removing_processor.hpp",
             "io_processing/input_processors/raw_prompt_extractor.hpp",
+            "io_processing/input_processors/speech_to_text_prompt_to_chat_history_processor.hpp",
             "io_processing/input_processors/text_content_normalization_processor.hpp",
             "io_processing/input_processors/tokenization_processor.hpp"],
     srcs = ["io_processing/input_processors/image_decoding_processor.cpp",
@@ -254,6 +256,7 @@ ovms_cc_library(
             "io_processing/input_processors/chat_template_adapter.cpp",
             "io_processing/input_processors/empty_content_array_normalization_processor.cpp",
             "io_processing/input_processors/empty_tool_calls_array_removing_processor.cpp",
+            "io_processing/input_processors/speech_to_text_prompt_to_chat_history_processor.cpp",
             "io_processing/input_processors/text_content_normalization_processor.cpp",
             "io_processing/input_processors/tokenization_processor.cpp"],
     deps = [
@@ -275,6 +278,8 @@ ovms_cc_library(
     hdrs = ["io_processing/input_processor.hpp"],
     srcs = ["io_processing/input_processor.cpp"],
     deps = [
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:statusor",
         "@mediapipe//mediapipe/framework:calculator_cc_proto",
         ":io_processing_input_request",
         ":io_processing_input_processors",
@@ -379,6 +384,16 @@ ovms_cc_library(
         "io_processing/delta.hpp",
     ],
     deps = [],
+    visibility = ["//visibility:public"],
+)
+
+ovms_cc_library(
+    name = "io_processing_text_generation_response",
+    hdrs = ["io_processing/text_generation_response.hpp"],
+    deps = [
+        ":io_processing_delta",
+        "//third_party:genai",
+    ],
     visibility = ["//visibility:public"],
 )
 
@@ -790,6 +805,7 @@ ovms_cc_library(
         ":chat_template_adjuster",
         ":chat_template_analyzer",
         ":chat_template_probe",
+        ":io_processing_base_output_parser",
         ":io_processing_input_processor_context",
         "//src:httppayload",
         "//src:libhttpclientconnection",

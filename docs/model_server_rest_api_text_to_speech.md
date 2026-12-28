@@ -6,7 +6,7 @@ It is used to execute [text to speech](https://github.com/openvinotoolkit/openvi
 Please see the [OpenAI API Create Speech Reference](https://platform.openai.com/docs/api-reference/audio/createSpeech) for more information on the API.
 The endpoint is exposed via a path:
 
-<b>http://server_name:port/v3/audio/speech</b>
+<b>http://server_name:port/v1/audio/speech</b>
 
 Request body must be in JSON format, and the request must have `Content-Type: application/json` header.
 
@@ -22,7 +22,7 @@ OVMS supports the Qwen3 TTS variants that fit the OpenAI-compatible request sche
 ### Example request
 
 ```
-curl http://localhost:8000/v3/audio/speech \
+curl http://localhost:8000/v1/audio/speech \
   -H "Content-Type: application/json" \
   -d '{
     "model": "Kokoro-82M-int8-ov",

@@ -100,7 +100,7 @@ pipeline {
                 git_diff = sh (script: "git diff --name-only HEAD^..HEAD", returnStdout: true).trim()
               }
 
-                def composerInputs = /(?m)^(prepare_llm_models\.sh|install_ubuntu_(gpu_drivers|level_zero_loader)\.sh|tests\/functional\/(docker_compose_(demo_probe|smoke_test)\.py|utils\/ports\.py)|demos\/classification_using_paddlepaddle_model\/python\/download_model\.py)$|^(tests\/docker_compose_fixtures|tools\/docker_image_composer)\//
+                def composerInputs = /(?m)^(compose\.py|prepare_llm_models\.sh|install_ubuntu_(gpu_drivers|level_zero_loader)\.sh|tests\/functional\/(docker_compose_demo_probe\.py|test_docker_compose\.py|fixtures\/docker_compose\.py|utils\/ports\.py))$|^(tests\/docker_compose_fixtures|tools\/docker_image_composer)\//
                 if ((git_diff =~ /src|third_party|external|(\n|^)Dockerfile|(\n|^)Makefile|\.c|\.h|\.bazel|\.bzl|\.groovy|BUILD|create_package\.sh|WORKSPACE|(\n|^)run_unit_tests\.sh|versions\.mk/) ||
                   (git_diff =~ composerInputs)) {
                   image_build_needed = "true"
@@ -360,25 +360,6 @@ pipeline {
                   }
                 }
                 }
-                timeout(time: 5, unit: 'MINUTES') {
-                  withGithubStageStatus('jenkins/oncommit/composer-tests-linux', 'Linux composer smoke tests') {
-                    try {
-                      sh """#!/bin/bash
-set -o pipefail
-rm -f -- docker_compose_smoke_report.log docker_compose_smoke.log
-{
-bash tools/docker_image_composer/prepare_models.sh && \\
-TEST_LLM_PATH="${HOME}/ovms_models/llm_models_ovms/OVMS_C" \\
-python3 -m tests.functional.docker_compose_smoke_test openvino/model_server:${shortCommit} \\
-  all --skip-pull --allow-cpu-fallback --demo \\
-  --report docker_compose_smoke_report.log
-} 2>&1 | tee docker_compose_smoke.log
-"""
-                    } finally {
-                      archiveArtifacts allowEmptyArchive: true, artifacts: 'docker_compose_smoke_report.log,docker_compose_smoke.log'
-                    }
-                  }
-                }
               } 
               }
             }
@@ -392,7 +373,7 @@ python3 -m tests.functional.docker_compose_smoke_test openvino/model_server:${sh
                   timeout(time: 120, unit: 'MINUTES') {
                   withGithubStageStatus('jenkins/oncommit/functional-tests', 'Functional tests') {
                     println "Running on NODE = ${env.NODE_NAME}"
-                    def cmd_envs = "TT_XDIST_WORKERS=10 TT_DISABLE_DMESG_LOG_MONITOR=False"
+                    def cmd_envs = "TEST_LLM_PATH=${HOME}/ovms_models/llm_models_ovms/OVMS_C TT_XDIST_WORKERS=10 TT_DISABLE_DMESG_LOG_MONITOR=False"
                     def cmd = ""
                     if (image_build_needed == "true") {
                       cmd = "make test_functional TT_OVMS_IMAGE_NAME=openvino/model_server:${shortCommit} TT_OVMS_IMAGE_LOCAL=True ${cmd_envs}"

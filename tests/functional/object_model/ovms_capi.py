@@ -115,6 +115,9 @@ class OvmsCapiInstance(OvmsBinary):
         if use_valgrind:
             cmd = cmd.insert(0, "valgrind")
         cmd = " ".join(cmd)
+        capi_lib_dir = os.path.join(Paths.CAPI_WRAPPER_PACKAGE_CONTENT_PATH(self.base_os), "lib")
+        # libovms_shared.so dependencies (e.g. libopenvino) are resolved only through LD_LIBRARY_PATH
+        cmd = 'LD_LIBRARY_PATH="' + capi_lib_dir + '${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ' + cmd
 
         self.process.async_run(cmd, cwd=os.getcwd(), daemon_mode=True, use_stdin=True)
         self.ovms_pid = self.process._proc.pid

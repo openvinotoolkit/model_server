@@ -252,8 +252,8 @@ class OvmsLogMonitor(LogMonitor):
         # model binaries is loading: could be time-consuming.
         self.models_loaded([model], timeout=timeout)
 
-    def models_unloaded(self, models, pipelines=None, timeout=None, ovms_instance=None):
-        msg_list = self._get_log_models_unloaded_messages(models)
+    def models_unloaded(self, models, pipelines=None, timeout=None, ovms_instance=None, messages_list=None):
+        msg_list = messages_list if messages_list is not None else self._get_log_models_unloaded_messages(models)
         if pipelines is not None:
             msg_list.extend(self._get_log_pipelines_unloaded_messages(pipelines))
         if timeout is None:

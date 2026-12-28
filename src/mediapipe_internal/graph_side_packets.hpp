@@ -73,7 +73,6 @@ struct GraphSidePackets {
     CalculatorMetricsMap calculatorMetrics;
     PythonNodeResourcesMap pythonNodeResourcesMap;
     GenAiServableMap genAiServableMap;
-    GenAiExecutionContextMap genAiExecutionContextMap;
     ImageGenerationPipelinesMap imageGenPipelinesMap;
     EmbeddingsServableMap embeddingsServableMap;
     RerankServableMap rerankServableMap;
@@ -85,7 +84,6 @@ struct GraphSidePackets {
         calculatorMetrics.clear();
         pythonNodeResourcesMap.clear();
         genAiServableMap.clear();
-        genAiExecutionContextMap.clear();
         imageGenPipelinesMap.clear();
         embeddingsServableMap.clear();
         rerankServableMap.clear();
@@ -98,7 +96,6 @@ struct GraphSidePackets {
         return (calculatorMetrics.empty() &&
                 pythonNodeResourcesMap.empty() &&
                 genAiServableMap.empty() &&
-                genAiExecutionContextMap.empty() &&
                 imageGenPipelinesMap.empty() &&
                 embeddingsServableMap.empty() &&
                 rerankServableMap.empty() &&

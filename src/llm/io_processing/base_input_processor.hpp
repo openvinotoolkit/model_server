@@ -28,13 +28,28 @@
 
 namespace ovms {
 
-// Abstract base for a single step in the input processing chain.
-class BaseInputProcessor {
-public:
-    virtual ~BaseInputProcessor() = default;
+// Abstract bases for a single step in the input processing chain.
+// Read or normalize the task request and write backend-ready values to PipelineInput.
 
-    // Transform req in-place. A non-OK status aborts the chain.
-    virtual absl::Status process(InputRequest& req) = 0;
+class BaseCompletionInputProcessor {
+public:
+    virtual ~BaseCompletionInputProcessor() = default;
+
+    virtual absl::Status process(CompletionRequest& request, PipelineInput& pipelineInput) = 0;
+};
+
+class BaseConversationInputProcessor {
+public:
+    virtual ~BaseConversationInputProcessor() = default;
+
+    virtual absl::Status process(ConversationRequest& request, PipelineInput& pipelineInput) = 0;
+};
+
+class BaseSpeechToTextInputProcessor {
+public:
+    virtual ~BaseSpeechToTextInputProcessor() = default;
+
+    virtual absl::Status process(const SpeechToTextRequest& request, PipelineInput& pipelineInput) = 0;
 };
 
 }  // namespace ovms

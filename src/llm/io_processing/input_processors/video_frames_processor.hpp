@@ -27,12 +27,12 @@ namespace ovms {
 // Decodes video_url content entries from ChatHistory messages into video tensors
 // and injects <ov_genai_video_N> tags into message content.
 // Active when: config.visionInputConfig has a value and input is a ChatHistory variant.
-class VideoFramesProcessor : public BaseInputProcessor {
+class VideoFramesProcessor : public BaseConversationInputProcessor {
 public:
     VideoFramesProcessor(std::optional<std::string> allowedLocalMediaPath,
         std::optional<std::vector<std::string>> allowedMediaDomains,
         std::optional<float> requestedFps, uint32_t maxDecodedFrames);
-    absl::Status process(InputRequest& req) override;
+    absl::Status process(ConversationRequest& request, PipelineInput& pipelineInput) override;
 
 private:
     std::optional<std::string> allowedLocalMediaPath;

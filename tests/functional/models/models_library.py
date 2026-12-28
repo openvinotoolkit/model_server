@@ -37,8 +37,8 @@ class ModelsLibrary:
         return DeviceAwareDefaultDict(
             list,
             {
-                TargetDevice.CPU: [mg.Gemma34bItInt4OvHf],
-                TargetDevice.GPU: [mg.Gemma34bItInt4OvHf],
+                TargetDevice.CPU: [mg.Gemma4E2BItInt4OvHf],
+                TargetDevice.GPU: [mg.Gemma4E2BItInt4OvHf],
                 TargetDevice.NPU: [mg.Gemma34bItInt4CwOvHf],
             },
         )

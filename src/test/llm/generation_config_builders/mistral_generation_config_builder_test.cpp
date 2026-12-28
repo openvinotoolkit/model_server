@@ -248,7 +248,7 @@ const std::vector<SerializedToolGrammarCase> mistralGrammarCases{
 TEST_P(MistralToolGuidanceConfigTest, BuildsExpectedGrammarForInput) {
     const auto& testCase = GetParam();
     SCOPED_TRACE(testCase.name);
-    const OpenAIRequest request = makeToolGuidanceRequest(testCase.input);
+    const ConversationRequest request = makeToolGuidanceConversation(testCase.input);
 
     const std::string prompt = testCase.input.promptState == PromptState::OpenReasoning ? "<think>\n" : "";
     const auto context = testCase.input.promptState == PromptState::OpenReasoning
@@ -256,7 +256,7 @@ TEST_P(MistralToolGuidanceConfigTest, BuildsExpectedGrammarForInput) {
                              : ModelGenerationContext{};
     const bool guidanceEnabled = testCase.input.serverGuidance == ServerGuidance::Enabled;
     GenerationConfigBuilder builder{{}, "mistral", guidanceEnabled, DecodingMethod::STANDARD};
-    builder.configureStructuredGeneration(request, context, "qwen3");
+    builder.configureStructuredGeneration(request.options.guidance, getChatTemplateEnableThinking(request.chatHistory), PreparedToolInputs::fromChatHistory(request.chatHistory, request.options.toolCalling), context, "qwen3");
     expectGrammarJson(builder.getConfig(), testCase.expectedGrammarJson);
 }
 

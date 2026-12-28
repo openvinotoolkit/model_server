@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "../../../logging.hpp"
@@ -120,18 +121,20 @@ absl::Status LegacyServable::parseRequest(std::shared_ptr<GenAiServableExecution
         return status;
     }
 
-    auto inputRequestResult = legacyExecutionContext->apiHandler->extractInputRequest();
-    if (!inputRequestResult.ok()) {
-        return inputRequestResult.status();
+    const auto textGenerationHandler = std::static_pointer_cast<OpenAITextGenerationHandler>(legacyExecutionContext->apiHandler);
+    auto requestResult = textGenerationHandler->extractRequest();
+    if (!requestResult.ok()) {
+        return requestResult.status();
     }
-    legacyExecutionContext->inputRequest = std::move(*inputRequestResult);
+    std::visit([&](auto& task) { legacyExecutionContext->request.emplace(std::move(task)); }, *requestResult);
     return absl::OkStatus();
 }
 
 void LegacyServable::initializeTextStreamer(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto legacyExecutionContext = std::static_pointer_cast<LegacyServableExecutionContext>(executionContext);
     ov::AnyMap streamerConfig;
-    if (!legacyExecutionContext->apiHandler->getRequest().skipSpecialTokens) {
+    const auto* generationOptions = legacyExecutionContext->getTokenGenerationOptions();
+    if (generationOptions != nullptr && !generationOptions->skipSpecialTokens) {
         streamerConfig.insert(ov::genai::skip_special_tokens(false));
     }
     auto ovmsCallback = [&ctx = *legacyExecutionContext](Delta delta, bool isLast) -> ov::genai::StreamingStatus {
@@ -157,7 +160,7 @@ absl::Status LegacyServable::prepareInputs(std::shared_ptr<GenAiServableExecutio
         return status;
     }
     // Additional validation layer for NPU specific properties
-    status = validateInputComplianceWithProperties(executionContext->inputRequest.inputIds);
+    status = validateInputComplianceWithProperties(executionContext->pipelineInput.inputIds);
     return status;
 }
 

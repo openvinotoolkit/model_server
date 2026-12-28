@@ -2552,7 +2552,13 @@ ovms_cc_test_library(
         "//src/servable_management:modelmanager",
         "//src:modelconfig",
         "@com_google_googletest//:gtest",
-    ],
+    ] + select({
+        "//:not_disable_mediapipe": [
+            "//src/mediapipe_internal:libovms_mediapipe",
+            "//src/mediapipe_internal:pipelinedefinitionstatus",
+        ],
+        "//:disable_mediapipe": [],
+    }),
 )
 
 ovms_cc_test_library(
@@ -3070,7 +3076,7 @@ cc_library(
     linkstatic = 1,
     alwayslink = True,
     hdrs = ["test/llm/output_parsers/output_parser_test_utils.hpp"],
-    srcs = glob(["test/llm/output_parsers/*_test.cpp"]),
+    srcs = glob(["test/llm/output_parsers/*_test.cpp"]) + ["test/llm/generation_config_builders/tool_guidance_test_cases.hpp"],
     deps = [
         "@com_google_googletest//:gtest",
         ":test_platform_utils",
@@ -3078,8 +3084,10 @@ cc_library(
         "//src/llm:output_parsers",
         "//src/llm:generation_config_builders",
         "//src/llm:openai_completions_api_handler",
+        "//src/llm:openai_request",
         "//src/llm:io_processing_delta",
         "//src/llm:openai_delta_serializer",
+        "//src/port:rapidjson_document",
     ],
     copts = COPTS_TESTS,
     local_defines = COMMON_LOCAL_DEFINES,
@@ -3137,7 +3145,7 @@ cc_library(
     linkstatic = 1,
     alwayslink = True,
     srcs = glob(
-        ["test/llm/input_processing/*_test.cpp"],
+        ["test/llm/input_processing/*_test.cpp", "test/llm/input_processing/processor_test_utils.hpp"],
         exclude = ["test/llm/input_processing/input_processing_integration_test.cpp"],
     ),
     deps = [

@@ -26,12 +26,13 @@
 #pragma GCC diagnostic pop
 #pragma warning(pop)
 
+#include "graph_side_packets.hpp"
+
 namespace ovms {
-struct GraphSidePackets;
 
 // Builds standard input side packets from all servable maps in GraphSidePackets.
 // Adds entries to the provided map without clearing existing entries.
 void buildInputSidePackets(std::map<std::string, mediapipe::Packet>& inputSidePackets,
-    const GraphSidePackets& sidePackets);
+    const GraphSidePackets& sidePackets, const GenAiExecutionContextMap& genAiExecutionContextMap);
 
 }  // namespace ovms

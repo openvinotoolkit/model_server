@@ -14,99 +14,75 @@
 # limitations under the License.
 #
 
-"""Container lifecycle and Level 2 requests for the standalone composer smoke runner."""
+"""Container lifecycle and Level 2 requests for composer functional tests."""
 
 import json
 import math
-import os
 import re
 import struct
-import subprocess
-import time
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
-if __package__:
-    from .utils.ports import probe_port
-else:
-    from utils.ports import probe_port  # pylint: disable=import-error
+from tests.functional.constants.ovms_type import OvmsType
+from tests.functional.constants.target_device import TargetDevice
+from tests.functional.fixtures.server import start_ovms
+from tests.functional.object_model.inference_helpers import check_model_readiness
+from tests.functional.object_model.ovms_docker import OvmsDockerParams
+from tests.functional.utils.docker import DockerClient, DockerContainer
+from tests.functional.utils.http.base import HttpMethod
+from tests.functional.utils.http.client_auth.auth import NoAuthConfigurationProvider
+from tests.functional.utils.http.http_client_factory import HttpClientFactory
+from tests.functional.utils.inference.communication import REST
+from tests.functional.utils.inference.inference_client_factory import InferenceClientFactory
+from tests.functional.utils.inference.serving.kf import KFS
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests/docker_compose_fixtures"
-MODEL_DIRS = {
-    "tensorflow": "src/test/dummy_tflite",
-    "onnx": "demos/using_onnx_model/python/workspace/resnet50-onnx",
-    "paddle": "demos/classification_using_paddlepaddle_model/python/model",
-}
-
-
-def docker(*args, check=True, timeout=15):
-    result = subprocess.run(["docker", *args], capture_output=True, text=True, check=False, timeout=timeout)
-    if check and result.returncode:
-        raise RuntimeError(f"docker {args[0]} failed: {result.stderr.strip() or result.stdout.strip()}")
-    return result
 
 
 def mount(source, destination):
-    return ["-v", f"{source}:{destination}:ro"]
-
-
-def request(url, timeout, body=None, header_length=None):
-    command = ["curl", "--silent", "--show-error", "--fail-with-body", "--noproxy", "*", "--max-time", str(timeout)]
-    if body is not None:
-        if header_length is None:
-            command += ["-H", "Content-Type: application/json"]
-        else:
-            command += ["-H", "Content-Type: application/octet-stream",
-                        "-H", f"Inference-Header-Content-Length: {header_length}"]
-        command += ["--data-binary", "@-"]
-    result = subprocess.run([*command, url], input=body, capture_output=True, check=False, timeout=timeout + 2)
-    if result.returncode:
-        error = result.stderr.decode(errors="replace").strip()
-        detail = result.stdout[:1024].decode(errors="replace").strip()
-        raise RuntimeError(f"{url}: {error} {detail}".strip())
-    return result.stdout
+    return DockerContainer.volume(str(source), destination)
 
 
 @contextmanager
-def server(container, image, docker_args, server_args):
-    host = "127.0.0.1"
-    port = probe_port(0, host)
-    if port is None:
-        raise RuntimeError("could not find a free loopback port for OVMS")
+def server(context, container, image, volumes, device_args, server_args, target_device):
+    port = context.port_manager_rest.get_port()
+    params = OvmsDockerParams(name=container, image=image, models=[], rest_port=port, grpc_port=0,
+                              target_device=target_device)
+    docker_kwargs = {"volumes": volumes, "devices": device_args.get("devices", []),
+                     "group_add": device_args.get("group_add", []), "network": None, "privileged": False,
+                     "ports": {f"{port}/tcp": ("127.0.0.1", port)}}
+    instance_params = {
+        "image": DockerClient().images.get(image),
+        "command": [*server_args, "--rest_port", str(port), "--rest_workers", "2"],
+        "name": container,
+        "docker_kwargs": docker_kwargs,
+        "instance_kwargs": {"container_folder": None, "rest_port": port, "grpc_port": None,
+                            "target_device": target_device},
+    }
+    instance = None
+    previous_objects = len(context.test_objects)
     try:
-        docker("run", "-d", "--name", container, "-p", f"{host}:{port}:9000", *docker_args,
-               image, *server_args, "--rest_port", "9000", "--rest_workers", "2", timeout=30)
-        yield f"http://{host}:{port}"
-    except Exception:
-        try:
-            logs = docker("logs", "--tail", "40", container, check=False)
-            print(logs.stdout + logs.stderr, end="", flush=True)
-        except (OSError, subprocess.SubprocessError):
-            pass
-        raise
+        result = start_ovms(context, params, ensure_started=False, ovms_type_to_start=OvmsType.DOCKER,
+                    ovms_instance_params=instance_params)
+        instance = result.ovms
+        instance.ensure_started(result.models, timeout=60, os_type=context.base_os)
+        client = HttpClientFactory.get(NoAuthConfigurationProvider.get(url=f"http://127.0.0.1:{port}", proxies={}))
+        yield instance, client, port
     finally:
-        try:
-            docker("rm", "-f", container, check=False)
-        except (OSError, subprocess.SubprocessError) as error:
-            print(f"Could not clean up {container}: {error}", flush=True)
+        if instance is None and len(context.test_objects) > previous_objects:
+            instance = context.test_objects[-1]
+        if instance is not None:
+            instance.cleanup()
+            context.test_objects.remove(instance)
+        else:
+            context.port_manager_rest.release_port(port)
 
 
-def require_running(container):
-    if docker("inspect", "-f", "{{.State.Running}}", container, check=False).stdout.strip() != "true":
-        raise RuntimeError("OVMS container exited before the model became ready")
-
-
-def wait_ready(container, url, model):
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline:
-        try:
-            request(f"{url}/v2/models/{model}/ready", 2)
-            return
-        except (RuntimeError, subprocess.TimeoutExpired):
-            require_running(container)
-            time.sleep(1)
-    raise RuntimeError(f"Timed out waiting for {model} model readiness")
+def wait_ready(port, model):
+    model_info = SimpleNamespace(name=model, version=None)
+    check_model_readiness(model_info, port, InferenceClientFactory.get_client(KFS, REST), timeout=60)
 
 
 def validate_wav(payload):
@@ -142,10 +118,6 @@ def validate_response(component, payload, repo_fixture):
         if not isinstance(text, str) or not text.strip() or result["usage"]["completion_tokens"] <= 0:
             raise ValueError("empty CPU text completion")
         return
-    if component in ("gpu", "npu"):
-        if not result["data"][0]["embedding"]:
-            raise ValueError("empty embedding")
-        return
     outputs = result["outputs"]
     if not outputs or not all(output.get("data") for output in outputs):
         raise ValueError("empty inference output")
@@ -160,41 +132,31 @@ def validate_response(component, payload, repo_fixture):
             raise ValueError(f"incorrect tensor from Python node: {outputs}")
 
 
-def model_mounts(component, work_dir):
+def model_mounts(component, work_dir, model_dir):
     if component == "python":
         handler = "src/test/mediapipe/python/scripts/add_two_inputs.py"
         return (mount(ROOT / "src/test/mediapipe/graphpythonsummator.pbtxt", "/summator.pbtxt")
-                + mount(ROOT / handler, f"/ovms/{handler}"))
+            | mount(ROOT / handler, f"/ovms/{handler}"))
     graph_path = None
-    if component in ("base", "gpu", "npu", "espeak"):
-        llm_path = Path(os.environ.get("TEST_LLM_PATH") or ROOT / "src/test/llm_testing").resolve()
+    if component in ("base", "espeak"):
         if component == "base":
-            model_dir = llm_path / "mzeglars/dummy-cyclic-gpt2-ov"
             graph_path = ROOT / "src/test/llm/lm_cb_regular.pbtxt"
-        elif component == "espeak":
-            model_dir = llm_path / "OpenVINO/Kokoro-82M-int8-ov"
-            graph_path = ROOT / "src/test/audio/graph_tts.pbtxt"
         else:
-            model_dir = llm_path / "OpenVINO/bge-base-en-v1.5-int8-ov"
-            graph_path = ROOT / "src/test/embeddings/graph_ov.pbtxt"
-    else:
-        model_dir = ROOT / MODEL_DIRS[component]
-    if not model_dir.is_dir():
-        raise RuntimeError(f"missing model directory {model_dir}; see composer.md for one-time setup")
+            graph_path = ROOT / "src/test/audio/graph_tts.pbtxt"
+    if model_dir is None or not model_dir.is_dir():
+        raise RuntimeError(f"missing model directory for {component}: {model_dir}")
     args = mount(model_dir, "/model")
     if graph_path is not None:
         graph = graph_path.read_text()
         graph = re.sub(r'models_path:.*', 'models_path: "/model"', graph)
         graph_name = {"base": "llm.pbtxt", "espeak": "tts.pbtxt"}.get(component, "embeddings.pbtxt")
-        if component in ("base", "gpu", "npu"):
-            device = "CPU" if component == "base" else component.upper()
-            device_field = "device" if component == "base" else "target_device"
-            graph = re.sub(rf'^[ \t]*{device_field}:.*$', '', graph, flags=re.MULTILINE)
-            graph = re.sub(r'^([ \t]*models_path:.*)$', rf'\1\n        {device_field}: "{device}"',
+        if component == "base":
+            graph = re.sub(r'^[ \t]*device:.*$', '', graph, flags=re.MULTILINE)
+            graph = re.sub(r'^([ \t]*models_path:.*)$', r'\1\n        device: "CPU"',
                            graph, flags=re.MULTILINE)
         path = work_dir / graph_name
         path.write_text(graph)
-        args += mount(path, f"/{graph_name}")
+        args.update(mount(path, f"/{graph_name}"))
     return args
 
 
@@ -216,41 +178,62 @@ def demo_request(component, fixture, endpoint, repo_fixture):
     return (fixture / "request.json").read_bytes(), None
 
 
-def run_demo(component, fixtures, image, container, work_dir, device_args):
-    endpoint = {"base": "/v3/completions", "gpu": "/v1/embeddings", "npu": "/v1/embeddings",
-                "espeak": "/v1/audio/speech"}.get(component, "/v2/models/smoke/infer")
-    fixture = (fixtures / component).resolve()
-    repo_fixture = fixture == FIXTURES / component
-    args = list(device_args)
+def run_demo(context, component, fixtures, image, container, work_dir, device_args, model_dir):
+    model_component = "onnx" if component in ("gpu", "npu") else component
+    endpoint = {"base": "/v3/completions", "espeak": "/v1/audio/speech"}.get(
+        component, "/v2/models/smoke/infer")
+    fixture = (fixtures / model_component).resolve()
+    repo_fixture = fixture == FIXTURES / model_component
+    volumes = {}
+    target_device = TargetDevice.CPU
+    docker_devices = dict(device_args)
+    if component == "gpu":
+        target_device = TargetDevice.GPU
     if component == "npu":
         device = Path("/dev/accel/accel0")
         if not device.is_char_device():
             raise RuntimeError(f"missing host NPU device {device}")
-        args += ["--device", "/dev/accel", "--group-add", str(device.stat().st_gid)]
+        docker_devices = {"devices": ["/dev/accel:/dev/accel"], "group_add": [str(device.stat().st_gid)]}
+        target_device = TargetDevice.NPU
     if component == "opencv":
-        args += mount(ROOT / "src/test/increment_1x3x4x5", "/ir")
+        volumes.update(mount(ROOT / "src/test/increment_1x3x4x5", "/ir"))
         server_args = ["--model_name", "smoke", "--model_path", "/ir", "--layout", "NHWC:NCHW"]
     else:
         config = fixture / "config.json"
         if not config.is_file():
-            raise RuntimeError(f"missing {config}; see composer.md for fixture setup")
-        args += mount(fixture, "/demo")
+            raise RuntimeError(f"missing composer test fixture: {config}")
+        if component in ("gpu", "npu"):
+            config_data = json.loads(config.read_text())
+            config_data["model_config_list"][0]["config"]["target_device"] = component.upper()
+            config = work_dir / "config.json"
+            config.write_text(json.dumps(config_data))
+            volumes.update(mount(config, "/demo/config.json"))
+        else:
+            volumes.update(mount(fixture, "/demo"))
         if repo_fixture:
-            args += model_mounts(component, work_dir)
+            volumes.update(model_mounts(model_component, work_dir, model_dir))
         server_args = ["--config_path", "/demo/config.json"]
-    body, header_length = demo_request(component, fixture, endpoint, repo_fixture)
-    with server(container, image, args, server_args) as url:
-        wait_ready(container, url, "smoke")
+    body, header_length = demo_request(model_component, fixture, endpoint, repo_fixture)
+    with server(context, container, image, volumes, docker_devices, server_args, target_device) as (ovms, client, port):
+        wait_ready(port, "smoke")
         if body is None:
-            (tensor,) = json.loads(request(f"{url}/v2/models/smoke", 5))["inputs"]
+            response = client.request(HttpMethod.GET, "v2/models/smoke", timeout=10)
+            (tensor,) = response["inputs"]
             shape = tensor["shape"]
             if len(shape) != 4 or min(shape) <= 0 or math.prod(shape) > 224 * 224 * 3:
                 raise ValueError(f"unexpected classifier input shape: {shape}")
             tensor["data"] = [0] * math.prod(shape)
             body = json.dumps({"inputs": [tensor]}).encode()
-        validate_response(component, request(url + endpoint, 30, body, header_length), repo_fixture)
+        headers = {"Content-Type": "application/json"}
+        if header_length is not None:
+            headers = {
+                "Content-Type": "application/octet-stream",
+                "Inference-Header-Content-Length": str(header_length),
+            }
+        response = client.request(HttpMethod.POST, endpoint.lstrip("/"), data=body, headers=headers,
+                                  timeout=30, raw_response=True)
+        validate_response(model_component, response.content, repo_fixture)
         if component == "opencv":
-            logs = docker("logs", container)
-            if "Using OpenCV image decoder:" not in logs.stdout + logs.stderr:
+            if "Using OpenCV image decoder:" not in ovms.get_logs_as_txt():
                 raise RuntimeError("OpenCV decoder was not used")
     return f"{endpoint} returned the expected response."

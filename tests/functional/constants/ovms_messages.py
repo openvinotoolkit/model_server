@@ -363,6 +363,15 @@ class OvmsMessages:
         "Given url does not match any allowed domain from allowed_media_domains"
     MEDIAPIPE_IMAGE_FORMAT_DECODED_SIZE_CANNOT_BE_VERIFIED = "Image format decoded size cannot be verified"
     MEDIAPIPE_IMAGE_LOADING_FAILED = "Image loading failed"
+    IMAGE_EXECUTOR_FAILED_REQUESTED_DIM_EXCEEDS_MAX_RESOLUTION = (
+        "\"ImageGenExecutor\" failed: requested {} {} exceeds maxResolution {}: {}"
+    )
+    MEDIAPIPE_UNABLE_TO_PARSE_MP4_VIDEO_SOURCE = "Unable to parse MP4 video source"
+    MEDIAPIPE_NO_VIDEO_TRACK = "MP4 source does not contain a video track"
+    MEDIAPIPE_VIDEO_URL_CANNOT_BE_EMPTY = "Invalid message structure - video_url url string cannot be empty"
+    MEDIAPIPE_FAILED_TO_DOWNLOAD_VIDEO_REDIRECTS_NOT_ALLOWED = \
+        ("Failed to download video from external URL because redirects are not allowed. "
+         "Set OVMS_MEDIA_URL_ALLOW_REDIRECTS=1 environment variable to allow redirects.")
 
     PYTHON_NODE_FILE_DOES_NOT_EXIST = "The Python Node file path does not exist"
     PYTHON_NODE_FAILED_TO_PROCESS_GRAPH = "Failed to process python node graph python_model"
@@ -479,6 +488,10 @@ class OvmsMessages:
     AUDIO_INVALID_TIMESTAMP_GRANULARITIES = 'Invalid timestamp_granularities type. Allowed types: "segment", "word"'
     AUDIO_VOICE_NOT_AVAILABLE = "not found in available voices"
     AUDIO_STREAMING_NOT_SUPPORTED = "streaming is not supported"
+    AUDIO_UNSUPPORTED_RESPONSE_FORMAT = "Unsupported response_format. Supported formats are wav and pcm"
+    # Debug logs of the speech2text and text2speech calculators.
+    AUDIO_CALCULATOR_PROCESS_START = "] Process start"
+    AUDIO_CLIENT_DISCONNECTED = "Client disconnected"
     AUDIO_WORD_TIMESTAMPS_NOT_SUPPORTED = "Word timestamps not supported for this model"
 
 

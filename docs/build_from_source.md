@@ -2,6 +2,8 @@
 
 This document gives information how to build docker images and the binary package from source with different variants.
 
+To customize an existing release image without recompiling, see [Composing a Custom Model Server Image](image_composer.md).
+
 ## Prerequisites
 
 1. [Docker Engine](https://docs.docker.com/engine/) with Buildx CLI plugin or Podman.
@@ -91,15 +93,6 @@ Number of compilation jobs. By default it is set to the number of CPU cores. On 
 make release_image JOBS=2
 ```
 <hr />
-
-### `MEDIAPIPE_DISABLE`
-
-When set to `0`, OpenVINO&trade Model Server will be built with [MediaPipe](mediapipe.md) support. Default value: `0`.
-
-Example:
-```text
-make release_image MEDIAPIPE_DISABLE=1
-```
 
 ### `GPU`
 

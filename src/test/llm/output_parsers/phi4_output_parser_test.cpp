@@ -22,6 +22,7 @@
 #include "../../../llm/io_processing/generation_config_builder.hpp"
 #include "../../../llm/io_processing/output_parser.hpp"
 #include "output_parser_test_utils.hpp"
+#include "src/test/llm/generation_config_builders/tool_guidance_test_cases.hpp"
 #include "../../platform_utils.hpp"
 
 using namespace ovms;
@@ -63,16 +64,11 @@ TEST(Phi4ToolGuidanceConfigTest, ArrayCallCountMatchesToolChoice) {
     for (const ToolChoiceMode choice : {ToolChoiceMode::Auto, ToolChoiceMode::Required, ToolChoiceMode::NamedFunction}) {
         SCOPED_TRACE(static_cast<int>(choice));
         const bool namedChoice = choice == ToolChoiceMode::NamedFunction;
-        OpenAIRequest request;
-        request.toolChoice = choice;
-        if (namedChoice)
-            request.toolChoiceFunctionName = "weather";
         const std::string argumentsSchema = R"({"type":"object","properties":{"city":{"type":"string"}},"required":["city"]})";
-        request.toolNameSchemaMap.emplace("weather", ToolSchemaWrapper{nullptr, argumentsSchema});
-        if (!namedChoice)
-            request.toolNameSchemaMap.emplace("forecast", ToolSchemaWrapper{nullptr, argumentsSchema});
+        const auto request = ovms::test::makeToolGuidanceConversation({choice, ovms::test::ServerGuidance::Enabled, ovms::test::PromptState::NotApplicable,
+            {{"weather", argumentsSchema}, {"forecast", argumentsSchema}}, namedChoice ? "weather" : ""});
         GenerationConfigBuilder builder{{}, "phi4", true, DecodingMethod::STANDARD};
-        builder.configureStructuredGeneration(request, {}, "");
+        builder.configureStructuredGeneration(request.options.guidance, getChatTemplateEnableThinking(request.chatHistory), PreparedToolInputs::fromChatHistory(request.chatHistory, request.options.toolCalling), {}, "");
         ASSERT_TRUE(builder.getConfig().structured_output_config.has_value());
         using SOC = ov::genai::StructuredOutputConfig;
         const auto& structuralTag = std::get<SOC::StructuralTag>(*builder.getConfig().structured_output_config->structural_tags_config);

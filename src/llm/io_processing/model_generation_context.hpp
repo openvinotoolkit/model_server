@@ -15,6 +15,7 @@
 //*****************************************************************************
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -26,6 +27,7 @@ struct ModelGenerationContext {
         std::string end;
         bool implicitStart = false;
         bool completedInPrompt = false;
+        std::optional<bool> tagsAreSpecialTokens;
     };
 
     // Non-owning input view; the rendered prompt must outlive this context.

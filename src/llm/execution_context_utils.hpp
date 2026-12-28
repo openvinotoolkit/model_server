@@ -23,4 +23,21 @@ namespace ovms {
 Status initializeLlmExecutionContexts(const GenAiServableMap& servableMap, GenAiExecutionContextMap& executionContextMap);
 void resetLlmExecutionContexts(GenAiExecutionContextMap& executionContextMap);
 
+// Resets LLM execution contexts on scope exit, after the graph finished processing the request.
+class LlmExecutionContextsScope {
+    GenAiExecutionContextMap& executionContextMap;
+
+public:
+    explicit LlmExecutionContextsScope(GenAiExecutionContextMap& executionContextMap) :
+        executionContextMap(executionContextMap) {}
+    Status initialize(const GenAiServableMap& servableMap) {
+        return initializeLlmExecutionContexts(servableMap, executionContextMap);
+    }
+    ~LlmExecutionContextsScope() {
+        resetLlmExecutionContexts(executionContextMap);
+    }
+    LlmExecutionContextsScope(const LlmExecutionContextsScope&) = delete;
+    LlmExecutionContextsScope& operator=(const LlmExecutionContextsScope&) = delete;
+};
+
 }  // namespace ovms

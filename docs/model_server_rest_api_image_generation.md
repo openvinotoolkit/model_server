@@ -6,14 +6,14 @@ It is used to execute [text2image](https://github.com/openvinotoolkit/openvino.g
 Please see the [OpenAI API Reference](https://platform.openai.com/docs/api-reference/images/create) for more information on the API.
 The endpoint is exposed via a path:
 
-<b>http://server_name:port/v3/images/generations</b>
+<b>http://server_name:port/v1/images/generations</b>
 
 Request body must be in JSON format, and the request must have `Content-Type: application/json` header.
 
 ### Example request
 
 ```
-curl http://localhost:8000/v3/images/generations \
+curl http://localhost:8000/v1/images/generations \
   -H "Content-Type: application/json" \
   -d '{
     "model": "black-forest-labs/FLUX.1-schnell",

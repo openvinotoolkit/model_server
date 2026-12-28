@@ -342,7 +342,7 @@ spell: venv-style
 	@$(GIT_FOR_SPELL) | $(SPELL_SKIP_FILTER) | sort | uniq | xargs "$(CODESPELL_BIN)" --skip "spelling-whitelist.txt" 2>&1 | grep -vFf spelling-whitelist.txt; if [ $$? != 1 ]; then exit 1; fi
 	@echo "Spelling check completed."
 
-$(ACTIVATE_READY):
+$(ACTIVATE_READY): tests/requirements.txt
 	@echo "Updating virtualenv dependencies in: $(VIRTUALENV_DIR)..."
 	@test -d $(VIRTUALENV_DIR) || $(VIRTUALENV_EXE) $(VIRTUALENV_DIR)
 	@$(PYTHON_ENV_CLEAN) "$(VIRTUALENV_PYTHON)" -m pip install --disable-pip-version-check --no-input -r tests/requirements.txt

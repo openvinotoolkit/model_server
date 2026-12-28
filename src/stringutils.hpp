@@ -17,6 +17,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <cstdint>
 
@@ -140,5 +141,7 @@ void escapeSpecialCharacters(std::string& text);
  * @return true if the string contains only alphanumeric characters or underscores, false otherwise
  */
 bool isAlphanumericOrUnderscore(const std::string& name);
+
+bool isValidOffloadMoeRatio(std::string_view ratio);
 
 }  // namespace ovms

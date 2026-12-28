@@ -15,12 +15,10 @@
 //*****************************************************************************
 #pragma once
 
-#include <memory>
-#include <vector>
+#include "absl/status/statusor.h"
 
 #include "absl/status/status.h"
 
-#include "base_input_processor.hpp"
 #include "input_processing_config.hpp"
 #include "input_processor_context.hpp"
 #include "input_request.hpp"
@@ -28,18 +26,17 @@
 namespace ovms {
 
 // Orchestrates the input processing chain.
-// The constructor selects concrete processors based on InputProcessorContext
-// and the active InputPayload variant. The chain composition is an implementation detail.
+// Selects concrete processors based on InputProcessorContext and the selected task.
 class InputProcessor {
 public:
-    InputProcessor(InputProcessorContext& context,
-        const InputRequest& req);
+    explicit InputProcessor(InputProcessorContext& context);
 
-    // Execute the chain in order. Returns the first non-OK status encountered.
-    absl::Status process(InputRequest& req);
+    absl::StatusOr<PipelineInput> process(CompletionRequest request);
+    absl::StatusOr<PipelineInput> process(ConversationRequest request);
+    absl::StatusOr<PipelineInput> process(const SpeechToTextRequest& request);
 
 private:
-    std::vector<std::unique_ptr<BaseInputProcessor>> processors;
+    InputProcessorContext& context;
 };
 
 }  // namespace ovms
