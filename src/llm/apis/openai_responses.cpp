@@ -1806,16 +1806,8 @@ std::string OpenAIResponsesHandler::serializeStreamingChunk(Delta delta, ov::gen
                 events.emplace_back(serializeFunctionCallOutputItemDoneEvent(responsesState.toolCalls[i], finishReason, tcOutputIdx));
             }
         }
-        // Only emit message item if content was produced or no tool calls were generated
-        if (!responsesState.outputText.empty() || responsesState.toolCalls.empty()) {
-            const uint64_t msgIdx = responsesState.messageOutputIndex.value_or(
-                (responsesState.reasoningInitialized ? 1 : 0) + responsesState.toolCalls.size());
-            if (!responsesState.messageInitialized) {
-                responsesState.messageOutputIndex = msgIdx;
-                events.emplace_back(serializeOutputItemAddedEvent(outputItemId, msgIdx));
-                events.emplace_back(serializeContentPartAddedEvent(outputItemId, msgIdx));
-                responsesState.messageInitialized = true;
-            }
+        if (responsesState.messageInitialized) {
+            const uint64_t msgIdx = responsesState.messageOutputIndex.value();
             events.emplace_back(serializeOutputTextDoneEvent(outputItemId, msgIdx));
             events.emplace_back(serializeContentPartDoneEvent(outputItemId, msgIdx));
             events.emplace_back(serializeOutputItemDoneEvent(outputItemId, finishReason, msgIdx));

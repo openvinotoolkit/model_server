@@ -1843,8 +1843,10 @@ TEST_F(HttpOpenAIHandlerParsingTest, responsesLogprobsAppearInStreamAndUnary) {
     const std::string text = tokenizer->decode(std::vector<int64_t>{id});
     const ovms::ContentDelta delta{text, {{id, -0.25f, 0}}};
 
-    const std::string chunks = handler.serializeStreamingChunk(delta, ov::genai::GenerationFinishReason::NONE) +
-                               "\n\ndata: " + handler.serializeStreamingChunk(ovms::FinishDelta{}, ov::genai::GenerationFinishReason::STOP);
+    const ovms::ContentDelta textlessDelta{"", {{id, -0.5f, 0}}};
+    std::string chunks = handler.serializeStreamingChunk(delta, ov::genai::GenerationFinishReason::NONE);
+    chunks += "\n\ndata: " + handler.serializeStreamingChunk(textlessDelta, ov::genai::GenerationFinishReason::NONE);
+    chunks += "\n\ndata: " + handler.serializeStreamingChunk(ovms::FinishDelta{}, ov::genai::GenerationFinishReason::STOP);
     auto parseEvent = [&](const std::string& type) {
         rapidjson::Document result;
         const size_t match = chunks.find("\"type\":\"" + type + "\"");
@@ -1861,7 +1863,9 @@ TEST_F(HttpOpenAIHandlerParsingTest, responsesLogprobsAppearInStreamAndUnary) {
     EXPECT_FLOAT_EQ(streamDelta["logprobs"][0]["logprob"].GetFloat(), -0.25f);
     auto done = parseEvent("response.output_text.done");
     ASSERT_TRUE(done.IsObject());
+    ASSERT_EQ(done["logprobs"].Size(), 2);
     EXPECT_FLOAT_EQ(done["logprobs"][0]["logprob"].GetFloat(), -0.25f);
+    EXPECT_FLOAT_EQ(done["logprobs"][1]["logprob"].GetFloat(), -0.5f);
     auto completed = parseEvent("response.completed");
     ASSERT_TRUE(completed.IsObject());
     EXPECT_FLOAT_EQ(completed["response"]["output"][0]["content"][0]["logprobs"][0]["logprob"].GetFloat(), -0.25f);
@@ -2791,6 +2795,43 @@ TEST_F(HttpOpenAIHandlerParsingTest, serializeStreamingChunkForResponsesContains
     ASSERT_LT(textDonePos, partDonePos) << "output_text.done must come before content_part.done";
     ASSERT_LT(partDonePos, itemDonePos) << "content_part.done must come before output_item.done";
     ASSERT_LT(itemDonePos, completedPos) << "output_item.done must come before response.completed";
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, responsesStreamingEmptyOutputDoesNotEmitMessageEvents) {
+    doc.Parse(R"({"model":"m","input":"test","stream":true,"include":["message.output_text.logprobs"]})");
+    const int64_t eos = tokenizer->get_eos_token_id();
+    ASSERT_GE(eos, 0);
+    for (const bool skippedToken : {false, true}) {
+        ovms::OpenAIResponsesHandler handler(doc, ovms::Endpoint::RESPONSES, std::chrono::system_clock::now(), *tokenizer);
+        ASSERT_TRUE(handler.parseRequest(100, 1, std::nullopt).ok());
+        const ovms::Delta delta = skippedToken
+                                      ? ovms::Delta{ovms::ContentDelta{"", {{eos, -0.5f, 0}}}}
+                                      : ovms::Delta{ovms::FinishDelta{}};
+        const std::string events = handler.serializeStreamingChunk(delta, ov::genai::GenerationFinishReason::STOP);
+        EXPECT_NE(events.find("\"type\":\"response.completed\""), std::string::npos) << events;
+        EXPECT_NE(events.find("\"output\":[]"), std::string::npos) << events;
+        EXPECT_EQ(events.find("\"type\":\"response.output_item.added\""), std::string::npos) << events;
+        EXPECT_EQ(events.find("\"type\":\"response.output_item.done\""), std::string::npos) << events;
+        EXPECT_EQ(events.find("\"type\":\"response.content_part.added\""), std::string::npos) << events;
+        EXPECT_EQ(events.find("\"type\":\"response.content_part.done\""), std::string::npos) << events;
+        EXPECT_EQ(events.find("\"type\":\"response.output_text.delta\""), std::string::npos) << events;
+        EXPECT_EQ(events.find("\"type\":\"response.output_text.done\""), std::string::npos) << events;
+    }
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, responsesStreamingReasoningOnlyDoesNotEmitMessageEvents) {
+    doc.Parse(R"({"model":"m","input":"test","stream":true})");
+    ovms::OpenAIResponsesHandler handler(doc, ovms::Endpoint::RESPONSES, std::chrono::system_clock::now(), *tokenizer);
+    ASSERT_TRUE(handler.parseRequest(100, 1, std::nullopt).ok());
+    const std::string reasoning = handler.serializeStreamingChunk(ovms::ReasoningDelta{"thinking"}, ov::genai::GenerationFinishReason::NONE);
+    const std::string finished = handler.serializeStreamingChunk(ovms::FinishDelta{}, ov::genai::GenerationFinishReason::STOP);
+    EXPECT_NE(reasoning.find("\"type\":\"response.reasoning_summary_text.delta\""), std::string::npos) << reasoning;
+    EXPECT_NE(finished.find("\"type\":\"response.reasoning_summary_text.done\""), std::string::npos) << finished;
+    EXPECT_NE(finished.find("\"type\":\"response.output_item.done\""), std::string::npos) << finished;
+    EXPECT_NE(finished.find("\"type\":\"response.completed\""), std::string::npos) << finished;
+    EXPECT_EQ(finished.find("\"type\":\"response.content_part.added\""), std::string::npos) << finished;
+    EXPECT_EQ(finished.find("\"type\":\"response.output_text.done\""), std::string::npos) << finished;
+    EXPECT_EQ(finished.find("\"type\":\"message\""), std::string::npos) << finished;
 }
 
 TEST_F(HttpOpenAIHandlerParsingTest, serializeStreamingChunkForResponsesWithReasoningEmitsReasoningEvents) {

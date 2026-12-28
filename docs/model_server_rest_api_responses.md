@@ -256,6 +256,8 @@ When `stream` is set to `true`, the server emits [server-sent events](https://de
 
 ### Standard text generation events
 
+Message and text events are emitted only when text output starts. If no text is produced, the terminal response contains no message item; logprobs from text-less deltas before a message starts are not returned.
+
 | Event | When emitted | Description |
 |-------|-------------|-------------|
 | `response.created` | After execution is scheduled | Contains the full response object with `status: "in_progress"`. |
