@@ -164,6 +164,10 @@ static ov::genai::GenerationOutput prepareEmptyStopReasonOutput() {
     return out;
 }
 
+static absl::Status requestDroppedStatus() {
+    return absl::ResourceExhaustedError("Request was dropped because it did not fit in the available cache. Increase cache_size, shorten the prompt or the generated text, or raise cache_interval_multiplier for models with linear attention.");
+}
+
 absl::Status ContinuousBatchingServable::readCompleteExecutionResults(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto cbExecutionContext = std::static_pointer_cast<ContinuousBatchingServableExecutionContext>(executionContext);
     if (cbExecutionContext->payload.client->isDisconnected()) {
@@ -174,6 +178,9 @@ absl::Status ContinuousBatchingServable::readCompleteExecutionResults(std::share
     const auto generationStatus = cbExecutionContext->generationHandle->get_status();
     if (generationStatus == ov::genai::GenerationStatus::STOP || generationStatus == ov::genai::GenerationStatus::CANCEL) {
         return absl::CancelledError();
+    }
+    if (generationStatus == ov::genai::GenerationStatus::IGNORED) {
+        return requestDroppedStatus();
     }
     if (cbExecutionContext->generationOutputs.size() == 0) {
         cbExecutionContext->generationOutputs = {prepareEmptyStopReasonOutput()};
@@ -193,6 +200,10 @@ absl::Status ContinuousBatchingServable::readPartialExecutionResults(std::shared
     if (generationStatus == ov::genai::GenerationStatus::STOP || generationStatus == ov::genai::GenerationStatus::CANCEL) {
         return absl::CancelledError();
     }
+    // The tokens that can still be read are sent before the error.
+    if (generationStatus == ov::genai::GenerationStatus::IGNORED && !cbExecutionContext->generationHandle->can_read()) {
+        return requestDroppedStatus();
+    }
 
     if (cbExecutionContext->generationHandle->get_status() == ov::genai::GenerationStatus::RUNNING || cbExecutionContext->generationHandle->can_read()) {
         // Subsequent iteration
@@ -204,6 +215,9 @@ absl::Status ContinuousBatchingServable::readPartialExecutionResults(std::shared
         } else {
             RET_CHECK(generationOutputs.size() <= 1);
             if (generationOutputs.size() == 0) {
+                if (statusAfterRead == ov::genai::GenerationStatus::IGNORED) {
+                    return requestDroppedStatus();
+                }
                 cbExecutionContext->generationOutputs = {prepareEmptyStopReasonOutput()};
             } else {
                 cbExecutionContext->generationOutputs = {generationOutputs.begin()->second};
