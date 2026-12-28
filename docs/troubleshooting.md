@@ -23,6 +23,7 @@ Start the server in debug mode with `--log_level DEBUG`. This exposes additional
 - Some newer models may not be supported on older platforms or older OpenVINO runtimes.
     Xe+ platforms usually provide good coverage, but there can still be exceptions depending on the exact model architecture, precision, or plugin version.
     If you see compatibility errors, confirm the model export and runtime version first.
+    For LLM/VLM models, the server logs a warning before loading if the model was converted with a newer OpenVINO release than the one it runs on.
 
 - Newly enabled LLM/VLM models may not always support the continuous batching pipeline, especially in preview or early-access scenarios.
     In that case, switch to the non-continuous-batching pipeline with `--pipeline_type LM`, `--pipeline_type VLM`, or `--pipeline_type OMNI` as appropriate.

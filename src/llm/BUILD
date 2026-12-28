@@ -812,6 +812,7 @@ ovms_cc_library(
         "//src:sse_utils",
         "//src:libovms_systeminfo",
         "//src:libovms_config",
+        "//src:libovms_ov_version",
         "//src:libovms_ov_utils",
         "//third_party:genai",
         ":runtime_chat_template_loader",
