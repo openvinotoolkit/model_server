@@ -21,6 +21,14 @@ With OpenVINO Model Server 2023.1 release C-API is no longer in preview state an
 
 Server functionalities are encapsulated in shared library built from OpenVINO Model Server source. To include OpenVINO Model Server you need to link this library with your application and use C API defined in [header file](https://github.com/openvinotoolkit/model_server/blob/main/src/ovms.h).
 
+On Linux, set the library search path before building and running your application. For an extracted package in the current directory:
+
+```bash
+OVMS_DIR="$PWD/ovms"
+export LD_LIBRARY_PATH="$OVMS_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+```
+
+Use `-I"$OVMS_DIR/include"` to locate the C API header and `-L"$OVMS_DIR/lib" -lovms_shared` when linking. Keep the library search path set when running the application so it can load the shared library and its dependencies. The C API demo image already sets this path.
 
 Calling a method to start the model serving in your application initiates the OpenVINO Model Server as a separate thread. Then you can schedule inference both directly from app using C API and gRPC/HTTP endpoints.
 
