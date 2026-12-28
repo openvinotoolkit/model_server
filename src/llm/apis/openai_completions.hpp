@@ -36,6 +36,7 @@ class OpenAIChatCompletionsHandler : public OpenAITextGenerationHandler {
     static Value serializeDeltaValue(const Delta& delta, Document::AllocatorType& allocator);
     // Builds the endpoint-specific "logprobs" object of a choice. textOffsetBase is the number of
     // bytes of choice text preceding the text covered by logprobs (Completions only).
+    Document serializeTokenLogprobs(const std::vector<TokenLogprob>& logprobs);
     Value serializeChoiceLogprobs(const std::vector<TokenLogprob>& logprobs, size_t textOffsetBase, Document::AllocatorType& allocator);
 
 public:

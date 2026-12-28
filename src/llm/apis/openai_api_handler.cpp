@@ -48,29 +48,6 @@ Value OpenAIApiHandler::serializeLogprobValue(float logprob) {
     return Value(static_cast<double>(std::min(logprob, 0.0f)));
 }
 
-Value OpenAIApiHandler::serializeTokenLogprobs(const std::vector<TokenLogprob>& logprobs, Document::AllocatorType& allocator) {
-    Value result(rapidjson::kArrayType);
-    for (const auto& entry : logprobs) {
-        const std::string token = tokenizer.decode(std::vector<int64_t>{entry.tokenId},
-            ov::genai::skip_special_tokens(false));
-        Value item(rapidjson::kObjectType);
-        item.AddMember("token", Value(token.data(), static_cast<rapidjson::SizeType>(token.size()), allocator), allocator);
-        item.AddMember("logprob", serializeLogprobValue(entry.logprob), allocator);
-        if (!entry.bytes.has_value() && token.find("\xef\xbf\xbd") != std::string::npos) {
-            item.AddMember("bytes", Value(rapidjson::kNullType), allocator);
-        } else {
-            Value bytes(rapidjson::kArrayType);
-            const std::string& tokenBytes = entry.bytes.has_value() ? *entry.bytes : token;
-            for (const unsigned char byte : tokenBytes)
-                bytes.PushBack(static_cast<unsigned>(byte), allocator);
-            item.AddMember("bytes", bytes, allocator);
-        }
-        item.AddMember("top_logprobs", Value(rapidjson::kArrayType), allocator);
-        result.PushBack(item, allocator);
-    }
-    return result;
-}
-
 std::vector<TokenLogprob> OpenAIApiHandler::toTokenLogprobs(const UnaryChoiceLogprobs& choiceLogprobs) {
     std::vector<TokenLogprob> logprobs;
     logprobs.reserve(choiceLogprobs.generatedIds.size());

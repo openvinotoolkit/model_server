@@ -50,10 +50,37 @@ static bool hasToolCallsInStreamingDelta(const Delta& delta) {
     return std::holds_alternative<ToolCallDelta>(delta);
 }
 
+Document OpenAIChatCompletionsHandler::serializeTokenLogprobs(const std::vector<TokenLogprob>& logprobs) {
+    Document result(kArrayType);
+    auto& allocator = result.GetAllocator();
+    for (const auto& entry : logprobs) {
+        const std::string token = tokenizer.decode(std::vector<int64_t>{entry.tokenId},
+            ov::genai::skip_special_tokens(false));
+        Value item(kObjectType);
+        item.AddMember("token", Value(token.data(), static_cast<SizeType>(token.size()), allocator), allocator);
+        item.AddMember("logprob", serializeLogprobValue(entry.logprob), allocator);
+        if (!entry.bytes.has_value() && token.find("\xef\xbf\xbd") != std::string::npos) {
+            item.AddMember("bytes", Value(kNullType), allocator);
+        } else {
+            Value bytes(kArrayType);
+            const std::string& tokenBytes = entry.bytes.has_value() ? *entry.bytes : token;
+            for (const unsigned char byte : tokenBytes)
+                bytes.PushBack(static_cast<unsigned>(byte), allocator);
+            item.AddMember("bytes", bytes, allocator);
+        }
+        item.AddMember("top_logprobs", Value(kArrayType), allocator);
+        result.PushBack(item, allocator);
+    }
+    return result;
+}
+
 Value OpenAIChatCompletionsHandler::serializeChoiceLogprobs(const std::vector<TokenLogprob>& logprobs, size_t textOffsetBase, Document::AllocatorType& allocator) {
     Value result(kObjectType);
     if (endpoint == Endpoint::CHAT_COMPLETIONS) {
-        result.AddMember("content", serializeTokenLogprobs(logprobs, allocator), allocator);
+        Document tokenLogprobs = serializeTokenLogprobs(logprobs);
+        Value content;
+        content.CopyFrom(tokenLogprobs, allocator);
+        result.AddMember("content", content, allocator);
         result.AddMember("refusal", Value(kNullType), allocator);
         return result;
     }

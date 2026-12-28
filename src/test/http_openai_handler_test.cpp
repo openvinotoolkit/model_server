@@ -1841,12 +1841,11 @@ TEST_F(HttpOpenAIHandlerParsingTest, responsesLogprobsAppearInStreamAndUnary) {
     ASSERT_GT(tensor.get_size(), 0);
     const int64_t id = tensor.data<int64_t>()[0];
     const std::string text = tokenizer->decode(std::vector<int64_t>{id});
-    const ovms::ContentDelta delta{text, {{id, -0.25f, 0}}};
+    const ovms::ContentDelta delta{text, {{id, -0.25f, 0, std::string("\xc3", 1)}}};
 
     const ovms::ContentDelta textlessDelta{"", {{id, -0.5f, 0}}};
     std::string chunks = handler.serializeStreamingChunk(delta, ov::genai::GenerationFinishReason::NONE);
-    chunks += "\n\ndata: " + handler.serializeStreamingChunk(textlessDelta, ov::genai::GenerationFinishReason::NONE);
-    chunks += "\n\ndata: " + handler.serializeStreamingChunk(ovms::FinishDelta{}, ov::genai::GenerationFinishReason::STOP);
+    chunks += "\n\ndata: " + handler.serializeStreamingChunk(textlessDelta, ov::genai::GenerationFinishReason::STOP);
     auto parseEvent = [&](const std::string& type) {
         rapidjson::Document result;
         const size_t match = chunks.find("\"type\":\"" + type + "\"");
@@ -1861,14 +1860,25 @@ TEST_F(HttpOpenAIHandlerParsingTest, responsesLogprobsAppearInStreamAndUnary) {
     auto streamDelta = parseEvent("response.output_text.delta");
     ASSERT_TRUE(streamDelta.IsObject());
     EXPECT_FLOAT_EQ(streamDelta["logprobs"][0]["logprob"].GetFloat(), -0.25f);
+    ASSERT_EQ(streamDelta["logprobs"][0]["bytes"].Size(), 1);
+    EXPECT_EQ(streamDelta["logprobs"][0]["bytes"][0].GetUint(), 0xc3);
     auto done = parseEvent("response.output_text.done");
     ASSERT_TRUE(done.IsObject());
     ASSERT_EQ(done["logprobs"].Size(), 2);
     EXPECT_FLOAT_EQ(done["logprobs"][0]["logprob"].GetFloat(), -0.25f);
     EXPECT_FLOAT_EQ(done["logprobs"][1]["logprob"].GetFloat(), -0.5f);
+    auto partDone = parseEvent("response.content_part.done");
+    ASSERT_TRUE(partDone.IsObject());
+    ASSERT_TRUE(partDone["part"].HasMember("logprobs"));
+    EXPECT_TRUE(done["logprobs"] == partDone["part"]["logprobs"]);
+    auto itemDone = parseEvent("response.output_item.done");
+    ASSERT_TRUE(itemDone.IsObject());
+    ASSERT_TRUE(itemDone["item"]["content"][0].HasMember("logprobs"));
+    EXPECT_TRUE(done["logprobs"] == itemDone["item"]["content"][0]["logprobs"]);
     auto completed = parseEvent("response.completed");
     ASSERT_TRUE(completed.IsObject());
-    EXPECT_FLOAT_EQ(completed["response"]["output"][0]["content"][0]["logprobs"][0]["logprob"].GetFloat(), -0.25f);
+    ASSERT_TRUE(completed["response"]["output"][0]["content"][0].HasMember("logprobs"));
+    EXPECT_TRUE(done["logprobs"] == completed["response"]["output"][0]["content"][0]["logprobs"]);
 
     // Unary output uses raw generation logprobs, not logprobs attached to deltas.
     const std::vector<std::vector<ovms::Delta>> choices{{ovms::ContentDelta{text}}};
@@ -1878,6 +1888,15 @@ TEST_F(HttpOpenAIHandlerParsingTest, responsesLogprobsAppearInStreamAndUnary) {
     unary.Parse(handler.serializeUnaryResponse(choices, reasons, rawLogprobs).c_str());
     ASSERT_FALSE(unary.HasParseError());
     EXPECT_FLOAT_EQ(unary["output"][0]["content"][0]["logprobs"][0]["logprob"].GetFloat(), -0.25f);
+
+    rapidjson::Document chatRequest;
+    chatRequest.Parse(R"({"model":"m","messages":[{"role":"user","content":"test"}],"stream":true,"logprobs":true})");
+    ovms::OpenAIChatCompletionsHandler chatHandler(chatRequest, ovms::Endpoint::CHAT_COMPLETIONS, std::chrono::system_clock::now(), *tokenizer);
+    ASSERT_TRUE(chatHandler.parseRequest(100, 1, std::nullopt).ok());
+    rapidjson::Document chatChunk;
+    chatChunk.Parse(chatHandler.serializeStreamingChunk(delta, ov::genai::GenerationFinishReason::NONE).c_str());
+    ASSERT_FALSE(chatChunk.HasParseError());
+    EXPECT_TRUE(streamDelta["logprobs"] == chatChunk["choices"][0]["logprobs"]["content"]);
 }
 
 // ---- serializeUnaryResponse(deltas, finishReason) tests ----
