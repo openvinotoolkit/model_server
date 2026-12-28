@@ -248,7 +248,7 @@ TEST(ExecutorFailureStatusMappingTest, UnavailableFromGraphBecomesExecutorFailed
 
 TEST(ExecutorFailureHelperTest, FailedSttRequestCarriesExecutorFailedError) {
     bool finishedCalled = false;
-    SttServableExecutionContext context({}, {}, nullptr, [&finishedCalled]() { finishedCalled = true; });
+    SttServableExecutionContext context({}, nullptr, [&finishedCalled]() { finishedCalled = true; });
     failRequest(context);
     EXPECT_TRUE(finishedCalled);
     EXPECT_THROW(context.finished.get(), ExecutorFailedError);
