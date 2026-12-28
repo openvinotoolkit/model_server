@@ -14,20 +14,20 @@
 # limitations under the License.
 #
 
-load("@bazel_tools//tools/build_defs/repo:git.bzl", "git_repository")
+load("@bazel_tools//tools/build_defs/repo:git.bzl", "new_git_repository")
 
 _LIBGIT2_FORK_REMOTE = "https://github.com/rasapala/libgit2.git"
-_LIBGIT2_FORK_BRANCH = "lfs_upstream"
+_LIBGIT2_FORK_COMMIT = "19bc044ae374fde1e218ade9096930673e4a19a6"  # 28.12.2026 lfs_filter: disable LFS upload by default, require explicit opt-in
 
 def _is_windows(ctx):
     return ctx.os.name.lower().find("windows") != -1
 
 def libgit2_engine():
     libgit2_repository(name="_libgit2_engine")
-    git_repository(
+    new_git_repository(
         name = "libgit2_engine",
         remote = _LIBGIT2_FORK_REMOTE,
-        branch = _LIBGIT2_FORK_BRANCH,
+        commit = _LIBGIT2_FORK_COMMIT,
         build_file = "@_libgit2_engine//:BUILD",
     )
 
