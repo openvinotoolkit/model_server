@@ -79,10 +79,10 @@ To enable default metrics set you need to specify the `metrics_enable` flag or j
 ### Option 1: CLI
 
  ```bash
-mkdir -p ${HOME}/models
+mkdir -p ${HOME}/models/resnet50
 curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.bin -o ${HOME}/models/resnet50/resnet50.bin
 curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.xml -o ${HOME}/models/resnet50/resnet50.xml
-docker run -d -u $(id -u) -v ${HOME}/models:/models -p 9000:9000 -p 8000:8000 openvino/model_server:latest \
+docker run -d -u $(id -u) -v ${HOME}/models/resnet50:/models -p 9000:9000 -p 8000:8000 openvino/model_server:latest \
        --model_name resnet --model_path /models/resnet50.xml \
        --mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" \
        --color_format "RGB:BGR" --port 9000 --rest_port 8000 \
@@ -135,10 +135,10 @@ To enable specific set of metrics you need to specify the metrics_list flag or j
 ### Option 1: CLI
 
 ```bash
-mkdir -p ${HOME}/models
+mkdir -p ${HOME}/models/resnet50
 curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.bin -o ${HOME}/models/resnet50/resnet50.bin
 curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.xml -o ${HOME}/models/resnet50/resnet50.xml
-docker run -d -u $(id -u) -v ${HOME}/models:/models -p 9000:9000 -p 8000:8000 openvino/model_server:latest \
+docker run -d -u $(id -u) -v ${HOME}/models/resnet50:/models -p 9000:9000 -p 8000:8000 openvino/model_server:latest \
       --model_name resnet --model_path /models/resnet50.xml \
       --mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" \
       --color_format "RGB:BGR" --port 9000 --rest_port 8000 \

@@ -27,7 +27,7 @@ In this sample we are going to change one of the ReLU layers type to CustomReLU.
 By doing so this layer will take advantage of cpu_extension.
 
 ```bash
-mkdir -p ${HOME}/models
+mkdir -p ${HOME}/models/resnet50
 curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.xml -o ${HOME}/models/resnet50/resnet50.xml
 curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.bin -o ${HOME}/models/resnet50/resnet50.bin
 sed -i '0,/ReLU/s//CustomReLU/' ${HOME}/models/resnet50/resnet50.xml
@@ -36,7 +36,7 @@ sed -i '0,/ReLU/s//CustomReLU/' ${HOME}/models/resnet50/resnet50.xml
 ## Deploying OVMS
 
 ```bash
-$ docker run -it --rm -p 9000:9000 -v `pwd`/lib/${BASE_OS}:/extension:ro -v ${HOME}/models:/models openvino/model_server \
+$ docker run -it --rm -p 9000:9000 -v `pwd`/lib/${BASE_OS}:/extension:ro -v ${HOME}/models/resnet50:/models openvino/model_server \
  --port 9000 --model_name resnet --model_path /models/resnet50.xml \
  --mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" --color_format "RGB:BGR" \
  --cpu_extension /extension/libcustom_relu_cpu_extension.so

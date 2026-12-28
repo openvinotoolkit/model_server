@@ -194,14 +194,14 @@ java -cp target/grpc-client.jar clients.grpc_infer_dummy --grpc_port 9000 --grpc
 ### Download the Pretrained Model
 Download the model files and store them in the `models` directory
 ```Bash
-mkdir -p ${HOME}/models
+mkdir -p ${HOME}/models/resnet50
 curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.bin -o ${HOME}/models/resnet50/resnet50.bin
 curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.xml -o ${HOME}/models/resnet50/resnet50.xml
 ```
 
 ### Start the Model Server Container with Resnet Model
 ```Bash
-docker run --rm -d -u $(id -u) -v ${HOME}/models:/models -p 9000:9000 \
+docker run --rm -d -u $(id -u) -v ${HOME}/models/resnet50:/models -p 9000:9000 \
   openvino/model_server:latest \
   --model_name resnet --model_path /models/resnet50.xml --batch_size 1 \
   --mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" --color_format "RGB:BGR" \

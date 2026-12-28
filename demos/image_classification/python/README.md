@@ -8,14 +8,14 @@ The script [image_classification.py](https://github.com/openvinotoolkit/model_se
 ## Download ResNet50 model
 
 ```bash
-mkdir -p model
-curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.bin -o model/resnet50.bin
-curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.xml -o model/resnet50.xml
+mkdir -p ${HOME}/models/resnet50
+curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.bin -o ${HOME}/models/resnet50/resnet50.bin
+curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.xml -o ${HOME}/models/resnet50/resnet50.xml
 ```
 
 ## Run OpenVINO Model Server
 ```bash
-docker run -d -u $(id -u) -v $PWD/model:/models -p 9000:9000 \
+docker run -d -u $(id -u) -v ${HOME}/models/resnet50:/models -p 9000:9000 \
   openvino/model_server:latest \
   --model_path /models/resnet50.xml --model_name resnet \
   --mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NCHW" --color_format "RGB:BGR" \
