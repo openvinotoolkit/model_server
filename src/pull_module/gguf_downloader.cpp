@@ -98,6 +98,10 @@ Status GGUFDownloader::downloadModel() {
         SPDLOG_ERROR("GGUF filename must be specified for GGUF download type, and shouldn't be empty.");
         return StatusCode::INTERNAL_ERROR;
     }
+    if (this->mmprojFilename.has_value() && this->mmprojFilename->empty()) {
+        SPDLOG_ERROR("mmproj filename shouldn't be empty when specified.");
+        return StatusCode::INTERNAL_ERROR;
+    }
     auto status = this->checkIfOverwriteAndRemove();
     if (!status.ok()) {
         return status;

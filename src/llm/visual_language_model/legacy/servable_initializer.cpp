@@ -107,16 +107,15 @@ Status VisualLanguageModelLegacyServableInitializer::initialize(std::shared_ptr<
     }
 
     ov::AnyMap pipelineConfig = properties->pluginConfig;
-    if (modelsFormat == ModelsFormat::GGUF) {
-        std::string mmprojPath;
-        status = resolveMmprojPath(mmprojPath, nodeOptions, parsedModelsPath, graphPath);
-        if (!status.ok()) {
-            return status;
-        }
-        pipelineConfig.insert(ov::genai::mmproj_path(mmprojPath));
-    }
-
     try {
+        if (modelsFormat == ModelsFormat::GGUF) {
+            std::string mmprojPath;
+            status = resolveMmprojPath(mmprojPath, nodeOptions, parsedModelsPath, graphPath);
+            if (!status.ok()) {
+                return status;
+            }
+            pipelineConfig.insert(ov::genai::mmproj_path(mmprojPath));
+        }
         properties->pipeline = std::make_shared<ov::genai::VLMPipeline>(parsedModelsPath, properties->device, pipelineConfig);
         properties->tokenizer = properties->pipeline->get_tokenizer();
     } catch (const std::exception& e) {

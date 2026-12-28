@@ -304,6 +304,13 @@ TEST_F(GGUFDownloaderPullHfModelWithMmproj, NonExistingMmprojFails) {
     EXPECT_FALSE(status.ok());
 }
 
+TEST_F(GGUFDownloaderPullHfModelWithMmproj, EmptyMmprojFilenameFails) {
+    GGUFDownloader downloader(sourceModel, modelDir(), false, ggufFilename, hfEndpoint, std::string(""));
+    auto status = downloader.downloadModel();
+    EXPECT_EQ(status.getCode(), StatusCode::INTERNAL_ERROR) << status.string();
+    EXPECT_FALSE(std::filesystem::exists(modelDir())) << "Nothing should be created for invalid input";
+}
+
 TEST_F(GGUFDownloaderPullHfModel, ShouldFailWhenTargetPathEscapes) {
     HFSettingsImpl hfSettings;
     hfSettings.overwriteModels = false;
