@@ -94,6 +94,8 @@ absl::Status RerankHandler::parseRequest() {
     if ((it != doc.MemberEnd()) && (!it->value.IsNull())) {
         if (!it->value.IsInt())
             return absl::InvalidArgumentError("top_n accepts integer values");
+        if (it->value.GetInt() <= 0)
+            return absl::InvalidArgumentError("top_n value should be greater than 0");
         request.topN = it->value.GetInt();
     } else {
         if (request.documentsList.size() > 0) {

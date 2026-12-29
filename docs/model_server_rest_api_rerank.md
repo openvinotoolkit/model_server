@@ -43,7 +43,7 @@ curl http://localhost:8000/v1/rerank \
 | model | ✅ | ✅ | string (required) | Name of the model to use. Name assigned to a servable configured to run a reranking model.  |
 | query | ✅ | ✅ | string (required) | Text to compare the similarity with the documents |
 | documents | ⚠️ | ✅ | list of strings  | Documents to rerank |
-| top_n | ✅ | ✅ | integer  | Limit response to n most similar |
+| top_n | ✅ | ✅ | integer  | Limit response to n most similar. Must be greater than 0 |
 | return_documents | ✅ | ✅ | boolean  | Return the documents in the response |
 
 #### Unsupported params from Cohere service:

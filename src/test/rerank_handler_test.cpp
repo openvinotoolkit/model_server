@@ -241,6 +241,58 @@ TEST_F(RerankHandlerDeserializationTest, InvalidTopN) {
     EXPECT_EQ(status, absl::InvalidArgumentError("top_n accepts integer values"));
 }
 
+TEST_F(RerankHandlerDeserializationTest, NegativeTopN) {
+    json = R"({
+    "model": "model",
+    "query": "query",
+    "top_n": -1,
+    "documents": [
+        "first document",
+        "second document"
+    ]
+    })";
+
+    ASSERT_FALSE(doc.Parse(json.c_str()).HasParseError());
+    RerankHandler handler(doc);
+    auto status = handler.parseRequest();
+    EXPECT_EQ(status, absl::InvalidArgumentError("top_n value should be greater than 0"));
+}
+
+TEST_F(RerankHandlerDeserializationTest, ZeroTopN) {
+    json = R"({
+    "model": "model",
+    "query": "query",
+    "top_n": 0,
+    "documents": [
+        "first document",
+        "second document"
+    ]
+    })";
+
+    ASSERT_FALSE(doc.Parse(json.c_str()).HasParseError());
+    RerankHandler handler(doc);
+    auto status = handler.parseRequest();
+    EXPECT_EQ(status, absl::InvalidArgumentError("top_n value should be greater than 0"));
+}
+
+TEST_F(RerankHandlerDeserializationTest, TopNHigherThanNumberOfDocuments) {
+    json = R"({
+    "model": "model",
+    "query": "query",
+    "top_n": 10,
+    "documents": [
+        "first document",
+        "second document"
+    ]
+    })";
+
+    ASSERT_FALSE(doc.Parse(json.c_str()).HasParseError());
+    RerankHandler handler(doc);
+    ASSERT_EQ(handler.parseRequest(), absl::OkStatus());
+    ASSERT_TRUE(handler.getTopN().has_value());
+    EXPECT_EQ(handler.getTopN().value(), 10);
+}
+
 TEST_F(RerankHandlerDeserializationTest, ValidRankFields) {
     json = R"({
     "model": "model",
@@ -596,6 +648,26 @@ TEST(RerankHandlerSerializationTest, positiveTopN) {
     auto status = handler.parseResponse(buffer, scores);
     EXPECT_TRUE(status.ok());
     std::string expectedResponse = R"({"results":[{"index":3,"relevance_score":22.329999923706055},{"index":5,"relevance_score":22.329999923706055},{"index":1,"relevance_score":17.209999084472656}]})";
+    EXPECT_STREQ(buffer.GetString(), expectedResponse.c_str());
+}
+
+TEST(RerankHandlerSerializationTest, positiveTopNEqualToOne) {
+    std::vector<float> scores = {5.36, 17.21, 3.01};
+    std::string json = R"({
+    "model": "model",
+    "query": "query",
+    "top_n": 1,
+    "documents": ["unused", "unused", "unused"]
+    })";
+
+    Document d;
+    ASSERT_FALSE(d.Parse(json.c_str()).HasParseError());
+    RerankHandler handler(d);
+    ASSERT_TRUE(handler.parseRequest().ok());
+    StringBuffer buffer;
+    auto status = handler.parseResponse(buffer, scores);
+    EXPECT_TRUE(status.ok());
+    std::string expectedResponse = R"({"results":[{"index":1,"relevance_score":17.209999084472656}]})";
     EXPECT_STREQ(buffer.GetString(), expectedResponse.c_str());
 }
 
