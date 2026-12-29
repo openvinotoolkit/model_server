@@ -14,13 +14,16 @@
 // limitations under the License.
 //*****************************************************************************
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 #include <iterator>
@@ -44,6 +47,7 @@
 #include "../config.hpp"
 #include "../logging.hpp"
 #include "../mediapipe_internal/mediapipe_utils.hpp"
+#include "src/ov_version.hpp"
 #include "src/status.hpp"
 #include "io_processing/chat_template/analyzer.hpp"
 #include "io_processing/chat_template/adjuster.hpp"
@@ -65,18 +69,11 @@
 
 namespace ovms {
 
-GenAiServableProperties::DraftModelStrategy detectDraftModelStrategy(const std::string& draftPath) {
-    namespace fs = std::filesystem;
-    using DS = GenAiServableProperties::DraftModelStrategy;
-    if (fs::exists(fs::path(draftPath) / "openvino_mtp_model.xml"))
-        return DS::MTP;
-
-    const auto xmlPath = fs::path(draftPath) / "openvino_model.xml";
-    if (!fs::exists(xmlPath))
-        throw std::runtime_error("Draft model XML not found at: " + xmlPath.string());
+// Calls onLine for each line of the model-level rt_info block, from the last one upward.
+static void scanModelRtInfo(const std::filesystem::path& xmlPath, const std::function<void(const std::string&)>& onLine) {
     std::ifstream file(xmlPath.string(), std::ios::binary);
     if (!file.good())
-        throw std::runtime_error("Cannot read draft model XML: " + xmlPath.string());
+        throw std::runtime_error("Cannot read model XML: " + xmlPath.string());
 
     file.seekg(0, std::ios::end);
     std::streamoff remaining = file.tellg();
@@ -85,8 +82,6 @@ GenAiServableProperties::DraftModelStrategy detectDraftModelStrategy(const std::
     static constexpr size_t MAX_LINES = 500;               // safety cap if rt_info is never found
 
     bool inRtInfo = false;
-    bool foundDflash = false;
-    bool foundEagle3 = false;
     bool stop = false;
     size_t linesRead = 0;
     std::string buffer;
@@ -101,8 +96,47 @@ GenAiServableProperties::DraftModelStrategy detectDraftModelStrategy(const std::
             stop = true;
             return;
         }
-        if (!inRtInfo)
-            return;
+        if (inRtInfo)
+            onLine(l);
+    };
+
+    // Read backward in fixed-size buffers, prepending each earlier buffer to what's
+    // already accumulated, popping complete lines off the tail as soon as they are known.
+    // Stops as soon as the rt_info block has been fully scanned (its open tag reached)
+    // or MAX_LINES have been processed without finding it.
+    while (remaining > 0 && !stop && linesRead < MAX_LINES) {
+        const std::streamoff readSize = std::min(READ_BUF_SIZE, remaining);
+        remaining -= readSize;
+        file.seekg(remaining, std::ios::beg);
+        std::string chunk(static_cast<size_t>(readSize), '\0');
+        if (!file.read(chunk.data(), readSize))
+            throw std::runtime_error("Cannot read model XML: " + xmlPath.string());
+        buffer.insert(0, chunk);
+
+        size_t nlPos;
+        while (!stop && linesRead < MAX_LINES && (nlPos = buffer.rfind('\n')) != std::string::npos) {
+            processLine(buffer.substr(nlPos + 1));
+            ++linesRead;
+            buffer.erase(nlPos);
+        }
+    }
+    if (!stop && linesRead < MAX_LINES && !buffer.empty()) {
+        processLine(buffer);
+    }
+}
+
+GenAiServableProperties::DraftModelStrategy detectDraftModelStrategy(const std::string& draftPath) {
+    namespace fs = std::filesystem;
+    using DS = GenAiServableProperties::DraftModelStrategy;
+    if (fs::exists(fs::path(draftPath) / "openvino_mtp_model.xml"))
+        return DS::MTP;
+
+    const auto xmlPath = fs::path(draftPath) / "openvino_model.xml";
+    if (!fs::exists(xmlPath))
+        throw std::runtime_error("Draft model XML not found at: " + xmlPath.string());
+    bool foundDflash = false;
+    bool foundEagle3 = false;
+    scanModelRtInfo(xmlPath, [&](const std::string& l) {
         auto isTruthy = [&](const char* key, bool& found) {
             if (found)
                 return;
@@ -119,30 +153,7 @@ GenAiServableProperties::DraftModelStrategy detectDraftModelStrategy(const std::
         };
         isTruthy("dflash_mode", foundDflash);
         isTruthy("eagle3_mode", foundEagle3);
-    };
-
-    // Read backward in fixed-size buffers, prepending each earlier buffer to what's
-    // already accumulated, popping complete lines off the tail as soon as they are known.
-    // Stops as soon as the rt_info block has been fully scanned (its open tag reached)
-    // or MAX_LINES have been processed without finding it.
-    while (remaining > 0 && !stop && linesRead < MAX_LINES) {
-        const std::streamoff readSize = std::min(READ_BUF_SIZE, remaining);
-        remaining -= readSize;
-        file.seekg(remaining, std::ios::beg);
-        std::string chunk(static_cast<size_t>(readSize), '\0');
-        file.read(chunk.data(), readSize);
-        buffer.insert(0, chunk);
-
-        size_t nlPos;
-        while (!stop && linesRead < MAX_LINES && (nlPos = buffer.rfind('\n')) != std::string::npos) {
-            processLine(buffer.substr(nlPos + 1));
-            ++linesRead;
-            buffer.erase(nlPos);
-        }
-    }
-    if (!stop && linesRead < MAX_LINES && !buffer.empty()) {
-        processLine(buffer);
-    }
+    });
 
     // DFlash takes priority over EAGLE3 (mirrors GenAI's CB pipeline strategy selection)
     if (foundDflash)
@@ -150,6 +161,70 @@ GenAiServableProperties::DraftModelStrategy detectDraftModelStrategy(const std::
     if (foundEagle3)
         return DS::EAGLE3;
     return DS::FAST_DRAFT;
+}
+
+static std::optional<std::pair<uint32_t, uint32_t>> parseMajorMinor(const std::string& version) {
+    uint32_t major = 0;
+    uint32_t minor = 0;
+    const char* end = version.data() + version.size();
+    auto [majorEnd, majorError] = std::from_chars(version.data(), end, major);
+    if (majorError != std::errc() || majorEnd == end || *majorEnd != '.')
+        return std::nullopt;
+    auto [minorEnd, minorError] = std::from_chars(majorEnd + 1, end, minor);
+    if (minorError != std::errc() || (minorEnd != end && *minorEnd != '.' && *minorEnd != '-'))
+        return std::nullopt;
+    return std::make_pair(major, minor);
+}
+
+std::optional<std::string> findNewerModelVersion(const std::filesystem::path& modelsPath, const std::string& runtimeVersion) {
+    static const std::string VERSION_TAG = "<Runtime_version value=\"";
+    auto highest = parseMajorMinor(runtimeVersion);
+    std::optional<std::string> newerVersion;
+    if (!highest.has_value())
+        return newerVersion;
+    auto checkLine = [&](const std::string& line) {
+        const auto tagPos = line.find(VERSION_TAG);
+        if (tagPos == std::string::npos)
+            return;
+        const auto valuePos = tagPos + VERSION_TAG.size();
+        const std::string version = line.substr(valuePos, line.find('"', valuePos) - valuePos);
+        const auto parsed = parseMajorMinor(version);
+        if (parsed.has_value() && *parsed > *highest) {
+            highest = parsed;
+            newerVersion = version;
+        }
+    };
+    std::error_code ec;
+    const std::filesystem::directory_iterator end;
+    for (std::filesystem::directory_iterator it(modelsPath, ec); !ec && it != end; it.increment(ec)) {
+        const auto& path = it->path();
+        std::error_code fileError;
+        if (path.extension() != ".xml" || path.filename().string().rfind("openvino_", 0) != 0 || !it->is_regular_file(fileError))
+            continue;
+        try {
+            scanModelRtInfo(path, checkLine);
+        } catch (const std::exception& e) {
+            SPDLOG_LOGGER_DEBUG(modelmanager_logger, "Skipping OpenVINO version check: {}", e.what());
+        }
+    }
+    if (ec)
+        SPDLOG_LOGGER_DEBUG(modelmanager_logger, "Could not list {} to check its OpenVINO version: {}", modelsPath.string(), ec.message());
+    return newerVersion;
+}
+
+static void warnIfModelIsNewerThanRuntime(const std::filesystem::path& modelsPath) {
+    try {
+        const std::string runtimeVersion = getOpenVINOVersion();
+        const auto modelVersion = findNewerModelVersion(modelsPath, runtimeVersion);
+        if (!modelVersion.has_value())
+            return;
+        SPDLOG_LOGGER_WARN(modelmanager_logger, "Model {} was converted with OpenVINO {}, which is newer than the running OpenVINO {}. Loading may fail or crash. If it does, use a model server version with a matching or newer OpenVINO.",
+            modelsPath.string(), *modelVersion, runtimeVersion);
+        // Loading an unsupported model can crash the process before the periodic flush.
+        modelmanager_logger->flush();
+    } catch (const std::exception& e) {
+        SPDLOG_LOGGER_DEBUG(modelmanager_logger, "Could not check OpenVINO version of model {}: {}", modelsPath.string(), e.what());
+    }
 }
 
 static const std::string CHAT_TEMPLATE_WARNING_MESSAGE = "Chat template is unavailable. Servable will not respond to /chat/completions endpoint.";
@@ -699,6 +774,10 @@ Status initializeGenAiServable(std::shared_ptr<GenAiServable>& servable, const :
         status = determinePipelineType(pipelineType, nodeOptions, graphPath, modelsFormat);
         if (status != StatusCode::OK) {
             return status;
+        }
+        warnIfModelIsNewerThanRuntime(std::filesystem::path(graphPath) / nodeOptions.models_path());
+        if (!nodeOptions.draft_models_path().empty()) {
+            warnIfModelIsNewerThanRuntime(std::filesystem::path(graphPath) / nodeOptions.draft_models_path());
         }
         if (pipelineType == PipelineType::LM_CB) {
             SPDLOG_LOGGER_INFO(modelmanager_logger, "Initializing Language Model Continuous Batching servable");

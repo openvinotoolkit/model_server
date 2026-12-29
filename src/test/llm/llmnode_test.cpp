@@ -7312,6 +7312,80 @@ TEST_F(DetectDraftModelStrategyTest, MtpTakesPriorityOverXmlScan) {
         << "<net>\n<rt_info>\n<eagle3_mode value=\"1\" />\n</rt_info>\n</net>\n";
     EXPECT_EQ(ovms::detectDraftModelStrategy(directoryPath), DS::MTP);
 }
+
+// ==========================================
+// findNewerModelVersion tests
+// ==========================================
+
+class FindNewerModelVersionTest : public TestWithTempDir {
+protected:
+    const std::string runtimeVersion = "2026.9.0-22451-8a17657b995-releases/2026/9";
+
+    void writeModel(const std::string& fileName, const std::string& rtInfo) {
+        std::ofstream(ovms::FileSystem::joinPath({directoryPath, fileName}))
+            << "<net>\n<layers></layers>\n<rt_info>\n"
+            << rtInfo << "\n</rt_info>\n</net>\n";
+    }
+    std::optional<std::string> check(const std::string& modelVersion) {
+        writeModel("openvino_model.xml", "<Runtime_version value=\"" + modelVersion + "\" />\n<nncf>\n</nncf>");
+        return ovms::findNewerModelVersion(directoryPath, runtimeVersion);
+    }
+};
+
+TEST_F(FindNewerModelVersionTest, NewerVersionIsReturned) {
+    for (const std::string version : {"2026.10.0-22768-e97007fc748", "2026.10.0-22959-99c81491cc3-releases/2026/10", "2027.0.0-24452-13e939733fb", "2026.10"})
+        EXPECT_EQ(check(version), version);
+}
+
+TEST_F(FindNewerModelVersionTest, EqualOrOlderVersionIsIgnored) {
+    for (const std::string version : {"2026.9.0-22768-e97007fc748", "2026.9.1-99999-99c81491cc3-releases/2026/9", "2026.8.0-22605-894ddbcccf0", "2025.10.0-19807-44526285f24-releases/2025/10"})
+        EXPECT_EQ(check(version), std::nullopt) << version;
+}
+
+TEST_F(FindNewerModelVersionTest, MalformedVersionIsIgnored) {
+    for (const std::string version : {"", "2027", "2027.", "2027.x", "2027.1x", ".1", "-2027.1", " 2027.1", "99999999999.0.0", "2027.99999999999", "unknown"})
+        EXPECT_EQ(check(version), std::nullopt) << version;
+}
+
+TEST_F(FindNewerModelVersionTest, MalformedRuntimeVersionIsIgnored) {
+    check("2027.0.0");
+    EXPECT_EQ(ovms::findNewerModelVersion(directoryPath, "custom"), std::nullopt);
+}
+
+TEST_F(FindNewerModelVersionTest, MissingVersionIsIgnored) {
+    EXPECT_EQ(ovms::findNewerModelVersion(directoryPath, runtimeVersion), std::nullopt);
+    std::ofstream(ovms::FileSystem::joinPath({directoryPath, "openvino_language_model.xml"})) << "<net>\n<Runtime_version value=\"2027.0.0\" />\n</net>\n";
+    std::ofstream(ovms::FileSystem::joinPath({directoryPath, "openvino_vision_embeddings_model.xml"})).close();
+    writeModel("openvino_tokenizer.xml", "<openvino_tokenizers_version value=\"2027.0.0.0-728-2f9052a7ce3\" />");
+    EXPECT_EQ(ovms::findNewerModelVersion(directoryPath, runtimeVersion), std::nullopt);
+}
+
+TEST_F(FindNewerModelVersionTest, PathThatIsNotADirectoryIsIgnored) {
+    EXPECT_EQ(ovms::findNewerModelVersion(ovms::FileSystem::joinPath({directoryPath, "missing"}), runtimeVersion), std::nullopt);
+    check("2027.0.0");
+    EXPECT_EQ(ovms::findNewerModelVersion(ovms::FileSystem::joinPath({directoryPath, "openvino_model.xml"}), runtimeVersion), std::nullopt);
+}
+
+TEST_F(FindNewerModelVersionTest, UnreadableXmlDoesNotHideOtherFiles) {
+    std::filesystem::create_directory(ovms::FileSystem::joinPath({directoryPath, "openvino_a.xml"}));
+    writeModel("openvino_b.xml", "<Runtime_version value=\"2026.8.0\" />");
+    const std::filesystem::path unreadable = ovms::FileSystem::joinPath({directoryPath, "openvino_b.xml"});
+    std::filesystem::permissions(unreadable, std::filesystem::perms::none);
+    EXPECT_EQ(ovms::findNewerModelVersion(directoryPath, runtimeVersion), std::nullopt);
+    writeModel("openvino_c.xml", "<Runtime_version value=\"2026.10.0\" />");
+    EXPECT_EQ(ovms::findNewerModelVersion(directoryPath, runtimeVersion), "2026.10.0");
+    std::filesystem::permissions(unreadable, std::filesystem::perms::owner_all);
+}
+
+TEST_F(FindNewerModelVersionTest, HighestVersionInDirectoryIsReturned) {
+    writeModel("openvino_language_model.xml", "<Runtime_version value=\"2026.10.0\" />");
+    writeModel("openvino_text_embeddings_model.xml", "<Runtime_version value=\"2026.11.0\" />");
+    writeModel("openvino_vision_embeddings_model.xml", "<Runtime_version value=\"2026.8.0\" />");
+    std::filesystem::create_directory(ovms::FileSystem::joinPath({directoryPath, "backup"}));
+    writeModel("backup/openvino_model.xml", "<Runtime_version value=\"2027.0.0\" />");
+    EXPECT_EQ(ovms::findNewerModelVersion(directoryPath, runtimeVersion), "2026.11.0");
+}
+
 // ---------------------------------------------------------------------------
 // Idle unload feature: LLM graph lifecycle (issue #4141)
 // These tests require the dummy LLM model fixture (src/test/llm_testing/mzeglars/dummy-cyclic-gpt2-ov).
