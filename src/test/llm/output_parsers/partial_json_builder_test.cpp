@@ -440,7 +440,19 @@ TEST_F(PartialJsonBuilderTest, negativeCases) {
         {R"({"name",)", "Invalid JSON: Expected ':' after key."},
         {R"({"object": {"string":"1", "string",)", "Invalid JSON: Expected ':' after key."},
         {R"({"name": "get_weather",  1)", "Invalid JSON: Expected key to start with a quote or a proper object closure."},
-        {R"({"name": a)", "Invalid JSON: Expected value to start with '{', '[', '\"', digit, 't', 'f', or 'n'."},
+        {R"({"name": a)", "Invalid JSON: Expected value to start with '{', '[', '\"', digit, '-', 't', 'f', or 'n'."},
+        {R"({"lat": +)", "Invalid JSON: Expected value to start with '{', '[', '\"', digit, '-', 't', 'f', or 'n'."},
+        {R"({"lat": .)", "Invalid JSON: Expected value to start with '{', '[', '\"', digit, '-', 't', 'f', or 'n'."},
+        // invalid negative / exponent numbers
+        {R"({"lat": -})", "Invalid JSON. Content:\n{\"lat\": -}"},
+        {R"({"lat": --)", "Invalid JSON. Content with closure attempt:\n{\"lat\": --}\nOriginal content:\n{\"lat\": --"},
+        {R"({"lat": 1-)", "Invalid JSON. Content with closure attempt:\n{\"lat\": 1-}\nOriginal content:\n{\"lat\": 1-"},
+        {R"({"lat": 1+)", "Invalid JSON. Content with closure attempt:\n{\"lat\": 1+}\nOriginal content:\n{\"lat\": 1+"},
+        {R"({"lat": 1.e)", "Invalid JSON. Content with closure attempt:\n{\"lat\": 1.e}\nOriginal content:\n{\"lat\": 1.e"},
+        {R"({"lat": 1e--)", "Invalid JSON. Content with closure attempt:\n{\"lat\": 1e--}\nOriginal content:\n{\"lat\": 1e--"},
+        {R"({"lat": 1e2-)", "Invalid JSON. Content with closure attempt:\n{\"lat\": 1e2-}\nOriginal content:\n{\"lat\": 1e2-"},
+        {R"({"v": [1, +)", "Invalid JSON. Content with closure attempt:\n{\"v\": [1, +]}\nOriginal content:\n{\"v\": [1, +"},
+        {R"({"v": [1e-})", "Invalid JSON. Content with closure attempt:\n{\"v\": [1e-}]}\nOriginal content:\n{\"v\": [1e-}"},
         // invalid closure
         {R"({"numbers": []])", "Invalid JSON. Content with closure attempt:\n{\"numbers\": []]}\nOriginal content:\n{\"numbers\": []]"},
         // invalid closure
@@ -635,4 +647,127 @@ TEST_F(PartialJsonBuilderTest, computeDeltaWithModifiedStringMember) {
     ASSERT_TRUE(delta["arguments"].IsString());
     // Only the new part should be present in arguments
     ASSERT_EQ(delta["arguments"].GetString(), std::string(", \"date\":"));
+}
+
+TEST_F(PartialJsonBuilderTest, negativeAndExponentNumbersSingleChunk) {
+    PartialJsonBuilder builder;
+    auto parsedJson = builder.add(R"({"lat": -33.8, "zero": -0, "exp": 1e5, "negExp": -2.5E-3, "posExp": 3.0e+2, "arr": [-1, -2.5e-4, 0]})");
+    ASSERT_TRUE(builder.isComplete());
+    ASSERT_TRUE(parsedJson.IsObject());
+    EXPECT_DOUBLE_EQ(parsedJson["lat"].GetDouble(), -33.8);
+    EXPECT_TRUE(parsedJson["zero"].IsNumber());
+    EXPECT_DOUBLE_EQ(parsedJson["zero"].GetDouble(), 0.0);
+    EXPECT_DOUBLE_EQ(parsedJson["exp"].GetDouble(), 1e5);
+    EXPECT_DOUBLE_EQ(parsedJson["negExp"].GetDouble(), -2.5e-3);
+    EXPECT_DOUBLE_EQ(parsedJson["posExp"].GetDouble(), 3.0e2);
+    ASSERT_TRUE(parsedJson["arr"].IsArray());
+    ASSERT_EQ(parsedJson["arr"].Size(), 3);
+    EXPECT_EQ(parsedJson["arr"][0].GetInt(), -1);
+    EXPECT_DOUBLE_EQ(parsedJson["arr"][1].GetDouble(), -2.5e-4);
+    EXPECT_EQ(parsedJson["arr"][2].GetInt(), 0);
+}
+
+TEST_F(PartialJsonBuilderTest, negativeObjectValueStreamed) {
+    PartialJsonBuilder builder;
+
+    auto doc = builder.add(R"({"lat": )");
+    ASSERT_TRUE(doc.IsObject());
+    ASSERT_TRUE(doc.HasMember("lat"));
+    EXPECT_TRUE(doc["lat"].IsNull());
+
+    doc = builder.add("-");
+    ASSERT_TRUE(doc.HasMember("lat"));
+    EXPECT_TRUE(doc["lat"].IsNull());
+
+    doc = builder.add("33.");
+    ASSERT_TRUE(doc["lat"].IsInt());
+    EXPECT_EQ(doc["lat"].GetInt(), -33);
+
+    doc = builder.add("8}");
+    ASSERT_TRUE(builder.isComplete());
+    ASSERT_TRUE(doc["lat"].IsDouble());
+    EXPECT_DOUBLE_EQ(doc["lat"].GetDouble(), -33.8);
+}
+
+TEST_F(PartialJsonBuilderTest, negativeAndExponentArrayStreamed) {
+    PartialJsonBuilder builder;
+
+    auto doc = builder.add(R"({"v": [)");
+    ASSERT_TRUE(doc["v"].IsArray());
+    EXPECT_EQ(doc["v"].Size(), 0);
+
+    doc = builder.add("-");
+    ASSERT_TRUE(doc["v"].IsArray());
+    EXPECT_EQ(doc["v"].Size(), 0);
+
+    doc = builder.add("1e");
+    ASSERT_EQ(doc["v"].Size(), 1);
+    EXPECT_EQ(doc["v"][0].GetInt(), -1);
+
+    doc = builder.add("-");
+    ASSERT_EQ(doc["v"].Size(), 1);
+    EXPECT_EQ(doc["v"][0].GetInt(), -1);
+
+    doc = builder.add("2, ");
+    ASSERT_EQ(doc["v"].Size(), 1);
+    EXPECT_DOUBLE_EQ(doc["v"][0].GetDouble(), -1e-2);
+
+    doc = builder.add("-");
+    ASSERT_EQ(doc["v"].Size(), 1);
+    EXPECT_DOUBLE_EQ(doc["v"][0].GetDouble(), -1e-2);
+
+    doc = builder.add("3.5E");
+    ASSERT_EQ(doc["v"].Size(), 2);
+    EXPECT_DOUBLE_EQ(doc["v"][1].GetDouble(), -3.5);
+
+    doc = builder.add("+");
+    ASSERT_EQ(doc["v"].Size(), 2);
+    EXPECT_DOUBLE_EQ(doc["v"][1].GetDouble(), -3.5);
+
+    doc = builder.add("1]}");
+    ASSERT_TRUE(builder.isComplete());
+    ASSERT_EQ(doc["v"].Size(), 2);
+    EXPECT_DOUBLE_EQ(doc["v"][0].GetDouble(), -1e-2);
+    EXPECT_DOUBLE_EQ(doc["v"][1].GetDouble(), -35.0);
+}
+
+TEST_F(PartialJsonBuilderTest, topLevelNegativeArrayStreamed) {
+    PartialJsonBuilder builder;
+
+    auto doc = builder.add("[");
+    ASSERT_TRUE(doc.IsArray());
+    EXPECT_EQ(doc.Size(), 0);
+
+    doc = builder.add("-");
+    ASSERT_TRUE(doc.IsArray());
+    EXPECT_EQ(doc.Size(), 0);
+
+    doc = builder.add("1e+");
+    ASSERT_TRUE(doc.IsArray());
+    ASSERT_EQ(doc.Size(), 1);
+    EXPECT_EQ(doc[0].GetInt(), -1);
+
+    doc = builder.add("2]");
+    ASSERT_TRUE(builder.isComplete());
+    ASSERT_TRUE(doc.IsArray());
+    ASSERT_EQ(doc.Size(), 1);
+    EXPECT_DOUBLE_EQ(doc[0].GetDouble(), -100.0);
+}
+
+TEST_F(PartialJsonBuilderTest, negativeAndExponentIncrementalCharByChar) {
+    const std::string targetJson = R"({"a": -12.34e+5, "b": -0.5, "c": [-1, -2.5E-3, 1e-4]})";
+    PartialJsonBuilder builder;
+    rapidjson::Document parsedJson;
+    for (char ch : targetJson) {
+        parsedJson = builder.add(std::string(1, ch));
+    }
+    ASSERT_TRUE(builder.isComplete());
+    ASSERT_TRUE(parsedJson.IsObject());
+    EXPECT_DOUBLE_EQ(parsedJson["a"].GetDouble(), -12.34e5);
+    EXPECT_DOUBLE_EQ(parsedJson["b"].GetDouble(), -0.5);
+    ASSERT_TRUE(parsedJson["c"].IsArray());
+    ASSERT_EQ(parsedJson["c"].Size(), 3);
+    EXPECT_EQ(parsedJson["c"][0].GetInt(), -1);
+    EXPECT_DOUBLE_EQ(parsedJson["c"][1].GetDouble(), -2.5e-3);
+    EXPECT_DOUBLE_EQ(parsedJson["c"][2].GetDouble(), 1e-4);
 }
