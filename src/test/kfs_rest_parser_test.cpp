@@ -13,7 +13,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //*****************************************************************************
+#include <cstdint>
+#include <limits>
 #include <regex>
+#include <string>
 #include <vector>
 
 #include <gmock/gmock.h>
@@ -94,6 +97,25 @@ TEST_F(KFSRestParserTest, parseValidRequestUINT64) {
     VALIDATE_INPUT("UINT64", uint64_contents_size, uint64_contents);
 }
 
+TEST_F(KFSRestParserTest, parseValidRequestUINT64AboveUint32Range) {
+    std::string request = R"({
+    "inputs" : [
+        {
+        "name" : "input0",
+        "shape" : [ 1 ],
+        "datatype" : "UINT64",
+        "data" : [ 4294967296 ]
+        }
+    ]
+    })";
+    auto status = parser.parse(request.c_str());
+    ASSERT_EQ(status, StatusCode::OK);
+
+    auto proto = parser.getProto();
+    ASSERT_EQ(proto.inputs_size(), 1);
+    ASSERT_THAT(proto.inputs()[0].contents().uint64_contents(), ElementsAre(4294967296ULL));
+}
+
 TEST_F(KFSRestParserTest, parseValidRequestUINT32) {
     std::string request = R"({
     "inputs" : [
@@ -160,6 +182,25 @@ TEST_F(KFSRestParserTest, parseValidRequestINT64) {
     ASSERT_EQ(status, StatusCode::OK);
 
     VALIDATE_INPUT("INT64", int64_contents_size, int64_contents);
+}
+
+TEST_F(KFSRestParserTest, parseValidRequestINT64AboveInt32Range) {
+    std::string request = R"({
+    "inputs" : [
+        {
+        "name" : "input0",
+        "shape" : [ 1 ],
+        "datatype" : "INT64",
+        "data" : [ 2147483648 ]
+        }
+    ]
+    })";
+    auto status = parser.parse(request.c_str());
+    ASSERT_EQ(status, StatusCode::OK);
+
+    auto proto = parser.getProto();
+    ASSERT_EQ(proto.inputs_size(), 1);
+    ASSERT_THAT(proto.inputs()[0].contents().int64_contents(), ElementsAre(2147483648LL));
 }
 
 TEST_F(KFSRestParserTest, parseValidRequestINT32) {
@@ -785,6 +826,59 @@ TEST_F(KFSRestParserTest, parseValidRequestWithBoolInputParameter) {
     ASSERT_NE(parameter, proto.inputs()[0].parameters().end());
     ASSERT_EQ(parameter->second.parameter_choice_case(), inference::InferParameter::ParameterChoiceCase::kBoolParam);
     ASSERT_EQ(parameter->second.bool_param(), true);
+}
+
+static std::string requestWithParametersEverywhere(const std::string& value) {
+    return R"({
+    "parameters" : {"param" : )" +
+           value + R"(},
+    "inputs" : [
+        {
+        "name" : "input0",
+        "shape" : [ 1 ],
+        "datatype" : "UINT32",
+        "data" : [ 1 ],
+        "parameters" : {"param" : )" +
+           value + R"(}
+        }
+    ],
+    "outputs" : [
+        {
+        "name" : "output0",
+        "parameters" : {"param" : )" +
+           value + R"(}
+        }
+    ]
+    })";
+}
+
+TEST_F(KFSRestParserTest, parseValidRequestWithIntParametersAroundInt32AndInt64Limits) {
+    const std::vector<int64_t> values{
+        std::numeric_limits<int64_t>::min(),
+        -2147483649,
+        -2147483648,
+        2147483647,
+        2147483648,
+        std::numeric_limits<int64_t>::max()};
+    for (int64_t value : values) {
+        SCOPED_TRACE(value);
+        KFSRestParser parser;
+        ASSERT_EQ(parser.parse(requestWithParametersEverywhere(std::to_string(value)).c_str()), StatusCode::OK);
+        auto proto = parser.getProto();
+        ASSERT_EQ(proto.inputs_size(), 1);
+        ASSERT_EQ(proto.outputs_size(), 1);
+        EXPECT_EQ(proto.parameters().at("param").int64_param(), value);
+        EXPECT_EQ(proto.inputs()[0].parameters().at("param").int64_param(), value);
+        EXPECT_EQ(proto.outputs()[0].parameters().at("param").int64_param(), value);
+    }
+}
+
+TEST_F(KFSRestParserTest, parseInvalidRequestWithIntParameterOutsideInt64Range) {
+    for (const std::string value : {"9223372036854775808", "-9223372036854775809"}) {
+        SCOPED_TRACE(value);
+        KFSRestParser parser;
+        EXPECT_EQ(parser.parse(requestWithParametersEverywhere(value).c_str()), StatusCode::REST_COULD_NOT_PARSE_PARAMETERS);
+    }
 }
 
 TEST_F(KFSRestParserTest, parseValidRequestWithNoDataButBinaryInputsParameter) {

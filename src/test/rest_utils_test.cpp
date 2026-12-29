@@ -13,13 +13,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //*****************************************************************************
+#include <cstdint>
 #include <optional>
+#include <vector>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include "../logging.hpp"
 #include "../rest_utils.hpp"
+#include "src/port/rapidjson_document.hpp"
 #include "src/status.hpp"
 #include "test_utils.hpp"
 
@@ -834,6 +837,21 @@ TEST_F(KFSMakeJsonFromPredictResponseValTest, MakeJsonFromPredictResponse_Option
             "data": [4000000000, 1]
         }]
 })");
+}
+
+TEST_F(KFSMakeJsonFromPredictResponseValTest, MakeJsonFromPredictResponse_IntParametersAroundInt32Limits) {
+    for (int64_t value : std::vector<int64_t>{-2147483649, -2147483648, 2147483647, 2147483648}) {
+        SCOPED_TRACE(value);
+        (*proto.mutable_parameters())["key"].set_int64_param(value);
+        (*single_uint64_val->mutable_parameters())["key"].set_int64_param(value);
+        ASSERT_EQ(makeJsonFromPredictResponse(proto, &json, inferenceHeaderContentLength), StatusCode::OK);
+        rapidjson::Document doc;
+        ASSERT_FALSE(doc.Parse(json.c_str()).HasParseError());
+        ASSERT_TRUE(doc["parameters"]["key"].IsInt64());
+        EXPECT_EQ(doc["parameters"]["key"].GetInt64(), value);
+        ASSERT_TRUE(doc["outputs"][0]["parameters"]["key"].IsInt64());
+        EXPECT_EQ(doc["outputs"][0]["parameters"]["key"].GetInt64(), value);
+    }
 }
 
 TEST_F(KFSMakeJsonFromPredictResponseValTest, MakeJsonFromPredictResponse_OptionalBoolParameter) {

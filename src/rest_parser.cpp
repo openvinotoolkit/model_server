@@ -51,9 +51,9 @@ Status KFSRestParser::parseId(rapidjson::Value& node) {
         } else if (parameter.value.IsBool()) {                                                                \
             auto requestParameters = PROTO.mutable_parameters();                                              \
             ((*requestParameters)[parameter.name.GetString()]).set_bool_param(parameter.value.GetBool());     \
-        } else if (parameter.value.IsInt()) {                                                                 \
+        } else if (parameter.value.IsInt64()) {                                                               \
             auto requestParameters = PROTO.mutable_parameters();                                              \
-            ((*requestParameters)[parameter.name.GetString()]).set_int64_param(parameter.value.GetInt());     \
+            ((*requestParameters)[parameter.name.GetString()]).set_int64_param(parameter.value.GetInt64());   \
         } else {                                                                                              \
             return StatusCode::REST_COULD_NOT_PARSE_PARAMETERS;                                               \
         }                                                                                                     \
@@ -126,7 +126,7 @@ Status KFSRestParser::parseData(rapidjson::Value& node, ::KFSRequest::InferInput
     if (input.datatype() == "FP32") {
         HANDLE_VALUE(mutable_fp32_contents, GetFloat, IsNumber)
     } else if (input.datatype() == "INT64") {
-        HANDLE_VALUE(mutable_int64_contents, GetInt64, IsInt)
+        HANDLE_VALUE(mutable_int64_contents, GetInt64, IsInt64)
     } else if (input.datatype() == "INT32") {
         HANDLE_VALUE(mutable_int_contents, GetInt, IsInt)
     } else if (input.datatype() == "INT16") {
@@ -134,7 +134,7 @@ Status KFSRestParser::parseData(rapidjson::Value& node, ::KFSRequest::InferInput
     } else if (input.datatype() == "INT8") {
         HANDLE_VALUE(mutable_int_contents, GetInt, IsInt)
     } else if (input.datatype() == "UINT64") {
-        HANDLE_VALUE(mutable_uint64_contents, GetUint64, IsUint)
+        HANDLE_VALUE(mutable_uint64_contents, GetUint64, IsUint64)
     } else if (input.datatype() == "UINT32") {
         HANDLE_VALUE(mutable_uint_contents, GetUint, IsUint)
     } else if (input.datatype() == "UINT16") {
