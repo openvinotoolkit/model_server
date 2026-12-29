@@ -20,6 +20,9 @@
 #include <iterator>
 #include <memory>
 #include <mutex>
+#if (MEDIAPIPE_DISABLE == 0)
+#include <optional>
+#endif
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -31,6 +34,11 @@
 
 #include "src/servable_management/servable_group_manager.hpp"
 #include "constructor_enabled_model_manager.hpp"
+#if (MEDIAPIPE_DISABLE == 0)
+#include "src/mediapipe_internal/mediapipegraphdefinition.hpp"
+#include "src/mediapipe_internal/mediapipegraphexecutor.hpp"
+#include "src/mediapipe_internal/pipelinedefinitionstatus.hpp"
+#endif
 #include "src/model.hpp"
 #include "src/servable_management/servable_loading_queue.hpp"
 #include "src/servable_management/servable_loading_task.hpp"
@@ -211,35 +219,77 @@ protected:
         std::ofstream(brokenModelDir() + "/1/broken.xml") << "not a valid IR model";
     }
 
+#if (MEDIAPIPE_DISABLE == 0)
+    std::string passthroughGraphPath() const {
+        return directoryPath + "/passthrough.pbtxt";
+    }
+
+    void writePassthroughGraph(const std::string& path) {
+        std::ofstream(path) << R"(
+            input_stream: "SOME:in"
+            output_stream: "SOME:out"
+            node {
+              calculator: "PassThroughCalculator"
+              input_stream: "SOME:in"
+              output_stream: "SOME:out"
+            }
+        )";
+    }
+
+    std::string reloadedGraphPath() const {
+        return directoryPath + "/h2.pbtxt";
+    }
+#endif
+
+    std::string configFilePath() const {
+        return directoryPath + "/config.json";
+    }
+
     std::string swapConfig() const {
-        return R"({"model_config_list": [
+        std::string config = R"({"model_config_list": [
             {"config": {"name": "a1", "base_path": ")" +
-               dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupA"}},
+                             dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupA"}},
             {"config": {"name": "a2", "base_path": ")" +
-               dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupA"}},
+                             dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupA"}},
             {"config": {"name": "b1", "base_path": ")" +
-               dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupB"}},
+                             dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupB"}},
             {"config": {"name": "b2", "base_path": ")" +
-               dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupB"}},
+                             dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupB"}},
             {"config": {"name": "c1", "base_path": ")" +
-               dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupC"}},
+                             dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupC"}},
             {"config": {"name": "c2", "base_path": ")" +
-               brokenModelDir() + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupC"}},
+                             brokenModelDir() + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupC"}},
             {"config": {"name": "d1", "base_path": ")" +
-               brokenModelDir() + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupD"}},
+                             brokenModelDir() + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupD"}},
             {"config": {"name": "d2", "base_path": ")" +
-               dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupD"}}
-        ]})";
+                             dummy_model_location + R"(", "target_device": "CPU", "nireq": 1, "group_name": "groupD"}}
+            ])";
+#if (MEDIAPIPE_DISABLE == 0)
+        config += R"(,
+        "mediapipe_config_list": [
+            {"name": "g1", "graph_path": ")" +
+                  passthroughGraphPath() + R"(", "group_name": "groupG"},
+            {"name": "h1", "graph_path": ")" +
+                  passthroughGraphPath() + R"(", "group_name": "groupH"},
+            {"name": "h2", "graph_path": ")" +
+                  reloadedGraphPath() + R"(", "group_name": "groupH"}
+        ])";
+#endif
+        config += "}";
+        return config;
     }
 
     void SetUp() override {
         TestWithTempDir::SetUp();
         writeBrokenModel();
-        std::string configFilePath = directoryPath + "/config.json";
-        std::ofstream(configFilePath) << swapConfig();
+#if (MEDIAPIPE_DISABLE == 0)
+        writePassthroughGraph(passthroughGraphPath());
+        writePassthroughGraph(reloadedGraphPath());
+#endif
+        std::ofstream(configFilePath()) << swapConfig();
 
         mm = std::make_unique<ConstructorEnabledModelManager>(uint64_t{30'000'000});
-        auto status = mm->loadConfig(configFilePath);
+        auto status = mm->loadConfig(configFilePath());
         ASSERT_TRUE(status.ok()) << status.string();
         groupManager = mm->getGroupManager();
         ASSERT_NE(groupManager, nullptr);
@@ -365,6 +415,120 @@ TEST_F(ServableGroupSwapTest, RequestedServableIsLoadedFirstWithinGroupLastAlpha
 
 TEST_F(ServableGroupSwapTest, RequestedServableIsLoadedFirstWithinGroupFirstAlphabetically) {
     expectRequestedLoadsFirst("a1");
+}
+
+#if (MEDIAPIPE_DISABLE == 0)
+// Inference may start after the swap's drain check but before the put-to-sleep task runs.
+TEST_F(ServableGroupSwapTest, FailedGraphUnloadDoesNotReportGroupUnloaded) {
+    ASSERT_TRUE(groupManager->ensureServableLoaded("g1", *mm).ok());
+    ASSERT_EQ(groupManager->getActiveGroupName(), "groupG");
+    auto* graph = mm->getMediapipeFactory().findDefinitionByName("g1");
+    ASSERT_NE(graph, nullptr);
+    ASSERT_EQ(graph->getStateCode(), PipelineDefinitionStateCode::AVAILABLE);
+
+    auto inFlight = std::make_shared<std::optional<ActiveInferenceGuard>>();
+    auto counter = graph->getActiveInferenceCount();
+
+    mm->getLoadingQueue().setTaskObserver(
+        [inFlight, counter](TaskEvent event, const ServableLoadingTask& task) {
+            if (event == TaskEvent::Executed && task.type == ServableLoadingTaskType::PutToSleepMediapipe &&
+                task.name == "g1" && !inFlight->has_value()) {
+                inFlight->emplace(counter, nullptr);
+            }
+        });
+
+    auto status = groupManager->ensureServableLoaded("b1", *mm);
+
+    ASSERT_TRUE(inFlight->has_value()) << "g1 put-to-sleep task was not executed";
+    EXPECT_EQ(graph->getStateCode(), PipelineDefinitionStateCode::AVAILABLE);
+    EXPECT_EQ(status, StatusCode::MEDIAPIPE_PUT_TO_SLEEP_ACTIVE_INFERENCES)
+        << "swap must fail while g1 still holds its resources";
+    EXPECT_EQ(groupManager->getActiveGroupName(), "groupG")
+        << "groupG is still resident, so it must stay tracked for a later unload";
+
+    mm->getLoadingQueue().setTaskObserver(nullptr);
+    inFlight->reset();
+}
+
+TEST_F(ServableGroupSwapTest, GraphFailedOnConfigReloadIsPutToSleepAndRetriedOnWakeUp) {
+    auto* healthy = mm->getMediapipeFactory().findDefinitionByName("h1");
+    auto* failed = mm->getMediapipeFactory().findDefinitionByName("h2");
+    ASSERT_NE(healthy, nullptr);
+    ASSERT_NE(failed, nullptr);
+
+    ASSERT_TRUE(groupManager->ensureServableLoaded("h1", *mm).ok());
+    ASSERT_EQ(groupManager->getActiveGroupName(), "groupH");
+    ASSERT_EQ(healthy->getStateCode(), PipelineDefinitionStateCode::AVAILABLE);
+    ASSERT_EQ(failed->getStateCode(), PipelineDefinitionStateCode::AVAILABLE);
+
+    std::ofstream(reloadedGraphPath()) << "not a valid graph";
+    (void)mm->loadConfig(configFilePath());
+    ASSERT_EQ(failed->getStateCode(), PipelineDefinitionStateCode::LOADING_PRECONDITION_FAILED);
+    ASSERT_EQ(groupManager->getActiveGroupName(), "groupH");
+
+    auto status = groupManager->ensureServableLoaded("b1", *mm);
+    EXPECT_TRUE(status.ok()) << "a graph that failed to load holds nothing, so it must not block the swap: " << status.string();
+    EXPECT_EQ(groupManager->getActiveGroupName(), "groupB");
+    EXPECT_EQ(healthy->getStateCode(), PipelineDefinitionStateCode::SLEEPING);
+    EXPECT_EQ(failed->getStateCode(), PipelineDefinitionStateCode::SLEEPING);
+
+    writePassthroughGraph(reloadedGraphPath());
+    status = groupManager->ensureServableLoaded("h2", *mm);
+    EXPECT_TRUE(status.ok()) << "next wake-up must retry loading the failed graph: " << status.string();
+    EXPECT_EQ(failed->getStateCode(), PipelineDefinitionStateCode::AVAILABLE);
+}
+
+// Executors created before a failed reload keep the old pipeline alive until they finish.
+TEST_F(ServableGroupSwapTest, GraphFailedOnConfigReloadWithInferenceInFlightBlocksSwap) {
+    auto* failed = mm->getMediapipeFactory().findDefinitionByName("h2");
+    ASSERT_NE(failed, nullptr);
+    ASSERT_TRUE(groupManager->ensureServableLoaded("h1", *mm).ok());
+    ASSERT_EQ(groupManager->getActiveGroupName(), "groupH");
+
+    std::ofstream(reloadedGraphPath()) << "not a valid graph";
+    (void)mm->loadConfig(configFilePath());
+    ASSERT_EQ(failed->getStateCode(), PipelineDefinitionStateCode::LOADING_PRECONDITION_FAILED);
+
+    auto inFlight = std::make_shared<std::optional<ActiveInferenceGuard>>();
+    auto counter = failed->getActiveInferenceCount();
+    mm->getLoadingQueue().setTaskObserver(
+        [inFlight, counter](TaskEvent event, const ServableLoadingTask& task) {
+            if (event == TaskEvent::Executed && task.type == ServableLoadingTaskType::PutToSleepMediapipe &&
+                task.name == "h2" && !inFlight->has_value()) {
+                inFlight->emplace(counter, nullptr);
+            }
+        });
+
+    auto status = groupManager->ensureServableLoaded("b1", *mm);
+
+    ASSERT_TRUE(inFlight->has_value()) << "h2 put-to-sleep task was not executed";
+    EXPECT_EQ(status, StatusCode::MEDIAPIPE_PUT_TO_SLEEP_ACTIVE_INFERENCES);
+    EXPECT_EQ(failed->getStateCode(), PipelineDefinitionStateCode::LOADING_PRECONDITION_FAILED);
+    EXPECT_EQ(groupManager->getActiveGroupName(), "groupH");
+
+    mm->getLoadingQueue().setTaskObserver(nullptr);
+    inFlight->reset();
+}
+#endif
+
+TEST_F(ServableGroupSwapTest, GroupWithFailedModelMemberIsFullyPutToSleep) {
+    ASSERT_NO_FATAL_FAILURE(ensureLoaded("c1"));
+    ASSERT_EQ(groupManager->getActiveGroupName(), "groupC");
+    auto failed = mm->findModelByName("c2")->getDefaultModelInstance();
+    ASSERT_NE(failed, nullptr);
+    ASSERT_NE(failed->getStatus().getState(), ModelVersionState::AVAILABLE);
+
+    ASSERT_NO_FATAL_FAILURE(ensureLoaded("b1"));
+    EXPECT_EQ(groupManager->getActiveGroupName(), "groupB");
+    EXPECT_EQ(mm->findModelByName("c1")->getDefaultModelInstance()->getStatus().getState(), ModelVersionState::SLEEPING);
+    EXPECT_EQ(failed->getStatus().getState(), ModelVersionState::SLEEPING);
+
+    clearRecorded();
+    EXPECT_FALSE(groupManager->ensureServableLoaded("c2", *mm).ok());
+    auto executed = recorded(TaskEvent::Executed);
+    EXPECT_TRUE(std::any_of(executed.begin(), executed.end(), [](const RecordedEvent& e) {
+        return e.type == ServableLoadingTaskType::WakeUpModel && e.name == "c2";
+    })) << "next request must retry loading the failed model";
 }
 
 TEST_F(ServableGroupSwapTest, GroupLoadHidesSiblingFailureButDirectRequestSeesIt) {

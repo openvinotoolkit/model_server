@@ -2552,7 +2552,13 @@ ovms_cc_test_library(
         "//src/servable_management:modelmanager",
         "//src:modelconfig",
         "@com_google_googletest//:gtest",
-    ],
+    ] + select({
+        "//:not_disable_mediapipe": [
+            "//src/mediapipe_internal:libovms_mediapipe",
+            "//src/mediapipe_internal:pipelinedefinitionstatus",
+        ],
+        "//:disable_mediapipe": [],
+    }),
 )
 
 ovms_cc_test_library(
