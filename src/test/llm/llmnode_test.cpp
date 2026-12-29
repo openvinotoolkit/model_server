@@ -6384,6 +6384,7 @@ TEST_F(LLMOptionsHttpTest, LLMNodeOptionsSpeculativeDecodingSanityCheck) {
     ASSERT_TRUE(::google::protobuf::TextFormat::ParseFromString(testPbtxt, &config));
     std::shared_ptr<GenAiServable> servable;
     ASSERT_EQ(initializeGenAiServable(servable, config.node(0), ""), StatusCode::OK);
+    EXPECT_TRUE(servable->getProperties()->allowSpeculativeSampling);
 }
 
 TEST_F(LLMOptionsHttpTest, LegacyServableDraftModelsPathIsProcessedNotIgnored) {
@@ -6992,14 +6993,25 @@ TEST(BaseGenerationConfigBuilderTest, Eagle3BranchingFactorAndTreeDepthMapped) {
 }
 
 TEST(BaseGenerationConfigBuilderTest, Eagle3RejectsTreeDraftingWithSampling) {
-    ov::genai::GenerationConfig baseConfig;
-    BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::EAGLE3};
-    TokenGenerationOptions request;
-    request.sampling.temperature = 0.7f;
-    request.decoding.branchingFactor = 2u;
-    request.decoding.treeDepth = 2u;
-    builder.applyGenerationOptions(request);
-    EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
+    {
+        ov::genai::GenerationConfig baseConfig;
+        BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::EAGLE3};
+        TokenGenerationOptions request;
+        request.sampling.temperature = 0.7f;
+        request.decoding.branchingFactor = 2u;
+        request.decoding.treeDepth = 2u;
+        builder.applyGenerationOptions(request);
+        EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
+    }
+    {
+        ov::genai::GenerationConfig baseConfig;  // default temperature = 1.0f
+        BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::EAGLE3};
+        TokenGenerationOptions request;
+        request.decoding.branchingFactor = 2u;
+        request.decoding.treeDepth = 2u;
+        builder.applyGenerationOptions(request);
+        EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
+    }
 }
 
 TEST(BaseGenerationConfigBuilderTest, Eagle3TreeDraftingAllowsOmittedTemperatureWhenBaseIsGreedyOrLegacy) {
@@ -7238,10 +7250,7 @@ TEST_P(BaseGenerationConfigBuilderSpeculativeSamplingTest, RejectsMultipleReturn
     EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
 }
 
-TEST_P(BaseGenerationConfigBuilderSpeculativeSamplingTest, RejectsTreeDraftingWhenUnsupported) {
-    if (GetParam() == DecodingMethod::EAGLE3) {
-        return;
-    }
+TEST_P(BaseGenerationConfigBuilderSpeculativeSamplingTest, TreeDraftingHandling) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, GetParam()};
     TokenGenerationOptions request;
@@ -7249,7 +7258,11 @@ TEST_P(BaseGenerationConfigBuilderSpeculativeSamplingTest, RejectsTreeDraftingWh
     request.decoding.treeDepth = 2u;
     request.decoding.branchingFactor = 2u;
     builder.applyGenerationOptions(request);
-    EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
+    if (GetParam() == DecodingMethod::EAGLE3) {
+        EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
+    } else {
+        EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -7260,6 +7273,24 @@ INSTANTIATE_TEST_SUITE_P(
         DecodingMethod::EAGLE3,
         DecodingMethod::DFLASH,
         DecodingMethod::MTP));
+
+TEST(BaseGenerationConfigBuilderTest, GenerationConfigBuilderForwardsAllowSpeculativeSampling) {
+    ov::genai::GenerationConfig baseConfig;
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.7f;
+    {
+        GenerationConfigBuilder builder{baseConfig, "", false, DecodingMethod::FAST_DRAFT, std::nullopt, std::nullopt, /*allowSpeculativeSampling=*/true};
+        builder.applyGenerationOptions(request);
+        EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
+        EXPECT_TRUE(builder.getConfig().do_sample);
+    }
+    {
+        GenerationConfigBuilder builder{baseConfig, "", false, DecodingMethod::FAST_DRAFT, std::nullopt, std::nullopt, /*allowSpeculativeSampling=*/false};
+        builder.applyGenerationOptions(request);
+        EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
+        EXPECT_FALSE(builder.getConfig().do_sample);
+    }
+}
 
 TEST(BaseGenerationConfigBuilderTest, PromptLookupDefaultsApplied) {
     ov::genai::GenerationConfig baseConfig;

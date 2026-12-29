@@ -339,7 +339,7 @@ absl::Status GenAiServable::prepareInputs(std::shared_ptr<GenAiServableExecution
         getProperties()->decodingMethod,
         getProperties()->maxTokensLimit,
         getProperties()->maxModelLength,
-        supportsSpeculativeSampling());
+        getProperties()->allowSpeculativeSampling);
     try {
         std::visit([&](const auto& task) {
             configBuilder.build(task, generationContext, getProperties()->reasoningParserName, getProperties()->tokenizer);
