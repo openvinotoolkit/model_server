@@ -13,7 +13,6 @@ libazure-storage-files-shares.so.12.18.0
 libespeak-ng.so->libespeak-ng.so.1
 libespeak-ng.so.1->libespeak-ng.so.1.52.0.1
 libespeak-ng.so.1.52.0.1
-libgit2.so
 libjsoncpp.so
 libopencv_calib3d.so->libopencv_calib3d.so.414
 libopencv_calib3d.so.4.14.0

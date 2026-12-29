@@ -113,13 +113,19 @@ Shared configuration options for the pull, and pull & start mode. In the presenc
 | Option                      | Value format | Description                                                                                                   |
 |-----------------------------|--------------|---------------------------------------------------------------------------------------------------------------|
 | `--pull`                    | `NA`         | Runs the server in pull mode to download the model from the Hugging Face repository.                          |
-| `--source_model`            | `string`     | Name of the model in the Hugging Face repository. If not set, `model_name` is used.                           |
+| `--source_model`            | `string`     | Hugging Face repository ID or OCI reference prefixed with `oci://`. If not set, `model_name` is used.        |
 | `--model_repository_path`   | `string`     | Directory where all required model files will be saved.                                                       |
 | `--model_name`              | `string`     | Name of the model as exposed externally by the server.                                                        |
 | `--target_device`           | `string`     | Device name to be used to execute inference operations. For `--task text_generation`, accepted values include `CPU`/`GPU`/`NPU`/`AUTO`, `GPU.<index>`, and `HETERO:<...>`/`AUTO:<...>` (for example `AUTO:GPU,CPU`). If not specified, it is auto-detected using available GPU devices, with fallback to `CPU` (NPU must be selected explicitly). See [Automatic target device detection](#automatic-target-device-detection). |
 | `--task`                    | `string`     | Task type the model will support (`text_generation`, `embeddings`, `rerank`, `image_generation`, `text2speech`, `speech2text`). If not specified, automatically inferred from model metadata. See [Automatic task detection](#automatic-task-detection). |
 | `--overwrite_models`        | `NA`         | If set, an existing model with the same name will be overwritten. If not set, the server will use existing model files if available. |
 | `--gguf_filename`           | `string`     | Filename of the wanted quantization type from Hugging Face GGUF repository.                                        |
+| `--source_revision`         | `string`     | Repository branch, tag or commit. Default: `main`; ModelScope defaults to `master`.                            |
+| `--download_workers`        | `integer`    | Maximum number of concurrent file downloads. Default: `4`.                                                    |
+| `--source_include`          | `string`     | Repository-relative source file or glob pattern to include. May be repeated.                                  |
+| `--source_exclude`          | `string`     | Repository-relative source file or glob pattern to exclude. May be repeated.                                  |
+| `--source_subfolder`        | `string`     | Repository source subfolder to expose as the model root.                                                      |
+| `--update_models`           | `NA`         | Optional compatibility flag for incremental managed updates. `--pull` performs this automatically.              |
 
 > **NOTE:** If you want to use model that is split into several `.gguf` files, you should specify the filename of the first part only, e.g. `--gguf_filename model-name-00001-of-00002.gguf`.
 
@@ -137,17 +143,12 @@ There are also additional environment variables that may change the behavior of 
 
 | Variable        | Value format | Description                                                                                                              |
 |-----------------|--------------|--------------------------------------------------------------------------------------------------------------------------|
-| `HF_ENDPOINT`   | `string`     | Default: `https://huggingface.co`. For users in China, set to `https://www.modelscope.cn/models` or `https://hf-mirror.com` if needed.                                 |
-| `HF_TOKEN`      | `string`     | Authentication token required for accessing some models from Hugging Face.                                               |
+| `HF_ENDPOINT`   | `string`     | Default: `https://huggingface.co`. Supports compatible mirrors such as `https://hf-mirror.com`, `https://modelscope.ai`, or `https://www.modelscope.cn`.                              |
+| `HF_TOKEN`      | `string`     | Authentication token required for accessing gated or private Hugging Face models.                                      |
+| `OCI_TOKEN`     | `string`     | Bearer token for private OCI registries. This is separate from `HF_TOKEN`.                                             |
 | `https_proxy`   | `string`     | If set, model downloads will use this proxy.                                                                             |
 | `OVMS_MODEL_REPOSITORY_PATH`   | `string`     | If set, it defines default value for `--model_repository_path` and `--config_path` as config.json in the model repository path   |
 
-### Advanced Environment Variables for Pull Mode
-| Variable                            | Format  | Description                                                                                                |
-|-------------------------------------|---------|------------------------------------------------------------------------------------------------------------|
-| `GIT_OPT_SET_SERVER_CONNECT_TIMEOUT`| `int`   | Timeout to attempt connections to a remote server. Default value 4000 ms.                                  |
-| `GIT_OPT_SET_SERVER_TIMEOUT`        | `int`   | Timeout for reading from and writing to a remote server. Default value 4000 ms.                            |
-| `GIT_OPT_SET_SSL_CERT_LOCATIONS`    | `string`| Path to check for ssl certificates.                                                                        |  
 
 Task specific parameters for different tasks (text generation/image generation/embeddings/rerank/text2speech/speech2text) are listed below:
 

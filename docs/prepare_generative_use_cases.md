@@ -12,7 +12,7 @@ ovms_docs_pull_optimum
 
 ```
 
-Prepare models using OVMS [pull mode](./pull_hf_models.md) (recommended).
+Prepare Hugging Face or ModelScope models using OVMS [pull mode](./pull_hf_models.md) (recommended). For OCI registry GGUF artifacts, use [pulling OCI models](./pull_oci_models.md).
 
 Prepare models using [python script](../demos/common/export_models/README.md).
 

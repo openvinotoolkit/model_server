@@ -5,6 +5,7 @@ This document describes how to use the OpenVINO Model Server (OVMS) pull feature
 - pull pre-configured models in IR format (recommended)
 - pull GGUF models from Hugging Face
 - pull models with automatic conversion and quantization via `optimum-cli` (described in [pulling with conversion](./pull_optimum_cli.md))
+- pull GGUF models from OCI registries (described in [pulling OCI models](./pull_oci_models.md))
 
 > **Note:** Models in IR format must be exported using `optimum-cli`, including tokenizer and detokenizer files (also in IR format), if applicable. If they are missing, add them with `convert_tokenizer --with-detokenizer`.
 
@@ -117,59 +118,41 @@ Each adapter can optionally specify a default alpha weight: `alias=source:0.7` (
 
 For more details, see the [LoRA Adapters documentation](./image_generation/reference.md#lora-adapters).
 
-## Resuming an interrupted pull
+## Pull revisions and repository selection
 
-Pulling Generative AI models from Hugging Face often involves transferring multi-gigabyte LFS files (e.g. `openvino_model.bin`). To make this robust against network errors and operator interventions, OVMS pull mode persists the in-progress download state on disk and resumes from where it stopped on the next `--pull` invocation. No extra flags are required — simply re-run the same `--pull` command against the same `--model_repository_path` and OVMS will continue any partially downloaded LFS files instead of starting from scratch.
-
-### What is persisted
-
-While a pull is in flight, OVMS / libgit2 keeps the following on disk under your `--model_repository_path`:
-
-| Artifact | Purpose |
-|---|---|
-| `<repo>.lfswip` (sibling of the repository directory) | Marker file indicating that an LFS download is work-in-progress. |
-| `<file>.lfs_part` (next to each LFS-tracked file) | Partially downloaded LFS object. The next `--pull` resumes the HTTP transfer from the existing byte offset. |
-| LFS pointer file (in place of the final binary) | Standard `version https://git-lfs.github.com/spec/v1` pointer that allows libgit2 to identify which OID still needs to be fetched. |
-
-When the LFS transfer for a file completes successfully, the `.lfs_part` file is renamed to its final name and the pointer is replaced. Once **all** LFS files are present, the `.lfswip` marker is removed and the repository is considered clean.
-
-### Resume after Ctrl+C / SIGINT (graceful cancel)
-
-Pressing **Ctrl+C** (or sending `SIGINT` / `SIGTERM` on Linux, `CTRL_BREAK_EVENT` on Windows) while `ovms --pull` is running triggers a graceful cancellation:
-
-1. OVMS marks the server as shutting down.
-2. libgit2 clone / LFS callbacks observe the cancellation request and abort the in-flight HTTP transfer cleanly.
-3. The process exits with a non-zero status code. Partial `.lfs_part` files and the `.lfswip` marker are left on disk on purpose.
-4. Re-running the **same** `--pull` command resumes each partial file using HTTP `Range` requests and finishes the remaining downloads.
-
-This is the recommended way to interrupt a pull — it avoids corrupted partial data and lets you resume without re-downloading completed files.
-
-### Resume after process termination (forced kill / power loss)
-
-If the OVMS process is killed forcibly (`SIGKILL`, OOM killer, container stop with no grace period, host crash, power loss), the on-disk state is the same as for a graceful cancel: any LFS files that were in flight remain as `<file>.lfs_part` plus an LFS pointer file, and the `.lfswip` marker is still present. The next `--pull` invocation:
-
-1. Detects the `.lfswip` marker and the leftover LFS pointer files.
-2. For each affected file, opens an HTTP `Range` request starting at the current size of the corresponding `.lfs_part` file and continues the transfer.
-3. Cleans up the marker once every LFS file is fully present.
-
-If a forced termination corrupted an in-progress write, the resumed transfer will detect the size/hash mismatch on completion and the file will be re-downloaded on a subsequent attempt. User-edited or user-deleted files are **not** restored automatically — once a `--pull` has finished successfully, OVMS treats the local repository as authoritative and will not overwrite or re-fetch files that you have modified or removed. To force OVMS to re-download a model from scratch, pass `--overwrite_models` on the next `--pull` invocation; the existing model directory under `--model_repository_path` will be replaced with a fresh download.
-
-### Tuning resume behavior
-
-The number of resume attempts per LFS file and the interval between them can be tuned via environment variables read once on process start (defaults shown):
-
-| Environment variable | Default | Description |
-|---|---|---|
-| `GIT_LFS_RESUME_ATTEMPTS` | `5` | Maximum number of resume attempts for a single LFS file before giving up. `0` disables resume. |
-| `GIT_LFS_RESUME_INTERVAL_SECONDS` | `10` | Delay between consecutive resume attempts. |
-
-On startup OVMS logs the resolved configuration, e.g.:
+Hugging Face repositories can be pinned to a branch, tag, or commit with `--source_revision`. The default remains `main`. Repositories are listed through the provider API and downloaded through HTTP without invoking Git. Use `--source_include` and `--source_exclude` to select repository-relative source files or glob patterns, and `--source_subfolder` to expose a repository subfolder as the model root.
 
 ```text
-[INFO] LFS resume: attempts=5 interval=10 s
+ovms --pull --source_model OpenVINO/gemma-4-12B-it-int4-ov --source_revision main --source_include 'openvino_*.xml' --source_include 'openvino_*.bin' --model_repository_path /models --task text_generation
 ```
 
-> **Note:** Resume relies on the remote server honoring HTTP `Range` requests. Hugging Face Hub supports this by default; private mirrors must allow ranged GETs for resume to work.
+Use `--download_workers` to limit concurrent file transfers. `--pull` downloads a missing destination and synchronizes differences in an existing downloaded snapshot automatically, so `--update_models` is not needed. `--overwrite_models` remains the explicit destructive replacement mode.
+
+Without `--port` or `--rest_port`, `--pull` downloads or updates the model and exits after graph configuration is created. When `--port` or `--rest_port` is set together with `--pull`, OVMS synchronizes the model and starts the server in the same invocation.
+
+ModelScope is supported through its native file-list API when `HF_ENDPOINT` points to `modelscope.ai` or `www.modelscope.cn`. The default ModelScope revision is `master`. Hugging Face repositories use `Link` headers for paginated tree listings and pin mutable revisions to the commit returned by the Hub API.
+
+OCI model references use `oci://` and currently support a single GGUF weight from OCI model manifests. Docker Hub Bearer authentication and generic registry Bearer challenges are supported. OCI manifests that are indexes select a matching `linux/amd64` or `linux/arm64` descriptor. Private registries can use `OCI_TOKEN`; `HF_TOKEN` is never used as an OCI credential. Unsupported or ambiguous media types and platform descriptors return an explicit error.
+
+```text
+ovms --pull --source_model oci://docker.io/ai/gemma3:latest --model_repository_path /models --task text_generation
+```
+
+## Resuming an interrupted pull
+
+HTTP snapshot pulls use staged files, `.ovms_part` partial downloads, `.ovms-pull.transaction` journals and a `.ovms-pull.json` manifest.
+
+- `.ovms_part` is kept beside the staged file until the transfer completes. The next pull retries the file and requests the remaining byte range when the server supports HTTP `Range`.
+- If the server ignores `Range`, OVMS restarts that file from byte zero.
+- `.ovms-pull.json` records the source, pinned revision, selected file paths, sizes and available content identities.
+- `.ovms-pull.transaction` and `.ovms-pull.backup` record in-progress update state. After an interrupted or forced termination, OVMS restores the previous snapshot before a new pull begins.
+- Completed files are published only after transfer and available size/digest checks pass.
+
+Existing `.lfswip` and `.lfs_part` state left by legacy libgit2 pulls is not used by the HTTP snapshot provider. Re-run with `--overwrite_models` to replace an existing legacy checkout.
+
+Pressing **Ctrl+C** or sending `SIGINT`/`SIGTERM` requests orderly server shutdown. Partial files and transaction state remain on disk for the next pull invocation.
+
+> **Note:** Range resume depends on the remote server honoring ranged GET requests. Hugging Face Hub supports ranged downloads; private mirrors must enable the same behavior.
 
 
 ## Updating model runtime parameters

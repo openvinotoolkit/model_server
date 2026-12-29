@@ -22,6 +22,10 @@ class Status;
 
 Status downloadFileWithCurl(const std::string& url, const std::string& filePath);
 Status downloadFileWithCurl(const std::string& url, const std::string& filePath, const std::string& authTokenHF);
+Status downloadFileWithCurlResumable(const std::string& url, const std::string& filePath, const std::string& authTokenHF);
+Status fetchOciManifest(const std::string& url, const std::string& bearerToken,
+    std::string& responseBody, std::string& headers, int& httpCode);
+Status fetchUrlToStringWithHeaders(const std::string& url, const std::string& authToken, std::string& responseBody, std::string& headers, int& httpCode);
 Status fetchUrlToString(const std::string& url, const std::string& authToken, std::string& responseBody, int& httpCode);
 
 // Number of filled cells in a barWidth-wide progress bar for count out of max bytes,

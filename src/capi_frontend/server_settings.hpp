@@ -37,6 +37,7 @@ enum ModelDownlaodType : unsigned int {
     GIT_CLONE_DOWNLOAD,
     OPTIMUM_CLI_DOWNLOAD,
     GGUF_DOWNLOAD,
+    OCI_DOWNLOAD,
     UNKNOWN_DOWNLOAD
 };
 
@@ -213,7 +214,13 @@ struct ExportSettings {
 struct HFSettingsImpl {
     ExportSettings exportSettings;
     std::string sourceModel = "";
+    std::string sourceRevision = "main";
     std::optional<std::string> ggufFilename;
+    std::optional<std::string> modelSubfolder;
+    std::vector<std::string> includePatterns;
+    std::vector<std::string> excludePatterns;
+    uint32_t downloadWorkers = 4;
+    bool updateModels = false;
     std::string downloadPath = "";
     std::optional<std::string> sourceLoras;
     bool overwriteModels = false;

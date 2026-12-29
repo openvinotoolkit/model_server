@@ -27,10 +27,10 @@ enum GraphExportType : unsigned int;
 
 class GGUFDownloader : public IModelDownloader {
 public:
-    GGUFDownloader(const std::string& sourceModel, const std::string& downloadPath, bool inOverwrite, const std::optional<std::string> ggufFilename, const std::string& hfEndpoint);
+    GGUFDownloader(const std::string& sourceModel, const std::string& downloadPath, bool inOverwrite, const std::optional<std::string> ggufFilename, const std::string& hfEndpoint, const std::string& revision = "main", bool updateModels = false);
     Status downloadModel() override;
     Status checkIfOverwriteAndRemove();
-    static Status downloadWithCurl(const std::string& hfEndpoint, const std::string& modelName, const std::string& filenamePrefix, const std::string& ggufFilename, const std::string& downloadPath);
+    static Status downloadWithCurl(const std::string& hfEndpoint, const std::string& modelName, const std::string& filenamePrefix, const std::string& ggufFilename, const std::string& downloadPath, const std::string& authToken = "");
     static std::variant<Status, std::string> preparePartFilename(const std::string& ggufFilename, int part, int totalParts);
     static std::variant<Status, std::vector<std::string>> createGGUFFilenamesToDownload(const std::string& ggufFilename);
     static std::variant<Status, bool> checkIfAlreadyExists(const std::optional<std::string> ggufFilename, const std::string& path);
@@ -38,5 +38,7 @@ public:
 protected:
     const std::optional<std::string> ggufFilename;
     const std::string hfEndpoint;
+    const std::string revision;
+    const bool updateModels;
 };
 }  // namespace ovms

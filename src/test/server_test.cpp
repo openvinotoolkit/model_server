@@ -258,8 +258,10 @@ protected:
     ScopedOVMSConfigGuard configGuard;
 
     void initializeServer() {
-        auto serverSettings = configGuard.getServerSettings();
-        auto modelSettings = configGuard.getModelSettings();
+        ovms::ServerSettingsImpl serverSettings;
+        ovms::ModelsSettingsImpl modelSettings;
+        modelSettings.modelName = "test";
+        modelSettings.modelPath = "test";
         serverSettings.grpcBindAddress = "invalid address";
         EXPECT_EQ(startFromSettings(&serverSettings, &modelSettings).getCode(), ovms::StatusCode::OPTIONS_USAGE_ERROR);
     }
@@ -290,6 +292,23 @@ TEST_F(ServerGlobalInitializationTest, PreservesZeroOpenCvPixelLimit) {
     environment.set("OPENCV_IO_MAX_IMAGE_PIXELS", "0");
     initializeServer();
     EXPECT_EQ(GetEnvVar("OPENCV_IO_MAX_IMAGE_PIXELS"), "0");
+}
+
+TEST_F(ServerGlobalInitializationTest, IgnoresPreviousPullSettings) {
+    ovms::ServerSettingsImpl pullSettings;
+    ovms::ModelsSettingsImpl modelSettings;
+    pullSettings.serverMode = ovms::HF_PULL_MODE;
+    pullSettings.hfSettings.sourceModel = "test/model";
+    pullSettings.hfSettings.downloadPath = "test";
+    pullSettings.hfSettings.task = ovms::TEXT_GENERATION_GRAPH;
+    ASSERT_TRUE(configGuard.parse(pullSettings, modelSettings));
+
+    class SeededServerTest : public ServerGlobalInitializationTest {
+    public:
+        using ServerGlobalInitializationTest::initializeServer;
+        void TestBody() override {}
+    } seededServer;
+    seededServer.initializeServer();
 }
 
 TEST(Server, ServerNotAliveBeforeStart) {

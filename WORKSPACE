@@ -493,10 +493,6 @@ rules_pkg_dependencies()
 load("@ovms//third_party/aws-sdk-cpp:aws-sdk-cpp.bzl", "aws_sdk_cpp")
 aws_sdk_cpp()
 
-### Libgit2
-load("@ovms//third_party/libgit2:libgit2_engine.bzl", "libgit2_engine")
-libgit2_engine()
-
 load("@ovms//third_party/drogon:drogon.bzl", "drogon_cpp")
 drogon_cpp()
 
