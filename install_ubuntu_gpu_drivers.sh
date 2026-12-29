@@ -33,11 +33,14 @@ download_verified_deb() {
     downloaded_debs+=("$package")
 }
 
+read_pin() {
+    awk -v key="$1" '$1 == key && $2 == "?=" { print $3; exit }' /usr/local/share/ovms-versions.mk
+}
+
 # Check if INSTALL_DRIVER_VERSION is set
 # In case it is not set we reach default switch condition and leave apt in abnormal state
 if [[ -z ${INSTALL_DRIVER_VERSION:-} && -n ${BASE_OS:-} && -r /usr/local/share/ovms-versions.mk ]]; then
-    INSTALL_DRIVER_VERSION=$(awk -v key="GPU_DRIVER_VERSION_${BASE_OS^^}" \
-        '$1 == key && $2 == "?=" { print $3; exit }' /usr/local/share/ovms-versions.mk)
+    INSTALL_DRIVER_VERSION=$(read_pin "GPU_DRIVER_VERSION_${BASE_OS^^}")
 fi
 if [ -z "${INSTALL_DRIVER_VERSION:-}" ]; then
     echo "Error: INSTALL_DRIVER_VERSION cannot be empty."
@@ -85,5 +88,19 @@ case "$INSTALL_DRIVER_VERSION" in
         apt-get install -y --no-install-recommends intel-opencl-icd intel-level-zero-gpu level-zero intel-media-va-driver-non-free libmfx1
         ;;
 esac
+
+# CM compiler frontend (libclangFEWrapper), loaded at runtime by IGC to compile CM kernels such as VLSDPA.
+# Only the shared library is extracted: the deb depends on libigc2, which the GitHub driver debs
+# (intel-igc-core-2) do not provide, and its cmc binary and headers are not needed at runtime.
+if [[ -n ${BASE_OS:-} && -r /usr/local/share/ovms-versions.mk ]]; then
+    cm_fe_url=$(read_pin "CM_FE_URL_${BASE_OS^^}")
+    download_verified_deb "$cm_fe_url" "$(read_pin "CM_FE_SHA256_${BASE_OS^^}")"
+    dpkg-deb --fsys-tarfile "/tmp/gpu_deps/${cm_fe_url##*/}" | tar -x -C / --wildcards \
+        './usr/lib/x86_64-linux-gnu/libclangFEWrapper.so*' './usr/share/doc/intel-igc-cm/copyright'
+    test -e /usr/lib/x86_64-linux-gnu/libclangFEWrapper.so
+    ldconfig
+else
+    echo "Skipping intel-igc-cm (VLSDPA support): BASE_OS or /usr/local/share/ovms-versions.mk not available."
+fi
 
 apt-get clean && rm -rf /var/lib/apt/lists/* && rm -rf /tmp/*
