@@ -16,6 +16,7 @@
 #include "http_rest_api_handler.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <iomanip>
 #include <memory>
@@ -575,6 +576,19 @@ static Status createV3HttpPayload(
                 }
                 streamFieldVal = streamIt->value.GetBool();
             }
+        } else if (isTextToSpeechEndpoint(uri)) {
+            auto streamFormatIt = parsedJson->FindMember("stream_format");
+            if (streamFormatIt != parsedJson->MemberEnd()) {
+                if (!streamFormatIt->value.IsString() || std::string_view(streamFormatIt->value.GetString(), streamFormatIt->value.GetStringLength()) != "audio") {
+                    return Status(StatusCode::JSON_INVALID, "stream_format must be audio");
+                }
+                auto responseFormatIt = parsedJson->FindMember("response_format");
+                if (responseFormatIt == parsedJson->MemberEnd() || !responseFormatIt->value.IsString() ||
+                    std::string_view(responseFormatIt->value.GetString(), responseFormatIt->value.GetStringLength()) != "pcm") {
+                    return Status(StatusCode::JSON_INVALID, "streaming requires response_format pcm");
+                }
+                streamFieldVal = true;
+            }
         }
 
         modelName = modelNameIt->value.GetString();
@@ -689,6 +703,29 @@ bool HttpRestApiHandler::isAuthorized(const std::unordered_map<std::string, std:
 }
 
 #if (MEDIAPIPE_DISABLE == 0)
+class AudioStreamWriter : public HttpAsyncWriter {
+    HttpAsyncWriter& writer;
+    std::atomic<bool> sentAudio{false};
+
+public:
+    explicit AudioStreamWriter(HttpAsyncWriter& writer) :
+        writer(writer) {}
+
+    void OverwriteResponseHeader(const std::string& key, const std::string& value) override { writer.OverwriteResponseHeader(key, value); }
+    void PartialReplyWithStatus(std::string message, HTTPStatusCode status) override { writer.PartialReplyWithStatus(std::move(message), status); }
+    void PartialReplyBegin(std::function<void()> callback) override { writer.PartialReplyBegin(std::move(callback)); }
+    void PartialReplyEnd() override { writer.PartialReplyEnd(); }
+    void PartialReply(std::string message) override {
+        if (!message.empty()) {
+            sentAudio.store(true, std::memory_order_relaxed);
+        }
+        writer.PartialReply(std::move(message));
+    }
+    bool IsDisconnected() const override { return writer.IsDisconnected(); }
+    void RegisterDisconnectionCallback(std::function<void()> callback) override { writer.RegisterDisconnectionCallback(std::move(callback)); }
+    bool hasSentAudio() const { return sentAudio.load(std::memory_order_relaxed); }
+};
+
 struct V3StreamCallbackResourceGuard {
     CopyableObjectWrapper<HttpPayload>& requestWrapper;
     std::shared_ptr<HttpAsyncWriter>& serverReaderWriter;
@@ -759,11 +796,12 @@ Status HttpRestApiHandler::processOpenAI(const std::string_view uri, const HttpR
 #endif
         return status;
     } else {
-        serverReaderWriter->OverwriteResponseHeader("Content-Type", "text/event-stream");
+        const bool isAudioStream = isTextToSpeechEndpoint(uri);
+        serverReaderWriter->OverwriteResponseHeader("Content-Type", isAudioStream ? "application/octet-stream" : "text/event-stream");
         serverReaderWriter->OverwriteResponseHeader("Cache-Control", "no-cache");
         serverReaderWriter->OverwriteResponseHeader("Connection", "keep-alive");
 
-        serverReaderWriter->PartialReplyBegin([this, modelName, weakWriter = std::weak_ptr<HttpAsyncWriter>(serverReaderWriter), requestWrapper = requestWrapper]() mutable {
+        serverReaderWriter->PartialReplyBegin([this, modelName, isAudioStream, weakWriter = std::weak_ptr<HttpAsyncWriter>(serverReaderWriter), requestWrapper = requestWrapper]() mutable {
             // Lock the weak_ptr to get shared_ptr - this keeps the object alive during execution
             auto serverReaderWriter = weakWriter.lock();
             // Create guard to clean up resources after streaming is done
@@ -795,9 +833,15 @@ Status HttpRestApiHandler::processOpenAI(const std::string_view uri, const HttpR
             }
 
             ExecutionContext executionContext{ExecutionContext::Interface::REST, ExecutionContext::Method::V3Stream};
-            status = executor->inferStream(*request, *serverReaderWriter, executionContext);
+            AudioStreamWriter audioWriter(*serverReaderWriter);
+            HttpAsyncWriter& responseWriter = isAudioStream ? static_cast<HttpAsyncWriter&>(audioWriter) : *serverReaderWriter;
+            status = executor->inferStream(*request, responseWriter, executionContext);
 
             if (!status.ok()) {
+                if (isAudioStream && audioWriter.hasSentAudio()) {
+                    SPDLOG_WARN("TTS stream failed after audio was sent: {}", status.string());
+                    return;
+                }
                 rapidjson::StringBuffer buffer;
                 rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
                 writer.StartObject();

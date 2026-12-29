@@ -26,7 +26,7 @@ The input also includes a side packet with a reference to `TTS_NODE_RESOURCES` w
 
 **If it is missing or modified, model server will fail to provide graph with the model**
 
-The calculator produces `std::string` MediaPipe packet with the wave audio file content. Speech Generation calculator has no support for streaming and partial responses.
+The calculator produces `std::string` MediaPipe packets containing WAV or PCM audio. Qwen3 TTS PCM output streaming requires a compatible GenAI build, a stateful codec decoder export, and a loopback-enabled graph.
 
 Let's have a look at the example graph definition:
 ```protobuf
@@ -37,12 +37,26 @@ node {
   name: "T2sExecutor"
   input_side_packet: "TTS_NODE_RESOURCES:t2s_servable"
   calculator: "T2sCalculator"
+  input_stream: "LOOPBACK:loopback"
   input_stream: "HTTP_REQUEST_PAYLOAD:input"
+  output_stream: "LOOPBACK:loopback"
   output_stream: "HTTP_RESPONSE_PAYLOAD:output"
+  input_stream_info: {
+    tag_index: "LOOPBACK:0"
+    back_edge: true
+  }
   node_options: {
     [type.googleapis.com / mediapipe.T2sCalculatorOptions]: {
       models_path: "./",
       target_device: "CPU"
+    }
+  }
+  input_stream_handler {
+    input_stream_handler: "SyncSetInputStreamHandler"
+    options {
+      [mediapipe.SyncSetInputStreamHandlerOptions.ext] {
+        sync_set { tag_index: "LOOPBACK:0" }
+      }
     }
   }
 }
@@ -58,8 +72,8 @@ We recommend using [export script](../../demos/common/export_models/README.md) t
 Check [supported models](https://openvinotoolkit.github.io/openvino.genai/docs/supported-models/#speech-generation-models).
 
 ### Text to speech calculator limitations
-- Supported speech generation models follow OpenVINO GenAI speech generation support, including SpeechT5 and Kokoro
-- Streaming is not supported
+- Supported speech generation models follow OpenVINO GenAI speech generation support, including SpeechT5, Kokoro, and Qwen3 TTS.
+- Output streaming is limited to Qwen3 TTS with a compatible GenAI build and PCM output. Existing graphs without loopback support unary requests only.
 
 ## References
 - [Speech Generation API](../model_server_rest_api_text_to_speech.md)

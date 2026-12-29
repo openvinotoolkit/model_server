@@ -40,7 +40,8 @@ Status MediapipeGraphExecutor::infer(const HttpPayload* request, std::string* re
 }
 
 Status MediapipeGraphExecutor::inferStream(const HttpPayload& firstRequest, HttpAsyncWriter& serverReaderWriter, const ExecutionContext& executionContext) {
-    return this->inferStreamTyped<HttpPayload, HttpAsyncWriter>(firstRequest, serverReaderWriter, executionContext);
+    const bool isTextToSpeech = firstRequest.uri.rfind("/v1/audio/speech", 0) == 0 || firstRequest.uri.rfind("/v3/audio/speech", 0) == 0;
+    return this->inferStreamTyped<HttpPayload, HttpAsyncWriter>(firstRequest, serverReaderWriter, executionContext, !isTextToSpeech);
 }
 
 static const std::string UNUSED_REQUEST_ID = "";

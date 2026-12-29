@@ -432,14 +432,14 @@ public:
     }
 
     template <typename RequestType, typename ReaderWriterType>
-    Status inferStreamTyped(const RequestType& req, ReaderWriterType& serverReaderWriter, ExecutionContext executionContext) {
+    Status inferStreamTyped(const RequestType& req, ReaderWriterType& serverReaderWriter, ExecutionContext executionContext, bool allowQueue = true) {
         OVMS_PROFILE_FUNCTION();
         LlmExecutionContextsScope llmExecutionContextsScope(this->llmExecutionContexts());
         auto llmContextStatus = llmExecutionContextsScope.initialize(this->sidePacketMaps.genAiServableMap);
         if (!llmContextStatus.ok()) {
             return llmContextStatus;
         }
-        if (this->guard.has_value()) {
+        if (allowQueue && this->guard.has_value()) {
             return inferStreamWithQueue(req, serverReaderWriter, executionContext);
         } else {
             return inferStreamWithoutQueue(req, serverReaderWriter, executionContext);

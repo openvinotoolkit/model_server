@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cctype>
 #include <string>
+#include <string_view>
 #include <fstream>
 #include <sstream>
 #include <limits>
@@ -181,6 +182,17 @@ TtsServable::TtsServable(const std::string& modelDir, const std::string& targetD
         throw std::runtime_error("Error during plugin_config option parsing");
     }
     applyGlobalCacheDirFallback(config);
+    std::ifstream modelConfigFile(parsedModelsPath / "config.json");
+    if (modelConfigFile.is_open()) {
+        std::stringstream modelConfigBuffer;
+        modelConfigBuffer << modelConfigFile.rdbuf();
+        rapidjson::Document modelConfig;
+        if (!modelConfig.Parse(modelConfigBuffer.str().c_str()).HasParseError() && modelConfig.IsObject()) {
+            auto modelType = modelConfig.FindMember("model_type");
+            isQwen3 = modelType != modelConfig.MemberEnd() && modelType->value.IsString() &&
+                      std::string_view(modelType->value.GetString(), modelType->value.GetStringLength()) == "qwen3_tts";
+        }
+    }
     builtinSpeakerAliases = loadBuiltinSpeakerAliases(parsedModelsPath / "config.json");
     ttsPipeline = std::make_shared<ov::genai::Text2SpeechPipeline>(parsedModelsPath.string(), device, config);
     const ov::Shape speakerEmbeddingShape = ttsPipeline->get_speaker_embedding_shape();
