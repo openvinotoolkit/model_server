@@ -105,7 +105,7 @@ COMPONENT_ARTIFACTS = {
     ),
 }
 
-REAL_SETUP_LOG_PATH = Path(os.environ["LOCALAPPDATA"]) / "Intel" / "OVMSSetup.log"
+REAL_SETUP_LOG_PATH = Path(os.environ.get("LOCALAPPDATA", "")) / "Intel" / "OVMSSetup.log"
 
 
 def free_port() -> int:
