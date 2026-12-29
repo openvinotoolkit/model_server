@@ -131,6 +131,31 @@ TEST_F(Llama3OutputParserTest, ParseToolCallOutputWithThreeToolCalls) {
     EXPECT_NE(secondToolCallId, thirdToolCallId);
 }
 
+TEST_F(Llama3OutputParserTest, ParseToolCallOutputWithSemicolonInArguments) {
+    const std::vector<std::string> argumentsVec{
+        R"({"query":"SELECT 1; SELECT 2;"})",
+        R"({"code":"for (;;) { run(); }"})",
+        R"({"code":"}};{"})",
+        R"({"code":"print(\"a;b\"); // C:\\"})",
+        R"({"style":{"css":"a { color: red; }"},"lines":["x;","y;"]})",
+    };
+    for (const auto& arguments : argumentsVec) {
+        SCOPED_TRACE(arguments);
+        std::string toolCall = "{\"name\": \"example_tool\", \"parameters\": " + arguments + "}";
+        std::string input = toolCall + ";" + toolCall;
+        auto generatedTensor = llama3Tokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
+        std::vector<int64_t> generatedTokens(generatedTensor.data<int64_t>(), generatedTensor.data<int64_t>() + generatedTensor.get_size());
+        generatedTokens.insert(generatedTokens.begin(), botTokenId);
+        ParsedOutput parsedOutput = ovms::test::parseWithStreamer(*llama3Tokenizer, *outputParserWithRegularToolParsing, generatedTokens, true, true);
+        EXPECT_EQ(parsedOutput.content, "");
+        ASSERT_EQ(parsedOutput.toolCalls.size(), 2);
+        for (const auto& parsedToolCall : parsedOutput.toolCalls) {
+            EXPECT_EQ(parsedToolCall.name, "example_tool");
+            EXPECT_EQ(parsedToolCall.arguments, arguments);
+        }
+    }
+}
+
 TEST_F(Llama3OutputParserTest, ParseToolCallOutputWithContentAndNoToolCalls) {
     std::string input = "This is a regular model response without tool calls.";
     auto generatedTensor = llama3Tokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
@@ -368,6 +393,53 @@ TEST_F(Llama3OutputParserTest, StreamingToolWithComplexArguments) {
             FAIL() << "Mismatch between expectedDelta and doc for chunk: " << chunk
                    << "\nexpectedDelta: " << expectedStr
                    << "\ndoc: " << docStr;
+        }
+    }
+}
+
+// The separator may share a chunk with the end of one tool call, the start of the next one, or both
+TEST_F(Llama3OutputParserTest, StreamingSemicolonInArgumentsAndBetweenToolCalls) {
+    const std::vector<std::vector<std::string>> separatorChunksVec{
+        {"\"}}", ";", "{\""},
+        {"\"}", "}", ";", "{\""},
+        {"\"}", "};", "{\""},
+        {"\"}};", " {\""},
+        {"\"}}", " ; {\""},
+        {"\"}};{\""},
+    };
+    const std::string expectedArguments = R"({"query": "SELECT 1; SELECT \"};\";"})";
+    for (const auto& separatorChunks : separatorChunksVec) {
+        SCOPED_TRACE(::testing::PrintToString(separatorChunks));
+        const std::vector<std::string> bodyChunks{"name", "\":", " \"", "run_sql", "\",", " \"", "parameters", "\":",
+            " {\"", "query", "\":", " \"", "SELECT 1", ";", " SELECT ", "\\", "\"};", "\\\"", ";"};
+        std::vector<std::string> chunks{"{\""};
+        chunks.insert(chunks.end(), bodyChunks.begin(), bodyChunks.end());
+        chunks.insert(chunks.end(), separatorChunks.begin(), separatorChunks.end());
+        chunks.insert(chunks.end(), bodyChunks.begin(), bodyChunks.end());
+        chunks.push_back("\"}}");
+
+        outputParserWithRegularToolParsing->resetStreamingState();
+        std::vector<std::string> names(2);
+        std::vector<std::string> arguments(2);
+        auto parse = [&](const std::string& chunk, ov::genai::GenerationFinishReason finishReason) {
+            auto delta = outputParserWithRegularToolParsing->parseChunk(chunk, {}, true, finishReason);
+            if (!delta.has_value()) {
+                return;
+            }
+            const auto* toolCallDelta = std::get_if<ToolCallDelta>(&*delta);
+            ASSERT_NE(toolCallDelta, nullptr);
+            ASSERT_GE(toolCallDelta->index, 0);
+            ASSERT_LT(toolCallDelta->index, 2);
+            names[toolCallDelta->index] += toolCallDelta->name.value_or("");
+            arguments[toolCallDelta->index] += toolCallDelta->arguments;
+        };
+        for (const auto& chunk : chunks) {
+            ASSERT_NO_THROW(parse(chunk, ov::genai::GenerationFinishReason::NONE)) << "chunk: " << chunk;
+        }
+        ASSERT_NO_THROW(parse("", ov::genai::GenerationFinishReason::STOP));
+        for (size_t i = 0; i < 2; ++i) {
+            EXPECT_EQ(names[i], "run_sql");
+            EXPECT_EQ(arguments[i], expectedArguments);
         }
     }
 }

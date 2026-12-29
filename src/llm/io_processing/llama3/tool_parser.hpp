@@ -29,7 +29,7 @@
 namespace ovms {
 class Llama3ToolParser : public BaseOutputParser {
 protected:
-    std::string separator = ";";
+    static constexpr char separator = ';';
 
     // Streaming required members
     rapidjson::Document lastJson;
@@ -41,7 +41,16 @@ protected:
     std::array<std::string, 2> argumentsDelayWindow{{"", ""}};
     int escapeLevel = 0;
 
+    // Position in the current tool call JSON, kept between chunks. Separator is valid only outside of the JSON object.
+    size_t openBracesCount = 0;
+    bool insideString = false;
+    bool isNextCharacterEscaped = false;
+    // Text received after the separator, belongs to the next tool call
+    std::string unprocessedText;
+
     void startNextToolCall();
+    // Returns position of the separator that ends current tool call or std::string::npos if it's not in the chunk
+    size_t findSeparator(const std::string& chunk);
 
 public:
     Llama3ToolParser() = delete;
@@ -71,8 +80,12 @@ public:
         argumentsDelayWindow[0].clear();
         argumentsDelayWindow[1].clear();
         escapeLevel = 0;
+        openBracesCount = 0;
+        insideString = false;
+        isNextCharacterEscaped = false;
+        unprocessedText.clear();
     }
 
-    std::optional<Delta> parseChunk(const std::string& chunk, const std::vector<int64_t>& tokens, ov::genai::GenerationFinishReason finishReason) override;
+    std::optional<Delta> parseChunk(const std::string& newChunk, const std::vector<int64_t>& tokens, ov::genai::GenerationFinishReason finishReason) override;
 };
 }  // namespace ovms
