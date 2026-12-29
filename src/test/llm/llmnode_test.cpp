@@ -4625,6 +4625,54 @@ TEST_P(LLMHttpParametersValidationTest, nGreaterThanBestOf) {
         ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
 }
 
+TEST_P(LLMHttpParametersValidationTest, nWithSampling) {
+    auto params = GetParam();
+    std::string requestBody = R"(
+        {
+            "model": ")" + params.modelName +
+                              R"(",
+            "stream": false,
+            "n" : 3,
+            "temperature": 0.9,
+            "seed": 1,
+            "ignore_eos": true,
+            "max_tokens": 5,
+            "messages": [
+            {
+                "role": "user",
+                "content": "What is the weather like today?"
+            }
+            ]
+        }
+    )";
+
+    auto status = handler->dispatchToProcessor(endpointChatCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser);
+    if (params.modelName.find("legacy") != std::string::npos) {
+        // Stateful pipelines return a single sequence only
+        ASSERT_EQ(status, ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+        return;
+    }
+    ASSERT_EQ(status, ovms::StatusCode::OK);
+    parsedResponse.Parse(response.c_str());
+    ASSERT_TRUE(parsedResponse["choices"].IsArray());
+    ASSERT_EQ(parsedResponse["choices"].Size(), 3);
+    int i = 0;
+    for (auto& choice : parsedResponse["choices"].GetArray()) {
+        EXPECT_EQ(choice["index"], i++);
+        EXPECT_TRUE(choice["message"]["content"].IsString());
+    }
+    EXPECT_EQ(parsedResponse["usage"]["completion_tokens"].GetInt(), 15 /* n * max_tokens */);
+}
+
+TEST_P(LLMHttpParametersValidationTest, nWithTemperatureZero) {
+    auto params = GetParam();
+    std::string requestBody = validRequestBodyWithParameter(params.modelName, "n", "2, \"temperature\": 0");
+
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpointChatCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+}
+
 TEST_P(LLMHttpParametersValidationTest, MessagesEmpty) {
     auto params = GetParam();
     std::string requestBody = R"(
@@ -6954,6 +7002,59 @@ TEST(BaseGenerationConfigBuilderTest, SeedPreservedWhenExplicitlySet) {
     request.sampling.seed = 42u;
     builder.applyGenerationOptions(request);
     EXPECT_EQ(builder.getConfig().rng_seed, 42u);
+}
+
+// Unit tests for BaseGenerationConfigBuilder with n greater than 1
+
+TEST(BaseGenerationConfigBuilderTest, NumReturnSequencesWithTemperatureUsesSampling) {
+    ov::genai::GenerationConfig baseConfig;
+    BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.9f;
+    request.sampling.seed = 42u;
+    request.decoding.numReturnSequences = 3;
+    request.stopping.maxTokens = 5;  // validate() requires a stop condition
+    builder.applyGenerationOptions(request);
+    EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
+    EXPECT_TRUE(builder.getConfig().do_sample);
+    EXPECT_EQ(builder.getConfig().num_beams, 1u);
+    EXPECT_EQ(builder.getConfig().num_return_sequences, 3u);
+    EXPECT_EQ(builder.getConfig().rng_seed, 42u);
+    EXPECT_NO_THROW(builder.getConfig().validate());
+}
+
+TEST(BaseGenerationConfigBuilderTest, NumReturnSequencesWithBestOfUsesBeamSearch) {
+    ov::genai::GenerationConfig baseConfig;
+    BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.0f;
+    request.decoding.bestOf = 3;
+    request.decoding.numReturnSequences = 2;
+    builder.applyGenerationOptions(request);
+    EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
+    EXPECT_FALSE(builder.getConfig().do_sample);
+    EXPECT_EQ(builder.getConfig().num_beams, 3u);
+    EXPECT_EQ(builder.getConfig().num_return_sequences, 2u);
+}
+
+TEST(BaseGenerationConfigBuilderTest, NumReturnSequencesWithTemperatureZeroThrows) {
+    ov::genai::GenerationConfig baseConfig;
+    BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.0f;
+    request.decoding.numReturnSequences = 2;
+    builder.applyGenerationOptions(request);
+    EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
+}
+
+TEST(BaseGenerationConfigBuilderTest, NumReturnSequencesWithSpeculativeDecodingThrows) {
+    ov::genai::GenerationConfig baseConfig;
+    BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::FAST_DRAFT};
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.9f;
+    request.decoding.numReturnSequences = 2;
+    builder.applyGenerationOptions(request);
+    EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
 }
 
 // Unit tests for BaseGenerationConfigBuilder assisted decoding methods

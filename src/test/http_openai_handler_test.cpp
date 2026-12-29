@@ -751,6 +751,66 @@ TEST_P(HttpOpenAIHandlerCommonParsingValidationTest, BestOfAboveConfiguredLimitI
         absl::InvalidArgumentError("best_of exceeds limit provided in graph config: 20"));
 }
 
+// n without best_of selects sampling, so best_of must stay unset and must not limit n.
+TEST_P(HttpOpenAIHandlerCommonParsingValidationTest, NWithoutBestOfIsAcceptedUpToConfiguredLimit) {
+    std::string json = createRequestWithField("n", "20");
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+
+    std::optional<uint32_t> maxTokensLimit;
+    uint32_t bestOfLimit = 20;
+    std::optional<uint32_t> maxModelLength;
+    auto apiHandler = createHandler(endpoint());
+
+    ASSERT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength), absl::OkStatus());
+    EXPECT_EQ(apiHandler->getNumReturnSequences(), 20);
+}
+
+TEST_P(HttpOpenAIHandlerCommonParsingValidationTest, NWithoutBestOfAboveConfiguredLimitIsRejected) {
+    std::string json = createRequestWithField("n", "21");
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+
+    std::optional<uint32_t> maxTokensLimit;
+    uint32_t bestOfLimit = 20;
+    std::optional<uint32_t> maxModelLength;
+    auto apiHandler = createHandler(endpoint());
+
+    EXPECT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength),
+        absl::InvalidArgumentError("n exceeds best_of_limit provided in graph config: 20"));
+}
+
+TEST_P(HttpOpenAIHandlerCommonParsingValidationTest, NGreaterThanBestOfIsRejected) {
+    for (const std::string& bestOf : {std::string("1"), std::string("2")}) {
+        SCOPED_TRACE(bestOf);
+        std::string json = createRequestWithField("best_of", bestOf + ",\"n\":3");
+        doc.Parse(json.c_str());
+        ASSERT_FALSE(doc.HasParseError());
+
+        std::optional<uint32_t> maxTokensLimit;
+        uint32_t bestOfLimit = 20;
+        std::optional<uint32_t> maxModelLength;
+        auto apiHandler = createHandler(endpoint());
+
+        EXPECT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength),
+            absl::InvalidArgumentError("n value cannot be greater than best_of"));
+    }
+}
+
+TEST_P(HttpOpenAIHandlerCommonParsingValidationTest, NGreaterThanOneInStreamingIsRejected) {
+    std::string json = createRequestWithField("stream", "true,\"n\":2");
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+
+    std::optional<uint32_t> maxTokensLimit;
+    uint32_t bestOfLimit = 20;
+    std::optional<uint32_t> maxModelLength;
+    auto apiHandler = createHandler(endpoint());
+
+    EXPECT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength),
+        absl::InvalidArgumentError("n greater than 1 is not supported in streaming mode"));
+}
+
 TEST_P(HttpOpenAIHandlerCommonParsingValidationTest, SkipSpecialTokensNotBoolFails) {
     std::string json = createRequestWithSkipSpecialTokensRawValue("\"yes\"");
     doc.Parse(json.c_str());
@@ -3546,7 +3606,7 @@ TEST_F(HttpOpenAIHandlerParsingTest, ParsingResponsesNStreamingIsRejected) {
     uint32_t bestOfLimit = 0;
     std::optional<uint32_t> maxModelLength;
     std::shared_ptr<ovms::OpenAIResponsesHandler> apiHandler = std::make_shared<ovms::OpenAIResponsesHandler>(doc, ovms::Endpoint::RESPONSES, std::chrono::system_clock::now(), *tokenizer);
-    EXPECT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength), absl::InvalidArgumentError("n greater than 1 is not supported for Responses API streaming"));
+    EXPECT_EQ(apiHandler->parseRequest(maxTokensLimit, bestOfLimit, maxModelLength), absl::InvalidArgumentError("n greater than 1 is not supported in streaming mode"));
 }
 
 TEST_F(HttpOpenAIHandlerParsingTest, ParsingResponsesNUnaryIsAccepted) {
