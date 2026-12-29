@@ -249,6 +249,7 @@ struct GenAiServableProperties {
         DFLASH,
         MTP };
     DraftModelStrategy draftModelStrategy = DraftModelStrategy::FAST_DRAFT;
+    bool allowSpeculativeSampling = false;
     // Controls which steps InputProcessor builds for this servable type.
     // Aggregated per-deployment context for InputProcessor.
     InputProcessorContext inputProcessorContext;

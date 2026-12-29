@@ -6384,6 +6384,7 @@ TEST_F(LLMOptionsHttpTest, LLMNodeOptionsSpeculativeDecodingSanityCheck) {
     ASSERT_TRUE(::google::protobuf::TextFormat::ParseFromString(testPbtxt, &config));
     std::shared_ptr<GenAiServable> servable;
     ASSERT_EQ(initializeGenAiServable(servable, config.node(0), ""), StatusCode::OK);
+    EXPECT_TRUE(servable->getProperties()->allowSpeculativeSampling);
 }
 
 TEST_F(LLMOptionsHttpTest, LegacyServableDraftModelsPathIsProcessedNotIgnored) {
@@ -6977,28 +6978,64 @@ TEST(BaseGenerationConfigBuilderTest, Eagle3ExplicitZeroNumAssistantTokensHonore
     EXPECT_EQ(builder.getConfig().num_assistant_tokens, 0u);
 }
 
-TEST(BaseGenerationConfigBuilderTest, Eagle3EnforcesGreedy) {
-    ov::genai::GenerationConfig baseConfig;
-    BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::EAGLE3};
-    TokenGenerationOptions request;
-    request.sampling.temperature = 1.0f;
-    request.decoding.bestOf = 2;
-    builder.applyGenerationOptions(request);
-    builder.adjustConfigForDecodingMethod();
-    EXPECT_FALSE(builder.getConfig().do_sample);
-    EXPECT_EQ(builder.getConfig().num_beams, 1u);
-}
-
 TEST(BaseGenerationConfigBuilderTest, Eagle3BranchingFactorAndTreeDepthMapped) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::EAGLE3};
     TokenGenerationOptions request;
+    request.sampling.temperature = 0.0f;
     request.decoding.branchingFactor = 4u;
     request.decoding.treeDepth = 3u;
     builder.applyGenerationOptions(request);
     builder.adjustConfigForDecodingMethod();
     EXPECT_EQ(builder.getConfig().branching_factor, 4u);
     EXPECT_EQ(builder.getConfig().tree_depth, 3u);
+    EXPECT_FALSE(builder.getConfig().do_sample);
+}
+
+TEST(BaseGenerationConfigBuilderTest, Eagle3RejectsTreeDraftingWithSampling) {
+    {
+        ov::genai::GenerationConfig baseConfig;
+        BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::EAGLE3};
+        TokenGenerationOptions request;
+        request.sampling.temperature = 0.7f;
+        request.decoding.branchingFactor = 2u;
+        request.decoding.treeDepth = 2u;
+        builder.applyGenerationOptions(request);
+        EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
+    }
+    {
+        ov::genai::GenerationConfig baseConfig;  // default temperature = 1.0f
+        BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::EAGLE3};
+        TokenGenerationOptions request;
+        request.decoding.branchingFactor = 2u;
+        request.decoding.treeDepth = 2u;
+        builder.applyGenerationOptions(request);
+        EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
+    }
+}
+
+TEST(BaseGenerationConfigBuilderTest, Eagle3TreeDraftingAllowsOmittedTemperatureWhenBaseIsGreedyOrLegacy) {
+    {
+        ov::genai::GenerationConfig baseConfig;
+        baseConfig.temperature = 0.0f;
+        BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::EAGLE3};
+        TokenGenerationOptions request;
+        request.decoding.branchingFactor = 2u;
+        request.decoding.treeDepth = 2u;
+        builder.applyGenerationOptions(request);
+        EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
+        EXPECT_FALSE(builder.getConfig().do_sample);
+    }
+    {
+        ov::genai::GenerationConfig baseConfig;  // default temperature = 1.0f
+        BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::EAGLE3};
+        TokenGenerationOptions request;
+        request.decoding.branchingFactor = 2u;
+        request.decoding.treeDepth = 2u;
+        builder.applyGenerationOptions(request);
+        EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod(/*allowSpeculativeSampling=*/false));
+        EXPECT_FALSE(builder.getConfig().do_sample);
+    }
 }
 
 TEST(BaseGenerationConfigBuilderTest, Eagle3AssistantConfidenceThresholdThrows) {
@@ -7051,17 +7088,6 @@ TEST(BaseGenerationConfigBuilderTest, FastDraftConfidenceThresholdAloneIsValid) 
     EXPECT_FALSE(builder.getConfig().num_assistant_tokens.has_value());
 }
 
-TEST(BaseGenerationConfigBuilderTest, FastDraftSamplingForcedToGreedy) {
-    ov::genai::GenerationConfig baseConfig;
-    BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::FAST_DRAFT};
-    TokenGenerationOptions request;
-    request.sampling.temperature = 0.7f;
-    builder.applyGenerationOptions(request);
-    EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
-    EXPECT_FALSE(builder.getConfig().do_sample);
-    EXPECT_EQ(builder.getConfig().num_beams, 1u);
-}
-
 TEST(BaseGenerationConfigBuilderTest, FastDraftGreedyWithoutMaxTokensIsValid) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::FAST_DRAFT};
@@ -7097,29 +7123,6 @@ TEST(BaseGenerationConfigBuilderTest, DFlashAssistantConfidenceThresholdThrows) 
     request.decoding.assistantConfidenceThreshold = 0.5f;
     builder.applyGenerationOptions(request);
     EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
-}
-
-TEST(BaseGenerationConfigBuilderTest, DFlashSamplingForcedToGreedy) {
-    ov::genai::GenerationConfig baseConfig;
-    BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::DFLASH};
-    TokenGenerationOptions request;
-    request.sampling.temperature = 0.7f;
-    builder.applyGenerationOptions(request);
-    EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
-    EXPECT_FALSE(builder.getConfig().do_sample);
-    EXPECT_EQ(builder.getConfig().num_beams, 1u);
-}
-
-TEST(BaseGenerationConfigBuilderTest, DFlashEnforcesGreedy) {
-    ov::genai::GenerationConfig baseConfig;
-    BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::DFLASH};
-    TokenGenerationOptions request;
-    request.sampling.temperature = 1.0f;
-    request.decoding.bestOf = 2;
-    builder.applyGenerationOptions(request);
-    builder.adjustConfigForDecodingMethod();
-    EXPECT_FALSE(builder.getConfig().do_sample);
-    EXPECT_EQ(builder.getConfig().num_beams, 1u);
 }
 
 TEST(BaseGenerationConfigBuilderTest, DFlashPreservesUnsetTokenLimits) {
@@ -7173,29 +7176,6 @@ TEST(BaseGenerationConfigBuilderTest, MtpAssistantConfidenceThresholdThrows) {
     EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
 }
 
-TEST(BaseGenerationConfigBuilderTest, MtpSamplingForcedToGreedy) {
-    ov::genai::GenerationConfig baseConfig;
-    BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::MTP};
-    TokenGenerationOptions request;
-    request.sampling.temperature = 0.7f;
-    builder.applyGenerationOptions(request);
-    EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
-    EXPECT_FALSE(builder.getConfig().do_sample);
-    EXPECT_EQ(builder.getConfig().num_beams, 1u);
-}
-
-TEST(BaseGenerationConfigBuilderTest, MtpEnforcesGreedy) {
-    ov::genai::GenerationConfig baseConfig;
-    BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::MTP};
-    TokenGenerationOptions request;
-    request.sampling.temperature = 1.0f;
-    request.decoding.bestOf = 2;
-    builder.applyGenerationOptions(request);
-    builder.adjustConfigForDecodingMethod();
-    EXPECT_FALSE(builder.getConfig().do_sample);
-    EXPECT_EQ(builder.getConfig().num_beams, 1u);
-}
-
 TEST(BaseGenerationConfigBuilderTest, MtpDefaultsMaxNewTokensWhenUnset) {
     ov::genai::GenerationConfig baseConfig;
     BaseGenerationConfigBuilder builder{baseConfig, false, DecodingMethod::MTP};
@@ -7216,6 +7196,100 @@ TEST(BaseGenerationConfigBuilderTest, MtpPreservesHighUint32MaxTokensWithoutWrap
     builder.applyGenerationOptions(request);
     builder.adjustConfigForDecodingMethod();
     EXPECT_EQ(builder.getConfig().max_new_tokens, size_t{4294967295u});
+}
+
+class BaseGenerationConfigBuilderSpeculativeSamplingTest : public ::testing::TestWithParam<DecodingMethod> {};
+
+TEST_P(BaseGenerationConfigBuilderSpeculativeSamplingTest, AllowsSampling) {
+    ov::genai::GenerationConfig baseConfig;
+    BaseGenerationConfigBuilder builder{baseConfig, false, GetParam()};
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.7f;
+    request.sampling.topP = 0.95f;
+    request.sampling.topK = 20;
+    request.sampling.minP = 0.05f;
+    request.sampling.seed = 42u;
+    builder.applyGenerationOptions(request);
+    EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
+    EXPECT_TRUE(builder.getConfig().do_sample);
+    EXPECT_FLOAT_EQ(builder.getConfig().temperature, 0.7f);
+    EXPECT_FLOAT_EQ(builder.getConfig().top_p, 0.95f);
+    EXPECT_EQ(builder.getConfig().top_k, 20u);
+    EXPECT_FLOAT_EQ(builder.getConfig().min_p, 0.05f);
+    EXPECT_EQ(builder.getConfig().rng_seed, 42u);
+    EXPECT_EQ(builder.getConfig().num_beams, 1u);
+}
+
+TEST_P(BaseGenerationConfigBuilderSpeculativeSamplingTest, LegacyEnforcesGreedy) {
+    ov::genai::GenerationConfig baseConfig;
+    BaseGenerationConfigBuilder builder{baseConfig, false, GetParam()};
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.7f;
+    builder.applyGenerationOptions(request);
+    EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod(/*allowSpeculativeSampling=*/false));
+    EXPECT_FALSE(builder.getConfig().do_sample);
+}
+
+TEST_P(BaseGenerationConfigBuilderSpeculativeSamplingTest, RejectsBeamSearch) {
+    ov::genai::GenerationConfig baseConfig;
+    BaseGenerationConfigBuilder builder{baseConfig, false, GetParam()};
+    TokenGenerationOptions request;
+    request.sampling.temperature = 1.0f;
+    request.decoding.bestOf = 2;
+    builder.applyGenerationOptions(request);
+    EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
+}
+
+TEST_P(BaseGenerationConfigBuilderSpeculativeSamplingTest, RejectsMultipleReturnSequences) {
+    ov::genai::GenerationConfig baseConfig;
+    BaseGenerationConfigBuilder builder{baseConfig, false, GetParam()};
+    TokenGenerationOptions request;
+    request.sampling.temperature = 1.0f;
+    request.decoding.numReturnSequences = 2;
+    builder.applyGenerationOptions(request);
+    EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
+}
+
+TEST_P(BaseGenerationConfigBuilderSpeculativeSamplingTest, TreeDraftingHandling) {
+    ov::genai::GenerationConfig baseConfig;
+    BaseGenerationConfigBuilder builder{baseConfig, false, GetParam()};
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.0f;
+    request.decoding.treeDepth = 2u;
+    request.decoding.branchingFactor = 2u;
+    builder.applyGenerationOptions(request);
+    if (GetParam() == DecodingMethod::EAGLE3) {
+        EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
+    } else {
+        EXPECT_THROW(builder.adjustConfigForDecodingMethod(), std::invalid_argument);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    BaseGenerationConfigBuilderTest,
+    BaseGenerationConfigBuilderSpeculativeSamplingTest,
+    ::testing::Values(
+        DecodingMethod::FAST_DRAFT,
+        DecodingMethod::EAGLE3,
+        DecodingMethod::DFLASH,
+        DecodingMethod::MTP));
+
+TEST(BaseGenerationConfigBuilderTest, GenerationConfigBuilderForwardsAllowSpeculativeSampling) {
+    ov::genai::GenerationConfig baseConfig;
+    TokenGenerationOptions request;
+    request.sampling.temperature = 0.7f;
+    {
+        GenerationConfigBuilder builder{baseConfig, "", false, DecodingMethod::FAST_DRAFT, std::nullopt, std::nullopt, /*allowSpeculativeSampling=*/true};
+        builder.applyGenerationOptions(request);
+        EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
+        EXPECT_TRUE(builder.getConfig().do_sample);
+    }
+    {
+        GenerationConfigBuilder builder{baseConfig, "", false, DecodingMethod::FAST_DRAFT, std::nullopt, std::nullopt, /*allowSpeculativeSampling=*/false};
+        builder.applyGenerationOptions(request);
+        EXPECT_NO_THROW(builder.adjustConfigForDecodingMethod());
+        EXPECT_FALSE(builder.getConfig().do_sample);
+    }
 }
 
 TEST(BaseGenerationConfigBuilderTest, PromptLookupDefaultsApplied) {

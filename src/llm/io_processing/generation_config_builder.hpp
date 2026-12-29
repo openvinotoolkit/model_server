@@ -40,14 +40,16 @@ class GenerationConfigBuilder {
     std::optional<uint32_t> maxTokensLimit;
     std::optional<uint32_t> maxModelLength;
     std::optional<uint32_t> requestedMaxTokens;
+    bool allowSpeculativeSampling;
 
 public:
     GenerationConfigBuilder() = delete;
     // Using tool parser name to select appropriate builder implementation to avoid introducing additional parameters. Might be insufficient in the future.
     explicit GenerationConfigBuilder(const ov::genai::GenerationConfig& baseConfig, const std::string& toolParserName, bool enableToolGuidedGeneration, DecodingMethod decodingMethod,
-        std::optional<uint32_t> maxTokensLimit = std::nullopt, std::optional<uint32_t> maxModelLength = std::nullopt) :
+        std::optional<uint32_t> maxTokensLimit = std::nullopt, std::optional<uint32_t> maxModelLength = std::nullopt, bool allowSpeculativeSampling = true) :
         maxTokensLimit(maxTokensLimit),
-        maxModelLength(maxModelLength) {
+        maxModelLength(maxModelLength),
+        allowSpeculativeSampling(allowSpeculativeSampling) {
         if (toolParserName == "llama3") {
             builder_impl = std::make_unique<Llama3GenerationConfigBuilder>(baseConfig, enableToolGuidedGeneration, decodingMethod);
         } else if (toolParserName == "qwen3") {
@@ -82,7 +84,7 @@ public:
     }
 
     void adjustConfigForDecodingMethod() {
-        builder_impl->adjustConfigForDecodingMethod();
+        builder_impl->adjustConfigForDecodingMethod(allowSpeculativeSampling);
     }
 
     void validateStructuredOutputConfig(ov::genai::Tokenizer& tokenizer) {

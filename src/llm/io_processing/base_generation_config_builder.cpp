@@ -29,11 +29,12 @@
 
 namespace ovms {
 
-void BaseGenerationConfigBuilder::adjustConfigForDecodingMethod() {
+void BaseGenerationConfigBuilder::adjustConfigForDecodingMethod(bool allowSpeculativeSampling) {
+    const char* speculativeMethodName = nullptr;
     switch (decodingMethod) {
     case DecodingMethod::STANDARD:
         // No special adjustments needed for standard decoding
-        break;
+        return;
     case DecodingMethod::FAST_DRAFT:
         if (config.num_assistant_tokens.has_value() && config.assistant_confidence_threshold != 0.f)
             throw std::invalid_argument("num_assistant_tokens and assistant_confidence_threshold are mutually exclusive; set only one");
@@ -43,12 +44,7 @@ void BaseGenerationConfigBuilder::adjustConfigForDecodingMethod() {
             config.num_assistant_tokens = 5;
             SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "WARNING: Overriding num_assistant_tokens to default value of 5 for fast draft decoding as neither num_assistant_tokens nor assistant_confidence_threshold were set.");
         }
-        // Enforce greedy decoding
-        if (config.do_sample || config.num_beams != 1) {
-            config.do_sample = false;  // Fast Draft does not support random sampling
-            config.num_beams = 1;      // Fast Draft does not support beam search
-            SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "WARNING: Fast Draft greedy decoding enforced: setting do_sample to false and num_beams to 1.");
-        }
+        speculativeMethodName = "Fast Draft";
         break;
     case DecodingMethod::EAGLE3:
         if (config.assistant_confidence_threshold != 0.f)
@@ -57,10 +53,7 @@ void BaseGenerationConfigBuilder::adjustConfigForDecodingMethod() {
             config.num_assistant_tokens = 5;
             SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "WARNING: Overriding num_assistant_tokens to default value of 5 for eagle3 decoding as it was not set.");
         }
-        // Enforce greedy decoding
-        config.do_sample = false;  // Eagle3 does not support random sampling
-        config.num_beams = 1;      // Eagle3 does not support beam search
-        SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "WARNING: Eagle3 greedy decoding enforced: setting do_sample to false and num_beams to 1.");
+        speculativeMethodName = "EAGLE3";
         break;
     case DecodingMethod::DFLASH:
         // DFlash rejects assistant_confidence_threshold (same as EAGLE3)
@@ -72,12 +65,7 @@ void BaseGenerationConfigBuilder::adjustConfigForDecodingMethod() {
             config.num_assistant_tokens = 5;
             SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "WARNING: Overriding num_assistant_tokens to default value of 5 for DFlash decoding as it was not set.");
         }
-        // Enforce greedy decoding
-        if (config.do_sample || config.num_beams != 1) {
-            config.do_sample = false;  // DFlash does not support random sampling
-            config.num_beams = 1;      // DFlash does not support beam search
-            SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "WARNING: DFlash greedy decoding enforced: setting do_sample to false and num_beams to 1.");
-        }
+        speculativeMethodName = "DFlash";
         break;
     case DecodingMethod::MTP:
         if (config.assistant_confidence_threshold != 0.f)
@@ -96,12 +84,7 @@ void BaseGenerationConfigBuilder::adjustConfigForDecodingMethod() {
             config.max_new_tokens = 1'000'000;
             SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "WARNING: Overriding unset max_tokens to 1000000 for MTP decoding to avoid an unbounded reserve() call upstream.");
         }
-        // Enforce greedy decoding
-        if (config.do_sample || config.num_beams != 1) {
-            config.do_sample = false;  // MTP does not support random sampling
-            config.num_beams = 1;      // MTP does not support beam search
-            SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "WARNING: MTP greedy decoding enforced: setting do_sample to false and num_beams to 1.");
-        }
+        speculativeMethodName = "MTP";
         break;
     case DecodingMethod::PROMPT_LOOKUP:
         if (config.assistant_confidence_threshold != 0.f)
@@ -117,7 +100,29 @@ void BaseGenerationConfigBuilder::adjustConfigForDecodingMethod() {
             config.max_ngram_size = 3;  // default value for prompt lookup
             SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "WARNING: Overriding max_ngram_size to default value of 3 for prompt lookup as it was not set.");
         }
-        break;
+        return;
+    }
+
+    if (speculativeMethodName == nullptr) {
+        return;
+    }
+    if (config.num_beams != 1) {
+        throw std::invalid_argument(std::string(speculativeMethodName) + " speculative decoding does not support beam search (best_of / num_beams must be 1)");
+    }
+    if (config.num_return_sequences != 1) {
+        throw std::invalid_argument(std::string(speculativeMethodName) + " speculative decoding requires num_return_sequences (n) to be 1");
+    }
+    if (!allowSpeculativeSampling && config.do_sample) {
+        config.do_sample = false;
+        SPDLOG_LOGGER_WARN(llm_calculator_logger, "{} speculative decoding on legacy stateful pipelines supports greedy decoding only; forcing do_sample to false.", speculativeMethodName);
+    }
+    if (config.is_tree_search()) {
+        if (decodingMethod != DecodingMethod::EAGLE3) {
+            throw std::invalid_argument(std::string(speculativeMethodName) + " speculative decoding does not support tree drafting (tree_depth must be 0)");
+        }
+        if (config.do_sample) {
+            throw std::invalid_argument(std::string(speculativeMethodName) + " tree drafting does not support multinomial sampling (set temperature to 0 or tree_depth to 0)");
+        }
     }
 }
 

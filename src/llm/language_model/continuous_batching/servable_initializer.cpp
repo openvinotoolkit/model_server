@@ -203,6 +203,7 @@ Status ContinuousBatchingServableInitializer::initialize(std::shared_ptr<GenAiSe
     }
     properties->bestOfLimit = nodeOptions.best_of_limit();
     properties->enableToolGuidedGeneration = nodeOptions.enable_tool_guided_generation();
+    properties->allowSpeculativeSampling = true;
 
     if (!nodeOptions.draft_models_path().empty()) {
         // draft models
