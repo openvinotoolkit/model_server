@@ -1217,8 +1217,8 @@ void OpenAIResponsesHandler::serializeTextPart(Writer<StringBuffer>& writer, con
 }
 
 std::string OpenAIResponsesHandler::serializeUnaryResponseImpl(const std::vector<ParsedOutput>& parsedOutputs,
-    const std::vector<std::vector<TokenLogprob>>& logprobs,
-    ov::genai::GenerationFinishReason finishReason) {
+    ov::genai::GenerationFinishReason finishReason,
+    const std::vector<std::vector<TokenLogprob>>& logprobs) {
     const std::optional<Document> noSerializedLogprobs;
     const bool isIncomplete = (finishReason == ov::genai::GenerationFinishReason::LENGTH);
     const std::string responseStatus = isIncomplete ? "incomplete" : "completed";
@@ -1331,7 +1331,7 @@ std::string OpenAIResponsesHandler::serializeUnaryResponse(
     ov::genai::GenerationFinishReason finishReason) {
     OVMS_PROFILE_FUNCTION();
     ParsedOutput parsedOutput = parsedOutputFromDeltas(deltas);
-    return serializeUnaryResponseImpl({std::move(parsedOutput)}, {}, finishReason);
+    return serializeUnaryResponseImpl({std::move(parsedOutput)}, finishReason, {});
 }
 
 std::string OpenAIResponsesHandler::serializeUnaryResponse(
@@ -1355,7 +1355,7 @@ std::string OpenAIResponsesHandler::serializeUnaryResponse(
         }
         return finishReasons.empty() ? ov::genai::GenerationFinishReason::STOP : finishReasons[0];
     }();
-    return serializeUnaryResponseImpl(parsedOutputs, logprobs, finishReason);
+    return serializeUnaryResponseImpl(parsedOutputs, finishReason, logprobs);
 }
 
 // --- Streaming event building blocks ---

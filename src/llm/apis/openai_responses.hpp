@@ -74,8 +74,8 @@ class OpenAIResponsesHandler : public OpenAITextGenerationHandler {
     void writeLogprobs(Writer<StringBuffer>& writer, const std::vector<TokenLogprob>& logprobs, const std::optional<Document>& serializedLogprobs);
     void serializeTextPart(Writer<StringBuffer>& writer, const std::string& text, const std::vector<TokenLogprob>* logprobs, const std::optional<Document>& serializedLogprobs);
     std::string serializeUnaryResponseImpl(const std::vector<ParsedOutput>& parsedOutputs,
-        const std::vector<std::vector<TokenLogprob>>& logprobs,
-        ov::genai::GenerationFinishReason finishReason = ov::genai::GenerationFinishReason::STOP);
+        ov::genai::GenerationFinishReason finishReason,
+        const std::vector<std::vector<TokenLogprob>>& logprobs);
 
     // Streaming event building blocks
     void writeEventHeader(Writer<StringBuffer>& writer, const char* eventType);
