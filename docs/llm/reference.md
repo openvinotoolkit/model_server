@@ -385,15 +385,19 @@ As mentioned above, in LLM pipelines, `plugin_config` map holds not only OpenVIN
 
 ## Canceling the generation
 
-In order to optimize the usage of compute resources, it is important to stop the text generation when it becomes irrelevant for the client or when the client gets disconnected for any reason. Such capability is implemented via a tight integration between the LLM calculator and the model server frontend. The calculator gets notified about the client session disconnection. When the client application stops or deliberately breaks the session, the generation cycle gets broken and all resources are released. Below is an easy example how the client can initialize stopping the generation:
+Close the response stream when you no longer need the generated text. The HTTP frontend notifies the server when the client disconnects.
+
+For continuous batching, the server also checks the connection before reading a result or the next streaming chunk. If it detects a disconnect before the callback runs, it stops generation for that request so the pipeline can release its batch slot and KV cache blocks. Other requests in the batch continue running.
+
+The following example closes the stream after the first nonempty text chunk.
+
 ```python
 from openai import OpenAI
 client = OpenAI(base_url="http://localhost:8000/v3", api_key="unused")
 stream = client.completions.create(model="model", prompt="Say this is a test", stream=True)
 for chunk in stream:
-    if chunk.choices[0].text is not None:
-        print(chunk.choices[0].delta.content, end="", flush=True)
-    if some_condition:
+    if chunk.choices and chunk.choices[0].text:
+        print(chunk.choices[0].text, end="", flush=True)
         stream.close()
         break
 ```

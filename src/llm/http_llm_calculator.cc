@@ -99,6 +99,7 @@ public:
     }
 
     absl::Status handlePostSchedulingError(CalculatorContext* cc, GenAiServableExecutionContext& executionContext, absl::Status status, TimestampAdvanceGuard& timestampAdvanceGuard) {
+        servable->stopGenerationOnResponseError(executionContext);
         if (executionContext.apiHandler && executionContext.apiHandler->isStream() && executionContext.streamFrameEmitted) {
             const std::string errorMessage(status.message());
             std::string failedEvent = executionContext.apiHandler->serializeStreamingError(errorMessage);

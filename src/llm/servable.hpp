@@ -329,6 +329,9 @@ public:
     */
     virtual absl::Status scheduleExecution(std::shared_ptr<GenAiServableExecutionContext>& executionContext) = 0;
 
+    // Release asynchronous work if a scheduled request cannot deliver its response.
+    virtual void stopGenerationOnResponseError(GenAiServableExecutionContext&) {}
+
     // ----------- Unary scenario ------------
 
     /*

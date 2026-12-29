@@ -101,7 +101,7 @@ absl::Status VisualLanguageModelServable::prepareCompleteResponse(std::shared_pt
 absl::Status VisualLanguageModelServable::preparePartialResponse(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto status = GenAiServable::preparePartialResponse(executionContext);
     if (!status.ok()) {
-        stopGenerationOnResponseError(std::static_pointer_cast<VisualLanguageModelServableExecutionContext>(executionContext));
+        stopGenerationOnResponseError(*executionContext);
         return status;
     }
     if (!executionContext->sendLoopbackSignal && canRecordCompletedRequestMetrics(*executionContext)) {

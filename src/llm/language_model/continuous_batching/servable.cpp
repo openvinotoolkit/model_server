@@ -106,9 +106,10 @@ void ContinuousBatchingServable::notifyExecutorThread() {
     properties->llmExecutorWrapper->notifyNewRequestArrived();
 }
 
-void ContinuousBatchingServable::stopGenerationOnResponseError(const std::shared_ptr<ContinuousBatchingServableExecutionContext>& executionContext) {
-    if (executionContext->generationHandle) {
-        executionContext->generationHandle->stop();
+void ContinuousBatchingServable::stopGenerationOnResponseError(GenAiServableExecutionContext& executionContext) {
+    const auto& handle = static_cast<ContinuousBatchingServableExecutionContext&>(executionContext).generationHandle;
+    if (handle && handle->get_status() == ov::genai::GenerationStatus::RUNNING) {
+        handle->stop();
     }
 }
 
@@ -167,6 +168,7 @@ static ov::genai::GenerationOutput prepareEmptyStopReasonOutput() {
 absl::Status ContinuousBatchingServable::readCompleteExecutionResults(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto cbExecutionContext = std::static_pointer_cast<ContinuousBatchingServableExecutionContext>(executionContext);
     if (cbExecutionContext->payload.client->isDisconnected()) {
+        stopGenerationOnResponseError(*executionContext);
         return absl::CancelledError();
     }
 
@@ -185,6 +187,7 @@ absl::Status ContinuousBatchingServable::readCompleteExecutionResults(std::share
 absl::Status ContinuousBatchingServable::readPartialExecutionResults(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto cbExecutionContext = std::static_pointer_cast<ContinuousBatchingServableExecutionContext>(executionContext);
     if (cbExecutionContext->payload.client->isDisconnected()) {
+        stopGenerationOnResponseError(*executionContext);
         return absl::CancelledError();
     }
     // Streaming scenario
@@ -230,7 +233,7 @@ absl::Status ContinuousBatchingServable::prepareCompleteResponse(std::shared_ptr
 absl::Status ContinuousBatchingServable::preparePartialResponse(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto status = GenAiServable::preparePartialResponse(executionContext);
     if (!status.ok()) {
-        stopGenerationOnResponseError(std::static_pointer_cast<ContinuousBatchingServableExecutionContext>(executionContext));
+        stopGenerationOnResponseError(*executionContext);
         return status;
     }
     if (!executionContext->sendLoopbackSignal && canRecordCompletedRequestMetrics(*executionContext)) {
