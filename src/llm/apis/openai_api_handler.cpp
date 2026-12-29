@@ -835,19 +835,21 @@ absl::Status OpenAIApiHandler::parseCommonPart(std::optional<uint32_t> maxTokens
 
     // n: int; optional - defaults to 1
     // Supported by OpenAI API and vLLM, supported in CB lib by mapping to num_return_sequences param
-    // Not supported for RESPONSES streaming - output_index is hardcoded to 0
+    // Not supported in streaming - the servable and serializers handle a single sequence there
     it = doc.FindMember("n");
     if (it != doc.MemberEnd() && !it->value.IsNull()) {
         if (!it->value.IsUint())
             return absl::InvalidArgumentError("n is not an unsigned integer");
         if (it->value.GetUint() == 0)
             return absl::InvalidArgumentError("n value should be greater than 0");
-        if (endpoint == Endpoint::RESPONSES && request.stream && it->value.GetUint() > 1)
-            return absl::InvalidArgumentError("n greater than 1 is not supported for Responses API streaming");
-        size_t bestOf = request.bestOf.has_value() ? request.bestOf.value() : 1;  // 1 is default best_of value
-        if (bestOf < it->value.GetUint()) {
+        if (request.stream && it->value.GetUint() > 1)
+            return absl::InvalidArgumentError("n greater than 1 is not supported in streaming mode");
+        // best_of selects beam search, so n is compared with it only when the client sent it
+        if (request.bestOf.has_value() && it->value.GetUint() > static_cast<uint32_t>(request.bestOf.value()))
             return absl::InvalidArgumentError("n value cannot be greater than best_of");
-        }
+        // Without best_of the same limit is applied to n directly. n equal to 1 is the default and always allowed
+        if (it->value.GetUint() > 1 && it->value.GetUint() > bestOfLimit)
+            return absl::InvalidArgumentError(absl::StrCat("n exceeds best_of_limit provided in graph config: ", bestOfLimit));
         request.numReturnSequences = it->value.GetUint();
     }
 

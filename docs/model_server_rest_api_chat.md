@@ -309,8 +309,8 @@ Some parameters, especially related to sampling (like `temperature`, `top_p` etc
 #### Beam search sampling specific
 | Param | OpenVINO Model Server | OpenAI /chat/completions API | vLLM Serving Sampling Params | Type | Description |
 |-------|----------|----------|----------|---------|-----|
-| n | ✅ | ✅ | ✅ | integer (default: `1`) | Number of output sequences to return for the given prompt. This value must be between `1 <= N <= BEST_OF`. |
-| best_of | ✅ | ❌ | ✅ | integer (default: `1`) | Number of output sequences that are generated from the prompt. From these _best_of_ sequences, the top _n_ sequences are returned. _best_of_ must be greater than or equal to _n_. This is treated as the beam width for beam search sampling.  |
+| n | ✅ | ✅ | ✅ | integer (default: `1`) | Number of output sequences to return for the given prompt. With _temperature_ greater than 0 each sequence is sampled independently. If _best_of_ is set, _n_ must not be greater than _best_of_. The maximum value is set by `best_of_limit` in the graph config. Values greater than 1 are not supported in streaming mode or with greedy decoding (_temperature_ 0). |
+| best_of | ✅ | ❌ | ✅ | integer (default: `1`) | Number of output sequences that are generated from the prompt. From these _best_of_ sequences, the top _n_ sequences are returned. _best_of_ must be greater than or equal to _n_. This is treated as the beam width for beam search sampling. Values greater than 1 enable beam search, which ignores _temperature_, _top_p_ and _seed_. To get several sampled sequences, set only _n_.  |
 | length_penalty | ✅ | ❌ | ✅ | float (default: `1.0`) | Exponential penalty to the length that is used with beam-based generation. It is applied as an exponent to the sequence length, which in turn is used to divide the score of the sequence. Since the score is the log likelihood of the sequence (i.e. negative), `length_penalty` > 0.0 promotes longer sequences, while `length_penalty` < 0.0 encourages shorter sequences. |
 
 #### Multinomial sampling specific

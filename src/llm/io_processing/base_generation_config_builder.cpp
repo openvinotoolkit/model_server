@@ -119,6 +119,9 @@ void BaseGenerationConfigBuilder::adjustConfigForDecodingMethod() {
         }
         break;
     }
+    // Checked last, because speculative decoding methods above may switch the request to greedy
+    if (config.num_return_sequences > 1 && !config.do_sample && config.num_beams == 1)
+        throw std::invalid_argument("n greater than 1 is not supported with greedy decoding (temperature 0 or speculative decoding)");
 }
 
 void BaseGenerationConfigBuilder::setStructuralTagsConfig(const ov::genai::StructuredOutputConfig::StructuralTag& structuralTag) {
