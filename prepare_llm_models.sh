@@ -27,6 +27,8 @@ LEGACY_MODEL_FILE="1/model.bin"
 EMBEDDING_MODEL="OpenVINO/bge-base-en-v1.5-int8-ov"
 RERANK_MODEL="OpenVINO/bge-reranker-base-int8-ov"
 TTS_MODEL="OpenVINO/Kokoro-82M-int8-ov"
+# Kokoro with input_type "phonemes" as the pipeline default (generation_config.json); model files are links to TTS_MODEL
+TTS_PHONEMES_DEFAULT_MODEL="OpenVINO/Kokoro-82M-int8-ov-phonemes-default"
 TEXT_GENERATION_MODEL="OpenVINO/LFM2.5-350M-int8-ov" # TODO: change this model to int4 when it will be public on HF
 # Dummy cyclic models used by LLM/VLM tests instead of real downloaded models;
 DUMMY_LLM_MODEL="mzeglars/dummy-cyclic-gpt2-ov"
@@ -106,6 +108,23 @@ else
 fi
 if [ ! -f "$1/$TTS_MODEL/openvino_model.xml" ]; then
   echo "[ERROR] Model file $1/$TTS_MODEL/openvino_model.xml does not exist."
+  exit 1
+fi
+
+if [ -f "$1/$TTS_PHONEMES_DEFAULT_MODEL/generation_config.json" ]; then
+  echo "Model file $1/$TTS_PHONEMES_DEFAULT_MODEL/generation_config.json exists. Skipping creating model."
+else
+  mkdir -p "$1/$TTS_PHONEMES_DEFAULT_MODEL"
+  for entry in "$1/$TTS_MODEL"/*; do
+    name="$(basename "$entry")"
+    if [ "$name" != "generation_config.json" ]; then
+      ln -sfn "../$(basename "$TTS_MODEL")/$name" "$1/$TTS_PHONEMES_DEFAULT_MODEL/$name"
+    fi
+  done
+  echo '{"input_type": "phonemes"}' > "$1/$TTS_PHONEMES_DEFAULT_MODEL/generation_config.json"
+fi
+if [ ! -f "$1/$TTS_PHONEMES_DEFAULT_MODEL/openvino_model.xml" ]; then
+  echo "[ERROR] Model file $1/$TTS_PHONEMES_DEFAULT_MODEL/openvino_model.xml does not exist."
   exit 1
 fi
 

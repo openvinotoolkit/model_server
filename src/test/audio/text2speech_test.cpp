@@ -167,6 +167,152 @@ TEST_F(Text2SpeechHttpTest, unsupportedResponseFormatRejected) {
         ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
 }
 
+TEST_F(Text2SpeechHttpTest, inputTypeInvalidValueRejected) {
+    std::string requestBody = R"(
+        {
+            "model": ")" + modelName +
+                              R"(",
+            "input": "The quick brown fox.",
+            "voice": "af_alloy",
+            "input_type": "ipa"
+        }
+    )";
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpoint, requestBody, &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+}
+
+TEST_F(Text2SpeechHttpTest, inputTypeNotStringRejected) {
+    std::string requestBody = R"(
+        {
+            "model": ")" + modelName +
+                              R"(",
+            "input": "The quick brown fox.",
+            "voice": "af_alloy",
+            "input_type": 1
+        }
+    )";
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpoint, requestBody, &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+}
+
+TEST_F(Text2SpeechHttpTest, inputTypeTextAccepted) {
+    std::string requestBody = R"(
+        {
+            "model": ")" + modelName +
+                              R"(",
+            "input": "The quick brown fox jumped over the lazy dog.",
+            "voice": "af_alloy",
+            "input_type": "text"
+        }
+    )";
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpoint, requestBody, &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::OK);
+    expectPcm16Wav(response);
+}
+
+// Needs a GenAI build that carries Kokoro input_type (patches/ov/kokoro_phoneme_input): with stock GenAI the key is
+// ignored and zh/ja are rejected with "Unsupported Kokoro language". Phonemes are already in the Kokoro alphabet.
+TEST_F(Text2SpeechHttpTest, zhPhonemesAccepted) {
+    std::string requestBody = R"(
+        {
+            "model": ")" + modelName +
+                              R"(",
+            "input": "həlˈoʊ wɜˈld.",
+            "voice": "af_alloy",
+            "language": "zh",
+            "input_type": "phonemes"
+        }
+    )";
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpoint, requestBody, &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::OK);
+    expectPcm16Wav(response);
+}
+
+TEST_F(Text2SpeechHttpTest, zhWithoutPhonemesRejected) {
+    std::string requestBody = R"(
+        {
+            "model": ")" + modelName +
+                              R"(",
+            "input": "hello world",
+            "voice": "af_alloy",
+            "language": "zh"
+        }
+    )";
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpoint, requestBody, &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+}
+
+TEST_F(Text2SpeechHttpTest, jaPhonemesAccepted) {
+    std::string requestBody = R"(
+        {
+            "model": ")" + modelName +
+                              R"(",
+            "input": "koɴniʨiwa, sekai.",
+            "voice": "af_alloy",
+            "language": "ja",
+            "input_type": "phonemes"
+        }
+    )";
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpoint, requestBody, &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::OK);
+    expectPcm16Wav(response);
+}
+
+TEST_F(Text2SpeechHttpTest, jaWithoutPhonemesRejected) {
+    std::string requestBody = R"(
+        {
+            "model": ")" + modelName +
+                              R"(",
+            "input": "hello world",
+            "voice": "af_alloy",
+            "language": "ja"
+        }
+    )";
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpoint, requestBody, &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+}
+
+// The whole suite shares one servable, so pin the per-request switch explicitly:
+// en -> zh(phonemes) -> ja(phonemes) -> en -> zh(text, still rejected) -> ja(text, still rejected) -> zh(phonemes).
+// Guards leaked G2P state: KokoroTTSImpl keeps m_g2p, the language variant and the phonemes flag across generate() calls.
+TEST_F(Text2SpeechHttpTest, languageSwitchesBetweenRequests) {
+    const std::string enBody = R"({"model":")" + modelName + R"(","input":"The quick brown fox jumped over the lazy dog.","voice":"af_alloy"})";
+    const std::string zhPhonemesBody = R"({"model":")" + modelName + R"(","input":"həlˈoʊ wɜˈld.","voice":"af_alloy","language":"zh","input_type":"phonemes"})";
+    const std::string jaPhonemesBody = R"({"model":")" + modelName + R"(","input":"koɴniʨiwa, sekai.","voice":"af_alloy","language":"ja","input_type":"phonemes"})";
+    const std::string zhTextBody = R"({"model":")" + modelName + R"(","input":"hello world","voice":"af_alloy","language":"zh"})";
+    const std::string jaTextBody = R"({"model":")" + modelName + R"(","input":"hello world","voice":"af_alloy","language":"ja"})";
+    auto post = [this](const std::string& body) {
+        response.clear();
+        return handler->dispatchToProcessor(endpoint, body, &response, comp, responseComponents, writer, multiPartParser);
+    };
+
+    ASSERT_EQ(post(enBody), ovms::StatusCode::OK);
+    expectPcm16Wav(response);
+
+    ASSERT_EQ(post(zhPhonemesBody), ovms::StatusCode::OK);  // switch en -> zh
+    expectPcm16Wav(response);
+
+    ASSERT_EQ(post(jaPhonemesBody), ovms::StatusCode::OK);  // switch zh -> ja
+    expectPcm16Wav(response);
+
+    ASSERT_EQ(post(enBody), ovms::StatusCode::OK);  // switch back ja -> en
+    expectPcm16Wav(response);
+
+    // zh and ja with raw text must still be rejected: no leftover identity/phonemes G2P from the requests above
+    ASSERT_EQ(post(zhTextBody), ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+    ASSERT_EQ(post(jaTextBody), ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+
+    ASSERT_EQ(post(zhPhonemesBody), ovms::StatusCode::OK);  // and the servable is still usable
+    expectPcm16Wav(response);
+}
+
 TEST_F(Text2SpeechHttpTest, emptyInput) {
     std::string requestBody = R"(
         {
@@ -361,6 +507,64 @@ TEST_F(Text2SpeechHttpCustomBoundsTest, speedAtCustomLowerBoundAccepted) {
     ASSERT_EQ(
         handler->dispatchToProcessor(endpoint, requestBody, &response, comp, responseComponents, writer, multiPartParser),
         ovms::StatusCode::OK);
+}
+
+// The model of this suite ships generation_config.json with {"input_type": "phonemes"}, which GenAI loads as the
+// pipeline default. OVMS forwards input_type only when the request sets it, so an omitted or null input_type must keep
+// that default, while an explicit value overrides it. zh accepts phonemes only, so the status tells which one was used.
+class Text2SpeechHttpPhonemesDefaultTest : public V3HttpTest {
+protected:
+    std::string modelName = "text2speech";
+    std::string endpoint = "/v1/audio/speech";
+    static std::unique_ptr<std::thread> t;
+
+    std::string zhPhonemesRequest(const std::string& inputTypeField) {
+        return R"({"model":")" + modelName + R"(","input":"həlˈoʊ wɜˈld.","voice":"af_alloy","language":"zh")" + inputTypeField + "}";
+    }
+
+public:
+    static void SetUpTestSuite() {
+        std::string port = "9177";
+        std::string configPath = getGenericFullPathForSrcTest("/ovms/src/test/audio/config_tts_phonemes_default.json");
+        SetUpSuite(port, configPath, t);
+    }
+
+    void SetUp() {
+        V3HttpTest::SetUp();
+        ASSERT_EQ(handler->parseRequestComponents(comp, "POST", endpoint, headers), ovms::StatusCode::OK);
+    }
+
+    static void TearDownTestSuite() {
+        TearDownSuite(t);
+    }
+};
+std::unique_ptr<std::thread> Text2SpeechHttpPhonemesDefaultTest::t;
+
+TEST_F(Text2SpeechHttpPhonemesDefaultTest, inputTypeOmittedUsesPipelineDefault) {
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpoint, zhPhonemesRequest(""), &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::OK);
+    expectPcm16Wav(response);
+}
+
+TEST_F(Text2SpeechHttpPhonemesDefaultTest, inputTypeNullUsesPipelineDefault) {
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpoint, zhPhonemesRequest(R"(,"input_type":null)"), &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::OK);
+    expectPcm16Wav(response);
+}
+
+TEST_F(Text2SpeechHttpPhonemesDefaultTest, explicitTextOverridesPipelineDefault) {
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpoint, zhPhonemesRequest(R"(,"input_type":"text")"), &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::MEDIAPIPE_EXECUTION_ERROR);
+}
+
+TEST_F(Text2SpeechHttpPhonemesDefaultTest, explicitPhonemesAccepted) {
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpoint, zhPhonemesRequest(R"(,"input_type":"phonemes")"), &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::OK);
+    expectPcm16Wav(response);
 }
 
 class Text2SpeechConfigTest : public ::testing::Test {};
