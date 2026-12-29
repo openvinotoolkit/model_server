@@ -382,6 +382,7 @@ ovms_cc_library(
     name = "io_processing_delta",
     hdrs = [
         "io_processing/delta.hpp",
+        "io_processing/token_logprob.hpp",
     ],
     deps = [],
     visibility = ["//visibility:public"],

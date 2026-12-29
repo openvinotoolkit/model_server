@@ -75,6 +75,14 @@ std::shared_ptr<GenAiServableProperties> OmniModelLegacyServable::getProperties(
     return properties;
 }
 
+absl::Status OmniModelLegacyServable::validateInputCompatibility(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
+    // The omni pipeline streams through a token-only callback, so logprobs cannot be streamed.
+    const auto* generationOptions = executionContext->getTokenGenerationOptions();
+    if (generationOptions != nullptr && generationOptions->returnLogprobs && executionContext->apiHandler->isStream())
+        return absl::InvalidArgumentError("logprobs are not supported in streaming mode.");
+    return GenAiServable::validateInputCompatibility(executionContext);
+}
+
 absl::Status OmniModelLegacyServable::parseRequest(std::shared_ptr<GenAiServableExecutionContext>& executionContext) {
     auto omniExecutionContext = std::static_pointer_cast<OmniModelLegacyServableExecutionContext>(executionContext);
     if (omniExecutionContext->payload.client->isDisconnected()) {

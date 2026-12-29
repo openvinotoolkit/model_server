@@ -33,6 +33,7 @@ struct ResponsesStreamingState {
     bool reasoningCompleted = false;
     bool messageInitialized = false;
     std::string outputText;
+    std::vector<TokenLogprob> logprobs;
     std::string reasoningText;
     ToolCalls_t toolCalls;
     std::optional<uint64_t> messageOutputIndex;
@@ -64,13 +65,17 @@ class OpenAIResponsesHandler : public OpenAITextGenerationHandler {
         const std::string& status,
         const std::optional<std::string>& incompleteReason = std::nullopt, const std::optional<std::string>& errorMessage = std::nullopt, ResponsesErrorCode errorCode = ResponsesErrorCode::SERVER_ERROR) const;
     void serializeResponseObject(Writer<StringBuffer>& writer, const std::string& responseId, int64_t createdAt,
-        const std::string& status, const std::string& fullOutputText, bool includeUsage,
-        const std::optional<std::string>& incompleteReason = std::nullopt, const std::optional<std::string>& errorMessage = std::nullopt, ResponsesErrorCode errorCode = ResponsesErrorCode::SERVER_ERROR) const;
-    static void serializeOutputItem(Writer<StringBuffer>& writer, const std::string& outputItemId,
-        const std::string& text, const std::string& status);
-    static void serializeTextPart(Writer<StringBuffer>& writer, const std::string& text);
+        const std::string& status, const std::string& fullOutputText, bool includeUsage, const std::optional<Document>& serializedLogprobs,
+        const std::optional<std::string>& incompleteReason = std::nullopt, const std::optional<std::string>& errorMessage = std::nullopt,
+        ResponsesErrorCode errorCode = ResponsesErrorCode::SERVER_ERROR);
+    void serializeOutputItem(Writer<StringBuffer>& writer, const std::string& outputItemId,
+        const std::string& text, const std::string& status, const std::optional<Document>& serializedLogprobs);
+    Document serializeTokenLogprobs(const std::vector<TokenLogprob>& logprobs);
+    void writeLogprobs(Writer<StringBuffer>& writer, const std::vector<TokenLogprob>& logprobs, const std::optional<Document>& serializedLogprobs);
+    void serializeTextPart(Writer<StringBuffer>& writer, const std::string& text, const std::vector<TokenLogprob>* logprobs, const std::optional<Document>& serializedLogprobs);
     std::string serializeUnaryResponseImpl(const std::vector<ParsedOutput>& parsedOutputs,
-        ov::genai::GenerationFinishReason finishReason = ov::genai::GenerationFinishReason::STOP) const;
+        ov::genai::GenerationFinishReason finishReason,
+        const std::vector<std::vector<TokenLogprob>>& logprobs);
 
     // Streaming event building blocks
     void writeEventHeader(Writer<StringBuffer>& writer, const char* eventType);
@@ -80,11 +85,11 @@ class OpenAIResponsesHandler : public OpenAITextGenerationHandler {
     // Individual streaming event serializers
     std::string serializeOutputItemAddedEvent(const std::string& outputItemId, uint64_t outputIndex = 0);
     std::string serializeContentPartAddedEvent(const std::string& outputItemId, uint64_t outputIndex = 0);
-    std::string serializeOutputTextDeltaEvent(const std::string& outputItemId, const std::string& delta, uint64_t outputIndex = 0);
-    std::string serializeOutputTextDoneEvent(const std::string& outputItemId, uint64_t outputIndex = 0);
-    std::string serializeContentPartDoneEvent(const std::string& outputItemId, uint64_t outputIndex = 0);
-    std::string serializeOutputItemDoneEvent(const std::string& outputItemId, ov::genai::GenerationFinishReason finishReason, uint64_t outputIndex = 0);
-    std::string serializeCompletedEvent(const std::string& responseId, int64_t createdAt, ov::genai::GenerationFinishReason finishReason);
+    std::string serializeOutputTextDeltaEvent(const std::string& outputItemId, const ContentDelta& delta, uint64_t outputIndex = 0);
+    std::string serializeOutputTextDoneEvent(const std::string& outputItemId, uint64_t outputIndex, const std::optional<Document>& serializedLogprobs);
+    std::string serializeContentPartDoneEvent(const std::string& outputItemId, uint64_t outputIndex, const std::optional<Document>& serializedLogprobs);
+    std::string serializeOutputItemDoneEvent(const std::string& outputItemId, ov::genai::GenerationFinishReason finishReason, uint64_t outputIndex, const std::optional<Document>& serializedLogprobs);
+    std::string serializeCompletedEvent(const std::string& responseId, int64_t createdAt, ov::genai::GenerationFinishReason finishReason, const std::optional<Document>& serializedLogprobs);
     std::string serializeFailedEventBody(const std::string& responseId, int64_t createdAt, const std::string& errorMessage, ResponsesErrorCode errorCode);
 
     // Reasoning streaming event serializers

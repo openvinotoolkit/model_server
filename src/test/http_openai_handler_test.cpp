@@ -36,6 +36,7 @@
 #include "../llm/io_processing/video_utils.hpp"
 #include "../llm/io_processing/output_parser.hpp"
 #include "../llm/io_processing/generation_config_builder.hpp"
+#include "../llm/language_model/continuous_batching/servable.hpp"
 #include "../llm/language_model/legacy/servable.hpp"
 #include "../llm/omni_model/legacy/servable.hpp"
 #include "../llm/ovms_text_streamer.hpp"
@@ -1575,6 +1576,416 @@ TEST_F(HttpOpenAIHandlerParsingTest, serializeStreamingChunkAlwaysIncludesDeltaF
     ASSERT_NE(serialized.find("\"finish_reason\":\"length\""), std::string::npos) << serialized;
 }
 
+TEST_F(HttpOpenAIHandlerParsingTest, textStreamerKeepsLogprobsWithDelayedTokens) {
+    const std::string text = "Alpha beta gamma delta\nOne two three four \xc3\xa9";
+    const auto tensor = tokenizer->encode(text, ov::genai::add_special_tokens(false)).input_ids;
+    const std::vector<int64_t> ids(tensor.data<int64_t>(), tensor.data<int64_t>() + tensor.get_size());
+    ASSERT_GT(ids.size(), 3);
+    std::vector<float> scores;
+    for (size_t i = 0; i < ids.size(); ++i)
+        scores.push_back(-0.1f * static_cast<float>(i + 1));
+
+    std::string emittedText;
+    std::vector<ovms::TokenLogprob> emittedLogprobs;
+    ovms::OVMSTextStreamer streamer(*tokenizer, nullptr, false, [&](ovms::Delta delta, bool) {
+            if (const auto* content = std::get_if<ovms::ContentDelta>(&delta)) {
+                emittedText += content->text;
+                emittedLogprobs.insert(emittedLogprobs.end(), content->logprobs.begin(), content->logprobs.end());
+            }
+            return ov::genai::StreamingStatus::RUNNING; }, ov::AnyMap{});
+    for (size_t i = 0; i < ids.size();) {
+        const size_t count = std::min<size_t>(i % 2 + 1, ids.size() - i);
+        const std::vector<int64_t> batch(ids.begin() + i, ids.begin() + i + count);
+        const std::vector<float> batchScores(scores.begin() + i, scores.begin() + i + count);
+        ASSERT_EQ(streamer.write(batch, batchScores), ov::genai::StreamingStatus::RUNNING);
+        i += count;
+    }
+    EXPECT_FALSE(emittedLogprobs.empty());
+    streamer.end();
+
+    EXPECT_EQ(emittedText, tokenizer->decode(ids));
+    ASSERT_EQ(emittedLogprobs.size(), ids.size());
+    for (size_t i = 0; i < ids.size(); ++i) {
+        EXPECT_EQ(emittedLogprobs[i].tokenId, ids[i]);
+        EXPECT_FLOAT_EQ(emittedLogprobs[i].logprob, scores[i]);
+    }
+}
+
+class SplitUtf8TextStreamerTest : public HttpOpenAIHandlerParsingTest {
+protected:
+    const std::string grinningFace = "\xf0\x9f\x98\x80";      // 😀 (U+1F600)
+    const std::string replacementCharacter = "\xef\xbf\xbd";  // � (U+FFFD), used for incomplete UTF-8. NOLINT(readability/utf8)
+    static constexpr int64_t prefixTokenId = 51;              // GPT-2 token for "T".
+    static constexpr float tokenLogprob = -0.5f;
+    std::vector<int64_t> group;
+    std::vector<ovms::ContentDelta> chunks;
+    std::unique_ptr<ovms::OVMSTextStreamer> streamer;
+
+    void SetUp() override {
+        const auto& vocab = tokenizer->get_vocab_vector();
+        for (const char byte : grinningFace) {
+            const auto token = std::find(vocab.begin(), vocab.end(), std::string(1, byte));
+            ASSERT_NE(token, vocab.end());
+            group.push_back(static_cast<int64_t>(token - vocab.begin()));
+        }
+        ASSERT_EQ(tokenizer->decode(group), grinningFace);
+        for (size_t i = 1; i < group.size(); ++i) {
+            const std::vector<int64_t> prefix(group.begin(), group.begin() + i);
+            ASSERT_TRUE(tokenizer->decode(prefix).ends_with(replacementCharacter));
+        }
+        ASSERT_EQ(tokenizer->decode(std::vector<int64_t>{prefixTokenId}), "T");
+        streamer = std::make_unique<ovms::OVMSTextStreamer>(*tokenizer, nullptr, false, [&](ovms::Delta delta, bool) {
+                if (auto* content = std::get_if<ovms::ContentDelta>(&delta))
+                    chunks.push_back(std::move(*content));
+                return ov::genai::StreamingStatus::RUNNING; }, ov::AnyMap{});
+    }
+
+    void expectGroupLogprobs(const ovms::ContentDelta& chunk, size_t groupStart, size_t groupOffset) {
+        ASSERT_EQ(chunk.logprobs.size(), group.size() + groupStart);
+        std::string recovered;
+        for (size_t i = 0; i < group.size(); ++i) {
+            const auto& entry = chunk.logprobs[groupStart + i];
+            EXPECT_EQ(entry.tokenId, group[i]);
+            EXPECT_FLOAT_EQ(entry.logprob, tokenLogprob);
+            EXPECT_EQ(entry.byteOffset, groupOffset);
+            ASSERT_TRUE(entry.bytes.has_value());
+            recovered += *entry.bytes;
+            EXPECT_EQ(*entry.bytes, std::string(1, grinningFace[i]));
+        }
+        EXPECT_EQ(recovered, grinningFace);
+    }
+};
+
+TEST_F(SplitUtf8TextStreamerTest, RecoversBytesDuringDelayedWrite) {
+    // "T" followed by the character's byte tokens.
+    std::vector<int64_t> ids{prefixTokenId};
+    ids.insert(ids.end(), group.begin(), group.end());
+    ASSERT_EQ(streamer->write(ids, std::vector<float>(ids.size(), tokenLogprob)), ov::genai::StreamingStatus::RUNNING);
+    // The delay-selected position is inside the incomplete character, so nothing is emitted.
+    ASSERT_TRUE(chunks.empty());
+
+    // The three-token delay counts the character's final byte token. Two more writes
+    // move the selected position to that token, allowing "T" and the character to flush.
+    const std::vector<int64_t> trailingIds{prefixTokenId, prefixTokenId};
+    ASSERT_EQ(streamer->write(trailingIds, std::vector<float>(trailingIds.size(), tokenLogprob)), ov::genai::StreamingStatus::RUNNING);
+    ASSERT_EQ(chunks.size(), 1);
+    EXPECT_EQ(chunks.front().text, "T" + grinningFace);
+    ASSERT_FALSE(chunks.front().logprobs.empty());
+    EXPECT_EQ(chunks.front().logprobs.front().byteOffset, 0);
+    expectGroupLogprobs(chunks.front(), 1, 1);
+
+    // The two trailing "T" tokens are still unprinted; end() emits them separately.
+    streamer->end();
+    ASSERT_EQ(chunks.size(), 3);
+    EXPECT_EQ(chunks[1].text, "T");
+    EXPECT_EQ(chunks[2].text, "T");
+}
+
+TEST_F(SplitUtf8TextStreamerTest, RecoversBytesDuringEnd) {
+    // With no trailing tokens, "T" and the character stay buffered until end().
+    std::vector<int64_t> ids{prefixTokenId};
+    ids.insert(ids.end(), group.begin(), group.end());
+    ASSERT_EQ(streamer->write(ids, std::vector<float>(ids.size(), tokenLogprob)), ov::genai::StreamingStatus::RUNNING);
+    ASSERT_TRUE(chunks.empty());
+    streamer->end();
+
+    // end() emits the prefix and character as separate chunks.
+    ASSERT_EQ(chunks.size(), 2);
+    EXPECT_EQ(chunks.front().text, "T");
+    ASSERT_EQ(chunks.front().logprobs.size(), 1);
+    EXPECT_EQ(chunks.front().logprobs.front().byteOffset, 0);
+    EXPECT_EQ(chunks.back().text, grinningFace);
+    expectGroupLogprobs(chunks.back(), 0, 0);
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, textStreamerEmitsLogprobsOfTokensWithoutText) {
+    const auto tensor = tokenizer->encode("Alpha beta gamma delta", ov::genai::add_special_tokens(false)).input_ids;
+    std::vector<int64_t> ids(tensor.data<int64_t>(), tensor.data<int64_t>() + tensor.get_size());
+    ASSERT_GT(ids.size(), 1);
+    const int64_t eos = tokenizer->get_eos_token_id();
+    ASSERT_GE(eos, 0);
+    ASSERT_TRUE(tokenizer->decode(std::vector<int64_t>{eos}).empty());
+    ids.insert(ids.begin() + 1, eos);
+    ids.push_back(eos);
+    std::vector<float> scores;
+    for (size_t i = 0; i < ids.size(); ++i)
+        scores.push_back(-0.1f * static_cast<float>(i + 1));
+
+    std::string emittedText;
+    std::vector<ovms::TokenLogprob> emittedLogprobs;
+    ovms::OVMSTextStreamer streamer(*tokenizer, nullptr, false, [&](ovms::Delta delta, bool) {
+            if (const auto* content = std::get_if<ovms::ContentDelta>(&delta)) {
+                emittedText += content->text;
+                emittedLogprobs.insert(emittedLogprobs.end(), content->logprobs.begin(), content->logprobs.end());
+            }
+            return ov::genai::StreamingStatus::RUNNING; }, ov::AnyMap{});
+    for (size_t i = 0; i < ids.size(); ++i)
+        ASSERT_EQ(streamer.write(std::vector<int64_t>{ids[i]}, std::vector<float>{scores[i]}), ov::genai::StreamingStatus::RUNNING);
+    streamer.end();
+
+    EXPECT_EQ(emittedText, tokenizer->decode(ids));
+    ASSERT_EQ(emittedLogprobs.size(), ids.size());
+    for (size_t i = 0; i < ids.size(); ++i) {
+        EXPECT_EQ(emittedLogprobs[i].tokenId, ids[i]);
+        EXPECT_FLOAT_EQ(emittedLogprobs[i].logprob, scores[i]);
+    }
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, streamingCompletionAndChatLogprobs) {
+    const auto tensor = tokenizer->encode("Hello", ov::genai::add_special_tokens(false)).input_ids;
+    ASSERT_GT(tensor.get_size(), 0);
+    const int64_t id = tensor.data<int64_t>()[0];
+    const std::string text = tokenizer->decode(std::vector<int64_t>{id});
+    ASSERT_FALSE(text.empty());
+
+    for (const auto endpoint : {ovms::Endpoint::COMPLETIONS, ovms::Endpoint::CHAT_COMPLETIONS}) {
+        doc.Parse(endpoint == ovms::Endpoint::COMPLETIONS
+                      ? R"({"model":"m","prompt":"test","stream":true,"logprobs":1})"
+                      : R"({"model":"m","messages":[{"role":"user","content":"test"}],"stream":true,"logprobs":true})");
+        ovms::OpenAIChatCompletionsHandler handler(doc, endpoint, std::chrono::system_clock::now(), *tokenizer);
+        ASSERT_TRUE(handler.parseRequest(100, 1, std::nullopt).ok());
+        const ovms::ContentDelta delta{text, {{id, -0.25f, 0}}};
+        rapidjson::Document response;
+        response.Parse(handler.serializeStreamingChunk(delta, ov::genai::GenerationFinishReason::NONE).c_str());
+        ASSERT_FALSE(response.HasParseError());
+        const auto& choice = response["choices"][0];
+        ASSERT_TRUE(choice["logprobs"].IsObject());
+        if (endpoint == ovms::Endpoint::CHAT_COMPLETIONS) {
+            EXPECT_FLOAT_EQ(choice["logprobs"]["content"][0]["logprob"].GetFloat(), -0.25f);
+            EXPECT_TRUE(choice["logprobs"]["content"][0]["top_logprobs"].Empty());
+        } else {
+            EXPECT_FLOAT_EQ(choice["logprobs"]["token_logprobs"][0].GetFloat(), -0.25f);
+            EXPECT_EQ(choice["logprobs"]["text_offset"][0].GetUint(), 0);
+            response.Parse(handler.serializeStreamingChunk(delta, ov::genai::GenerationFinishReason::NONE).c_str());
+            EXPECT_EQ(response["choices"][0]["logprobs"]["text_offset"][0].GetUint(), text.size());
+        }
+    }
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, logprobsDecodeSpecialTokensIndependentlyOfVisibleOutput) {
+    const int64_t eos = tokenizer->get_eos_token_id();
+    ASSERT_GE(eos, 0);
+    const std::string special = tokenizer->decode(std::vector<int64_t>{eos}, ov::genai::skip_special_tokens(false));
+    ASSERT_FALSE(special.empty());
+    ASSERT_TRUE(tokenizer->decode(std::vector<int64_t>{eos}, ov::genai::skip_special_tokens(true)).empty());
+    const auto tensor = tokenizer->encode("Hello", ov::genai::add_special_tokens(false)).input_ids;
+    ASSERT_GT(tensor.get_size(), 0);
+    const int64_t id = tensor.data<int64_t>()[0];
+    const std::string text = tokenizer->decode(std::vector<int64_t>{id});
+    const ovms::ContentDelta delta{text, {{eos, -0.5f, 0}, {id, -0.25f, 0}}};
+    const std::vector<std::vector<ovms::Delta>> choices{{ovms::ContentDelta{text}}};
+    const std::vector<ov::genai::GenerationFinishReason> reasons{ov::genai::GenerationFinishReason::STOP};
+    const std::vector<ovms::UnaryChoiceLogprobs> rawLogprobs{{{eos, id}, {-0.5f, -0.25f}}};
+
+    for (const auto endpoint : {ovms::Endpoint::COMPLETIONS, ovms::Endpoint::CHAT_COMPLETIONS}) {
+        doc.Parse(endpoint == ovms::Endpoint::COMPLETIONS
+                      ? R"({"model":"m","prompt":"test","stream":true,"logprobs":1})"
+                      : R"({"model":"m","messages":[{"role":"user","content":"test"}],"stream":true,"logprobs":true})");
+        ovms::OpenAIChatCompletionsHandler handler(doc, endpoint, std::chrono::system_clock::now(), *tokenizer);
+        ASSERT_TRUE(handler.parseRequest(100, 1, std::nullopt).ok());
+        for (const bool stream : {true, false}) {
+            const std::string json = stream
+                                         ? handler.serializeStreamingChunk(delta, ov::genai::GenerationFinishReason::NONE)
+                                         : handler.serializeUnaryResponse(choices, reasons, rawLogprobs);
+            rapidjson::Document response;
+            response.Parse(json.c_str());
+            ASSERT_FALSE(response.HasParseError());
+            const auto& choice = response["choices"][0];
+            const auto& logprobs = choice["logprobs"];
+            if (endpoint == ovms::Endpoint::COMPLETIONS) {
+                EXPECT_EQ(std::string(choice["text"].GetString()), text);
+                EXPECT_EQ(std::string(logprobs["tokens"][0].GetString()), special);
+                EXPECT_TRUE(logprobs["top_logprobs"][0].HasMember(special.c_str()));
+                EXPECT_EQ(logprobs["text_offset"][0].GetUint(), 0);
+                EXPECT_EQ(logprobs["text_offset"][1].GetUint(), 0);
+            } else {
+                const auto& content = logprobs["content"][0];
+                EXPECT_EQ(std::string(content["token"].GetString()), special);
+                ASSERT_EQ(content["bytes"].Size(), special.size());
+                for (size_t i = 0; i < special.size(); ++i)
+                    EXPECT_EQ(content["bytes"][static_cast<rapidjson::SizeType>(i)].GetUint(), static_cast<unsigned char>(special[i]));
+                if (stream)
+                    EXPECT_EQ(std::string(choice["delta"]["content"].GetString()), text);
+                else
+                    EXPECT_EQ(std::string(choice["message"]["content"].GetString()), text);
+            }
+        }
+    }
+
+    doc.Parse(R"({"model":"m","input":"test","stream":true,"include":["message.output_text.logprobs"]})");
+    ovms::OpenAIResponsesHandler handler(doc, ovms::Endpoint::RESPONSES, std::chrono::system_clock::now(), *tokenizer);
+    ASSERT_TRUE(handler.parseRequest(100, 1, std::nullopt).ok());
+    const std::string events = handler.serializeStreamingChunk(delta, ov::genai::GenerationFinishReason::NONE);
+    const size_t match = events.find("\"type\":\"response.output_text.delta\"");
+    ASSERT_NE(match, std::string::npos);
+    const size_t separator = events.rfind("\n\ndata: ", match);
+    const size_t begin = separator == std::string::npos ? 0 : separator + 8;
+    const size_t end = events.find("\n\ndata: ", match);
+    rapidjson::Document streamed;
+    streamed.Parse(events.substr(begin, end - begin).c_str());
+    ASSERT_FALSE(streamed.HasParseError());
+    EXPECT_EQ(std::string(streamed["delta"].GetString()), text);
+    EXPECT_EQ(std::string(streamed["logprobs"][0]["token"].GetString()), special);
+
+    rapidjson::Document unary;
+    unary.Parse(handler.serializeUnaryResponse(choices, reasons, rawLogprobs).c_str());
+    ASSERT_FALSE(unary.HasParseError());
+    const auto& part = unary["output"][0]["content"][0];
+    EXPECT_EQ(std::string(part["text"].GetString()), text);
+    EXPECT_EQ(std::string(part["logprobs"][0]["token"].GetString()), special);
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, servableValidatesLogprobsCompatibility) {
+    auto makeContext = [&](bool stream) {
+        doc.Parse(stream ? R"({"model":"m","prompt":"test","stream":true,"logprobs":1})"
+                         : R"({"model":"m","prompt":"test","logprobs":1})");
+        auto handler = std::make_shared<ovms::OpenAIChatCompletionsHandler>(
+            doc, ovms::Endpoint::COMPLETIONS, std::chrono::system_clock::now(), *tokenizer);
+        EXPECT_TRUE(handler->parseRequest(100, 1, std::nullopt).ok());
+        auto context = std::make_shared<ovms::GenAiServableExecutionContext>();
+        context->endpoint = ovms::Endpoint::COMPLETIONS;
+        context->apiHandler = handler;
+        ovms::CompletionRequest request;
+        request.prompt = "test";
+        request.options.generation.returnLogprobs = true;
+        context->request.emplace(std::move(request));
+        return context;
+    };
+
+    ovms::LegacyServable legacy;
+    auto streamContext = makeContext(true);
+    EXPECT_EQ(legacy.validateInputCompatibility(streamContext).code(), absl::StatusCode::kInvalidArgument);
+    auto unaryContext = makeContext(false);
+    EXPECT_TRUE(legacy.validateInputCompatibility(unaryContext).ok());
+
+    ovms::ContinuousBatchingServable continuousBatching;
+    streamContext = makeContext(true);
+    EXPECT_TRUE(continuousBatching.validateInputCompatibility(streamContext).ok());
+
+    // Output parsers do not restrict streamed logprobs on continuous batching servables.
+    continuousBatching.getProperties()->toolParserName = "hermes3";
+    streamContext = makeContext(true);
+    EXPECT_TRUE(continuousBatching.validateInputCompatibility(streamContext).ok());
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, partialGenerationPropagatesLogprobs) {
+    doc.Parse(R"({"model":"m","prompt":"test","stream":true,"logprobs":1})");
+    auto handler = std::make_shared<ovms::OpenAIChatCompletionsHandler>(
+        doc, ovms::Endpoint::COMPLETIONS, std::chrono::system_clock::now(), *tokenizer);
+    ASSERT_TRUE(handler->parseRequest(100, 1, std::nullopt).ok());
+
+    auto context = std::make_shared<ovms::GenAiServableExecutionContext>();
+    context->apiHandler = handler;
+    ovms::CompletionRequest request;
+    request.prompt = "test";
+    request.options.generation.returnLogprobs = true;
+    context->request.emplace(std::move(request));
+    const auto tensor = tokenizer->encode("Hello", ov::genai::add_special_tokens(false)).input_ids;
+    ASSERT_GT(tensor.get_size(), 0);
+    context->generationOutputs.resize(1);
+    context->generationOutputs[0].generated_ids = {tensor.data<int64_t>()[0]};
+    context->generationOutputs[0].generated_log_probs = {-0.25f};
+    context->generationOutputs[0].finish_reason = ov::genai::GenerationFinishReason::STOP;
+    context->textStreamer = std::make_shared<ovms::OVMSTextStreamer>(
+        *tokenizer, nullptr, false,
+        [ctx = context.get()](ovms::Delta delta, bool isLast) {
+            ctx->deltaChannel.push(std::move(delta), isLast);
+            return ov::genai::StreamingStatus::RUNNING;
+        },
+        ov::AnyMap{});
+
+    ovms::ContinuousBatchingServable servable;
+    ASSERT_TRUE(servable.ovms::GenAiServable::preparePartialResponse(context).ok());
+    const size_t start = context->response.find("data: ");
+    ASSERT_NE(start, std::string::npos);
+    const size_t end = context->response.find("\n", start);
+    rapidjson::Document response;
+    response.Parse(context->response.substr(start + 6, end - start - 6).c_str());
+    ASSERT_FALSE(response.HasParseError());
+    EXPECT_FLOAT_EQ(response["choices"][0]["logprobs"]["token_logprobs"][0].GetFloat(), -0.25f);
+
+    context->generationOutputs[0].generated_log_probs.clear();
+    EXPECT_EQ(servable.ovms::GenAiServable::preparePartialResponse(context).code(), absl::StatusCode::kInternal);
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, responsesIgnoresUnknownIncludeValues) {
+    doc.Parse(R"({"model":"m","input":"test","include":["reasoning.encrypted_content"]})");
+    ovms::OpenAIResponsesHandler withoutLogprobs(doc, ovms::Endpoint::RESPONSES, std::chrono::system_clock::now(), *tokenizer);
+    ASSERT_TRUE(withoutLogprobs.parseRequest(100, 1, std::nullopt).ok());
+    EXPECT_FALSE(withoutLogprobs.getRequest().logprobschat);
+
+    doc.Parse(R"({"model":"m","input":"test","include":["reasoning.encrypted_content","message.output_text.logprobs"]})");
+    ovms::OpenAIResponsesHandler withLogprobs(doc, ovms::Endpoint::RESPONSES, std::chrono::system_clock::now(), *tokenizer);
+    ASSERT_TRUE(withLogprobs.parseRequest(100, 1, std::nullopt).ok());
+    EXPECT_TRUE(withLogprobs.getRequest().logprobschat);
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, responsesLogprobsAppearInStreamAndUnary) {
+    doc.Parse(R"({"model":"m","input":"test","stream":true,"include":["message.output_text.logprobs"]})");
+    ovms::OpenAIResponsesHandler handler(doc, ovms::Endpoint::RESPONSES, std::chrono::system_clock::now(), *tokenizer);
+    ASSERT_TRUE(handler.parseRequest(100, 1, std::nullopt).ok());
+    const auto tensor = tokenizer->encode("Hello", ov::genai::add_special_tokens(false)).input_ids;
+    ASSERT_GT(tensor.get_size(), 0);
+    const int64_t id = tensor.data<int64_t>()[0];
+    const std::string text = tokenizer->decode(std::vector<int64_t>{id});
+    const ovms::ContentDelta delta{text, {{id, -0.25f, 0, std::string("\xc3", 1)}}};
+
+    const ovms::ContentDelta textlessDelta{"", {{id, -0.5f, 0}}};
+    std::string chunks = handler.serializeStreamingChunk(delta, ov::genai::GenerationFinishReason::NONE);
+    chunks += "\n\ndata: " + handler.serializeStreamingChunk(textlessDelta, ov::genai::GenerationFinishReason::STOP);
+    auto parseEvent = [&](const std::string& type) {
+        rapidjson::Document result;
+        const size_t match = chunks.find("\"type\":\"" + type + "\"");
+        if (match == std::string::npos)
+            return result;
+        const size_t separator = chunks.rfind("\n\ndata: ", match);
+        const size_t begin = separator == std::string::npos ? 0 : separator + 8;
+        const size_t end = chunks.find("\n\ndata: ", match);
+        result.Parse(chunks.substr(begin, end - begin).c_str());
+        return result;
+    };
+    auto streamDelta = parseEvent("response.output_text.delta");
+    ASSERT_TRUE(streamDelta.IsObject());
+    EXPECT_FLOAT_EQ(streamDelta["logprobs"][0]["logprob"].GetFloat(), -0.25f);
+    ASSERT_EQ(streamDelta["logprobs"][0]["bytes"].Size(), 1);
+    EXPECT_EQ(streamDelta["logprobs"][0]["bytes"][0].GetUint(), 0xc3);
+    auto done = parseEvent("response.output_text.done");
+    ASSERT_TRUE(done.IsObject());
+    ASSERT_EQ(done["logprobs"].Size(), 2);
+    EXPECT_FLOAT_EQ(done["logprobs"][0]["logprob"].GetFloat(), -0.25f);
+    EXPECT_FLOAT_EQ(done["logprobs"][1]["logprob"].GetFloat(), -0.5f);
+    auto partDone = parseEvent("response.content_part.done");
+    ASSERT_TRUE(partDone.IsObject());
+    ASSERT_TRUE(partDone["part"].HasMember("logprobs"));
+    EXPECT_TRUE(done["logprobs"] == partDone["part"]["logprobs"]);
+    auto itemDone = parseEvent("response.output_item.done");
+    ASSERT_TRUE(itemDone.IsObject());
+    ASSERT_TRUE(itemDone["item"]["content"][0].HasMember("logprobs"));
+    EXPECT_TRUE(done["logprobs"] == itemDone["item"]["content"][0]["logprobs"]);
+    auto completed = parseEvent("response.completed");
+    ASSERT_TRUE(completed.IsObject());
+    ASSERT_TRUE(completed["response"]["output"][0]["content"][0].HasMember("logprobs"));
+    EXPECT_TRUE(done["logprobs"] == completed["response"]["output"][0]["content"][0]["logprobs"]);
+
+    // Unary output uses raw generation logprobs, not logprobs attached to deltas.
+    const std::vector<std::vector<ovms::Delta>> choices{{ovms::ContentDelta{text}}};
+    const std::vector<ov::genai::GenerationFinishReason> reasons{ov::genai::GenerationFinishReason::STOP};
+    const std::vector<ovms::UnaryChoiceLogprobs> rawLogprobs{{{id}, {-0.25f}}};
+    rapidjson::Document unary;
+    unary.Parse(handler.serializeUnaryResponse(choices, reasons, rawLogprobs).c_str());
+    ASSERT_FALSE(unary.HasParseError());
+    EXPECT_FLOAT_EQ(unary["output"][0]["content"][0]["logprobs"][0]["logprob"].GetFloat(), -0.25f);
+
+    rapidjson::Document chatRequest;
+    chatRequest.Parse(R"({"model":"m","messages":[{"role":"user","content":"test"}],"stream":true,"logprobs":true})");
+    ovms::OpenAIChatCompletionsHandler chatHandler(chatRequest, ovms::Endpoint::CHAT_COMPLETIONS, std::chrono::system_clock::now(), *tokenizer);
+    ASSERT_TRUE(chatHandler.parseRequest(100, 1, std::nullopt).ok());
+    rapidjson::Document chatChunk;
+    chatChunk.Parse(chatHandler.serializeStreamingChunk(delta, ov::genai::GenerationFinishReason::NONE).c_str());
+    ASSERT_FALSE(chatChunk.HasParseError());
+    EXPECT_TRUE(streamDelta["logprobs"] == chatChunk["choices"][0]["logprobs"]["content"]);
+}
+
 // ---- serializeUnaryResponse(deltas, finishReason) tests ----
 
 static ovms::ContentDelta makeContentDelta(const std::string& text) {
@@ -2490,6 +2901,43 @@ TEST_F(HttpOpenAIHandlerParsingTest, serializeStreamingChunkForResponsesContains
     ASSERT_LT(textDonePos, partDonePos) << "output_text.done must come before content_part.done";
     ASSERT_LT(partDonePos, itemDonePos) << "content_part.done must come before output_item.done";
     ASSERT_LT(itemDonePos, completedPos) << "output_item.done must come before response.completed";
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, responsesStreamingEmptyOutputDoesNotEmitMessageEvents) {
+    doc.Parse(R"({"model":"m","input":"test","stream":true,"include":["message.output_text.logprobs"]})");
+    const int64_t eos = tokenizer->get_eos_token_id();
+    ASSERT_GE(eos, 0);
+    for (const bool skippedToken : {false, true}) {
+        ovms::OpenAIResponsesHandler handler(doc, ovms::Endpoint::RESPONSES, std::chrono::system_clock::now(), *tokenizer);
+        ASSERT_TRUE(handler.parseRequest(100, 1, std::nullopt).ok());
+        const ovms::Delta delta = skippedToken
+                                      ? ovms::Delta{ovms::ContentDelta{"", {{eos, -0.5f, 0}}}}
+                                      : ovms::Delta{ovms::FinishDelta{}};
+        const std::string events = handler.serializeStreamingChunk(delta, ov::genai::GenerationFinishReason::STOP);
+        EXPECT_NE(events.find("\"type\":\"response.completed\""), std::string::npos) << events;
+        EXPECT_NE(events.find("\"output\":[]"), std::string::npos) << events;
+        EXPECT_EQ(events.find("\"type\":\"response.output_item.added\""), std::string::npos) << events;
+        EXPECT_EQ(events.find("\"type\":\"response.output_item.done\""), std::string::npos) << events;
+        EXPECT_EQ(events.find("\"type\":\"response.content_part.added\""), std::string::npos) << events;
+        EXPECT_EQ(events.find("\"type\":\"response.content_part.done\""), std::string::npos) << events;
+        EXPECT_EQ(events.find("\"type\":\"response.output_text.delta\""), std::string::npos) << events;
+        EXPECT_EQ(events.find("\"type\":\"response.output_text.done\""), std::string::npos) << events;
+    }
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, responsesStreamingReasoningOnlyDoesNotEmitMessageEvents) {
+    doc.Parse(R"({"model":"m","input":"test","stream":true})");
+    ovms::OpenAIResponsesHandler handler(doc, ovms::Endpoint::RESPONSES, std::chrono::system_clock::now(), *tokenizer);
+    ASSERT_TRUE(handler.parseRequest(100, 1, std::nullopt).ok());
+    const std::string reasoning = handler.serializeStreamingChunk(ovms::ReasoningDelta{"thinking"}, ov::genai::GenerationFinishReason::NONE);
+    const std::string finished = handler.serializeStreamingChunk(ovms::FinishDelta{}, ov::genai::GenerationFinishReason::STOP);
+    EXPECT_NE(reasoning.find("\"type\":\"response.reasoning_summary_text.delta\""), std::string::npos) << reasoning;
+    EXPECT_NE(finished.find("\"type\":\"response.reasoning_summary_text.done\""), std::string::npos) << finished;
+    EXPECT_NE(finished.find("\"type\":\"response.output_item.done\""), std::string::npos) << finished;
+    EXPECT_NE(finished.find("\"type\":\"response.completed\""), std::string::npos) << finished;
+    EXPECT_EQ(finished.find("\"type\":\"response.content_part.added\""), std::string::npos) << finished;
+    EXPECT_EQ(finished.find("\"type\":\"response.output_text.done\""), std::string::npos) << finished;
+    EXPECT_EQ(finished.find("\"type\":\"message\""), std::string::npos) << finished;
 }
 
 TEST_F(HttpOpenAIHandlerParsingTest, serializeStreamingChunkForResponsesWithReasoningEmitsReasoningEvents) {

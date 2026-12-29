@@ -47,7 +47,6 @@
 #include "../../http_status_code.hpp"
 #include "../../json_parser.hpp"
 #include "../../llm/apis/openai_completions.hpp"
-#include "../../llm/apis/openai_json_response.hpp"
 #include "../../llm/io_processing/base_generation_config_builder.hpp"
 #include "../../llm/io_processing/generation_config_builder.hpp"
 #include "../../llm/io_processing/output_parser.hpp"
@@ -513,7 +512,12 @@ std::unique_ptr<std::thread> LLMFlowHttpQueueGraphTest::t;
 
 // --------------------------------------- OVMS LLM nodes tests
 
-TEST(OpenAiJsonResponseTest, LogprobValue) {
+class LogprobSerializationTestHandler : public ovms::OpenAIChatCompletionsHandler {
+public:
+    using ovms::OpenAIChatCompletionsHandler::serializeLogprobValue;
+};
+
+TEST(OpenAiLogprobSerializationTest, LogprobValue) {
     struct Case {
         float input;
         std::string expected;
@@ -527,11 +531,13 @@ TEST(OpenAiJsonResponseTest, LogprobValue) {
         {1.0f, "null"},
         {0.0001f, "0.0"},
         {std::numeric_limits<float>::quiet_NaN(), "null"},
+        {-std::numeric_limits<float>::infinity(), "null"},
     };
     for (const auto& testCase : cases) {
-        ovms::OpenAiJsonResponse response;
-        response.LogprobValue(testCase.input);
-        EXPECT_EQ(response.ToString(), testCase.expected) << "input=" << testCase.input;
+        rapidjson::StringBuffer buffer;
+        rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+        LogprobSerializationTestHandler::serializeLogprobValue(testCase.input).Accept(writer);
+        EXPECT_EQ(std::string(buffer.GetString()), testCase.expected) << "input=" << testCase.input;
     }
 }
 

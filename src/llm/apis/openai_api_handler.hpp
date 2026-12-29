@@ -131,6 +131,10 @@ protected:
     absl::Status ensureArgumentsInToolCalls(Value& messageObj);
     // Assemble a ParsedOutput from a sequence of streaming Delta variants produced by OVMSTextStreamer.
     static ParsedOutput parsedOutputFromDeltas(const std::vector<Delta>& deltas);
+    // Converts unary generation output to per-token entries; byte offsets (Completions only) are relative to the generated text.
+    std::vector<TokenLogprob> toTokenLogprobs(const UnaryChoiceLogprobs& choiceLogprobs);
+    // JSON value of a single logprob: null when unavailable, otherwise clamped to <= 0.
+    static Value serializeLogprobValue(float logprob);
 
 public:
     OpenAIApiHandler(Document& doc, Endpoint endpoint, std::chrono::time_point<std::chrono::system_clock> creationTime,
