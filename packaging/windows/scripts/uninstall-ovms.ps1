@@ -166,6 +166,14 @@ Invoke-CleanupStep -Name "Remove settings and state files" -Action {
         Remove-Item -Force -Path (Join-Path $DataDir "settings.json") -ErrorAction SilentlyContinue
         Remove-Item -Force -Path (Join-Path $DataDir "install.json") -ErrorAction SilentlyContinue
         Remove-Item -Force -Path (Join-Path $DataDir "runtime.json") -ErrorAction SilentlyContinue
+        # OVMSInstaller.iss's WriteOptionalInstallSelection always writes this file to the fixed
+        # %LOCALAPPDATA%\OVMS path, independent of $DataDir (which is %ProgramData%\OVMS for
+        # service-mode installs), so it must be removed separately rather than assumed to live
+        # under $DataDir. Left in place, it keeps %LOCALAPPDATA%\OVMS non-empty forever, which
+        # prevents "Remove now-empty data directory" below from ever running for user-login
+        # installs (where $DataDir is the same %LOCALAPPDATA%\OVMS directory).
+        $installOptionsPath = Join-Path $env:LOCALAPPDATA "OVMS\install-options.json"
+        Remove-Item -Force -Path $installOptionsPath -ErrorAction SilentlyContinue
     }
 }
 

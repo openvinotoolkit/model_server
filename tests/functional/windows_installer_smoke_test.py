@@ -105,6 +105,8 @@ COMPONENT_ARTIFACTS = {
     ),
 }
 
+REAL_SETUP_LOG_PATH = Path(os.environ["LOCALAPPDATA"]) / "Intel" / "OVMSSetup.log"
+
 
 def free_port() -> int:
     port = probe_port(0, "127.0.0.1")
@@ -486,11 +488,18 @@ def uninstall_datamode_check(installer: Path, work_root: Path) -> str:
         # $PSScriptRoot unavailable while binding default values for a script invoked directly
         # as a fresh top-level process (as opposed to a nested "&" call from within another
         # running script), causing that default expression to fail outright.
+        # -ModelRepositoryPath must be passed explicitly here too (not just the real installer's
+        # own ssPostInstall call): without it, configure-ovms.ps1 falls back to DataDir\models
+        # (since settings.json was just deleted above, it has no existing modelRepositoryPath to
+        # read back), creating a stray nested models directory under DataDir that the final
+        # -RemoveSettings -RemoveLogs pass below never cleans up (only -RemoveModels would), so
+        # DataDir would never become empty and the final removal assertion would always fail.
         configure_log = work_root / "configure_phase2.log"
         configure_result = run([
             "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
             "-File", str(scripts_dir / "configure-ovms.ps1"),
             "-InstallDir", str(install_dir), "-DataDir", str(data_dir), "-PythonVariant", "none",
+            "-ModelRepositoryPath", str(models_dir),
             "-SetupLogPath", str(configure_log),
         ])
         if configure_result.returncode:
@@ -521,7 +530,7 @@ def uninstall_datamode_check(installer: Path, work_root: Path) -> str:
         # so a failing run does not leave synthetic fixture state in the shared data directory.
         for subdir in ("logs", "packages", "downloads", "diagnostics"):
             shutil.rmtree(data_dir / subdir, ignore_errors=True)
-        for name in ("settings.json", "install.json", "runtime.json"):
+        for name in ("settings.json", "install.json", "runtime.json", "install-options.json"):
             (data_dir / name).unlink(missing_ok=True)
         if marker_path is not None:
             marker_path.unlink(missing_ok=True)
@@ -638,7 +647,7 @@ def existing_install_legacy_migration_check(installer: Path, work_root: Path) ->
             raise RuntimeError("legacy install directory was removed/corrupted instead of being preserved")
 
         # Legacy install preserved for controlled migration
-        log_candidates = [log_b, installer.parent / "OVMSSetup.log"]
+        log_candidates = [log_b, REAL_SETUP_LOG_PATH]
         log_text = "\n".join(read_text(candidate) for candidate in log_candidates if candidate.is_file())
         if "Legacy install preserved for controlled migration" not in log_text:
             raise RuntimeError("second install's setup log did not record legacy-install migration preservation")
@@ -754,7 +763,7 @@ def invalid_multiinstance_check(installer: Path, work_root: Path) -> str:
                 "restored to its previous value.")
         if result.returncode == 0:
             raise RuntimeError("installer accepted an invalid /MULTIINSTANCE value")
-        log_candidates = [log_path, installer.parent / "OVMSSetup.log"]
+        log_candidates = [log_path, REAL_SETUP_LOG_PATH]
         log_text = "\n".join(read_text(candidate) for candidate in log_candidates if candidate.is_file())
         if "Invalid /MULTIINSTANCE value" not in log_text:
             raise RuntimeError("installer rejection did not contain the expected validation message")
@@ -951,7 +960,7 @@ def check_case(case: str, installer: Path) -> list[tuple[str, bool, str]]:
                                   "/PYTHONMODE=invalid", f"/LOG={log_path}", "/MULTIINSTANCE=1"], timeout=120)
                 if result.returncode == 0:
                     return [("", False, "installer accepted invalid /PYTHONMODE")]
-                log_candidates = [log_path, installer.parent / "OVMSSetup.log"]
+                log_candidates = [log_path, REAL_SETUP_LOG_PATH]
                 log_text = "\n".join(read_text(candidate) for candidate in log_candidates if candidate.is_file())
                 if "Invalid /PYTHONMODE value" not in log_text:
                     return [("", False, "installer rejection did not contain the expected validation message")]
