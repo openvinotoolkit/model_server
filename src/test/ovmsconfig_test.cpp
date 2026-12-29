@@ -62,6 +62,7 @@ using testing::ReturnRef;
 class OvmsConfigDeathTest : public ::testing::Test {
 public:
     void SetUp() override {
+        envGuard.unset("OVMS_MODEL_REPOSITORY_PATH");
         sbuf = std::cout.rdbuf();
         std::cout.rdbuf(buffer.rdbuf());
     }
@@ -89,6 +90,7 @@ public:
 
     std::stringstream buffer{};
     std::streambuf* sbuf;
+    EnvGuard envGuard;
 };
 
 TEST_F(OvmsConfigDeathTest, bufferTest) {
