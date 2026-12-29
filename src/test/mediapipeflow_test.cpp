@@ -1885,6 +1885,18 @@ TEST(Mediapipe, MetadataExistingInputNames) {
     ASSERT_EQ(mediapipeDummy.validate(manager), StatusCode::MEDIAPIPE_WRONG_INPUT_STREAM_PACKET_NAME);
 }
 
+TEST(Mediapipe, EmptyInputStreamName) {
+    ConstructorEnabledModelManager manager;
+    std::string testPbtxt = R"(
+    input_stream: ""
+    output_stream: "out"
+    )";
+
+    ovms::MediapipeGraphConfig mgc{"mediaDummy", "", ""};
+    DummyMediapipeGraphDefinition mediapipeDummy("mediaDummy", mgc, testPbtxt);
+    ASSERT_EQ(mediapipeDummy.validate(manager), StatusCode::MEDIAPIPE_WRONG_INPUT_STREAM_PACKET_NAME);
+}
+
 TEST(Mediapipe, MetadataExistingOutputNames) {
     ConstructorEnabledModelManager manager;
     std::string testPbtxt = R"(
@@ -2930,6 +2942,11 @@ TEST(MediapipeStreamTypes, Recognition) {
     EXPECT_EQ(streamNameTypePair_t("out", mediapipe_packet_type_enum::UNKNOWN), ovms::getStreamNamePair("TENSO:out", MediaPipeStreamType::OUTPUT));             // negative - non-matching tag
     EXPECT_EQ(streamNameTypePair_t("out", mediapipe_packet_type_enum::UNKNOWN), ovms::getStreamNamePair("SOME_STRANGE_TAG:out", MediaPipeStreamType::OUTPUT));  // negative - non-matching tag
     EXPECT_EQ(streamNameTypePair_t("in", mediapipe_packet_type_enum::UNKNOWN), ovms::getStreamNamePair("in", MediaPipeStreamType::INPUT));
+}
+
+TEST(MediapipeStreamTypes, EmptyStreamName) {
+    EXPECT_TRUE(ovms::getStreamName("").empty());
+    EXPECT_EQ("in", ovms::getStreamName("TENSOR:1:in"));
 }
 
 // TEST_F(MediapipeConfig, MediapipeFullRelativePathsSubconfigNegative) {
