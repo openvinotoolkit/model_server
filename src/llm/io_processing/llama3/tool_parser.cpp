@@ -34,6 +34,33 @@ void Llama3ToolParser::startNextToolCall() {
     toolCallIndex++;
     argumentsDelayWindow[0].clear();
     argumentsDelayWindow[1].clear();
+    openBracesCount = 0;
+    insideString = false;
+    isNextCharacterEscaped = false;
+}
+
+size_t Llama3ToolParser::findSeparator(const std::string& chunk) {
+    for (size_t i = 0; i < chunk.size(); ++i) {
+        const char c = chunk[i];
+        if (insideString) {
+            if (isNextCharacterEscaped) {
+                isNextCharacterEscaped = false;
+            } else if (c == '\\') {
+                isNextCharacterEscaped = true;
+            } else if (c == '"') {
+                insideString = false;
+            }
+        } else if (c == '"') {
+            insideString = true;
+        } else if (c == '{') {
+            openBracesCount++;
+        } else if (c == '}' && openBracesCount > 0) {
+            openBracesCount--;
+        } else if (c == separator && openBracesCount == 0) {
+            return i;
+        }
+    }
+    return std::string::npos;
 }
 
 static inline bool jsonHasArgumentsOrParameters(const rapidjson::Document& json) {
@@ -48,7 +75,10 @@ static inline void changeParametersToArguments(rapidjson::Document& json) {
     }
 }
 
-std::optional<Delta> Llama3ToolParser::parseChunk(const std::string& chunk, const std::vector<int64_t>& /*tokens*/, ov::genai::GenerationFinishReason finishReason) {
+std::optional<Delta> Llama3ToolParser::parseChunk(const std::string& newChunk, const std::vector<int64_t>& /*tokens*/, ov::genai::GenerationFinishReason finishReason) {
+    const std::string chunk = unprocessedText + newChunk;
+    unprocessedText.clear();
+
     const bool hasPendingState =
         !argumentsDelayWindow[0].empty() ||
         !argumentsDelayWindow[1].empty() ||
@@ -76,10 +106,11 @@ std::optional<Delta> Llama3ToolParser::parseChunk(const std::string& chunk, cons
     // { ... arguments ... } ; { ... arguments ... }
 
     bool isCurrentToolCallParsingFinished = false;
+    const size_t separatorPosition = findSeparator(chunk);
 
     // JSON already contains 'parameters'/'arguments' (they cannot be null at this point). Apply modifications to the input chunk if needed to keep the format valid.
     if (jsonHasArgumentsOrParameters(lastJson)) {
-        std::string modifiedChunk = chunk;
+        std::string modifiedChunk = chunk.substr(0, separatorPosition);
         // Since inside a string, we need to escape characters like quotes, new lines, tabs, etc.
         escapeSpecialCharacters(modifiedChunk);
 
@@ -95,7 +126,10 @@ std::optional<Delta> Llama3ToolParser::parseChunk(const std::string& chunk, cons
                 modifiedChunk.append("\"");
             }
             argumentsDelayWindow[0] = modifiedChunk;
-            return std::nullopt;  // We don't return anything yet, we need to collect next chunk
+            if (separatorPosition == std::string::npos) {
+                return std::nullopt;  // We don't return anything yet, we need to collect next chunk
+            }
+            modifiedChunk.clear();  // Whole arguments came in a single chunk and are already in the delay window
         }
 
         if (!argumentsDelayWindow[1].empty()) {
@@ -103,9 +137,19 @@ std::optional<Delta> Llama3ToolParser::parseChunk(const std::string& chunk, cons
             argumentsDelayWindow[0] = argumentsDelayWindow[1];
         }
 
-        // If this is end of streaming, we need to manually add closing quote "
+        // If this is end of one of the tool calls "in the middle" (separator has been found), we need to manually add closing quote "
         // We need to place it right before last closing brace
-        if (finishReason != ov::genai::GenerationFinishReason::NONE) {
+        if (separatorPosition != std::string::npos) {
+            isCurrentToolCallParsingFinished = true;
+            argumentsDelayWindow[0] += modifiedChunk;
+            size_t lastClosingBrace = argumentsDelayWindow[0].find_last_of('}');
+            if (lastClosingBrace != std::string::npos) {
+                argumentsDelayWindow[0].insert(lastClosingBrace, "\"");
+            }
+            unprocessedText = chunk.substr(separatorPosition + 1);
+            // If this is end of streaming, we need to manually add closing quote "
+            // We need to place it right before last closing brace
+        } else if (finishReason != ov::genai::GenerationFinishReason::NONE) {
             isCurrentToolCallParsingFinished = true;
             if (modifiedChunk.empty()) {
                 // Empty STOP flush from streamer: finalize the delayed chunk in-place.
@@ -119,14 +163,6 @@ std::optional<Delta> Llama3ToolParser::parseChunk(const std::string& chunk, cons
                     modifiedChunk.insert(lastClosingBrace, "\"");
                 }
                 argumentsDelayWindow[0] += modifiedChunk;
-            }
-            // If this is end of one of the tool calls "in the middle" (; has been found), we need to manually add closing quote "
-            // We need to place it right before last closing brace
-        } else if (modifiedChunk.find(separator) != std::string::npos) {
-            isCurrentToolCallParsingFinished = true;
-            size_t lastClosingBrace = argumentsDelayWindow[0].find_last_of('}');
-            if (lastClosingBrace != std::string::npos) {
-                argumentsDelayWindow[0].insert(lastClosingBrace, "\"");
             }
         } else {
             argumentsDelayWindow[1] = modifiedChunk;
@@ -170,6 +206,9 @@ std::optional<Delta> Llama3ToolParser::parseChunk(const std::string& chunk, cons
         changeParametersToArguments(newJson);
         rapidjson::Document delta = PartialJsonBuilder::computeDelta(lastJson, newJson);
         lastJson.CopyFrom(newJson, lastJson.GetAllocator());
+        const int currentToolCallIndex = toolCallIndex;
+        if (isCurrentToolCallParsingFinished)
+            this->startNextToolCall();
         // If delta is empty or contains only null or empty string values, we don't stream anything.
         if (delta.ObjectEmpty()) {
             return std::nullopt;
@@ -183,9 +222,6 @@ std::optional<Delta> Llama3ToolParser::parseChunk(const std::string& chunk, cons
         std::string argsStr;
         if (delta.HasMember("arguments") && delta["arguments"].IsString())
             argsStr = delta["arguments"].GetString();
-        const int currentToolCallIndex = toolCallIndex;
-        if (isCurrentToolCallParsingFinished)
-            this->startNextToolCall();
         return ToolCallDelta{currentToolCallIndex, std::nullopt, std::nullopt, argsStr};
         // Case 3: No 'parameters' exists or just appeared, so we keep building up until we have complete function name
     } else {
