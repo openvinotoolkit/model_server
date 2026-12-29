@@ -10,7 +10,7 @@ OpenVINO Model Server can perform inference using pre-trained models in either [
 
 This guide uses a [Faster R-CNN with Resnet-50 V1 Object Detection model](https://www.kaggle.com/models/tensorflow/faster-rcnn-resnet-v1/tensorFlow2/faster-rcnn-resnet50-v1-640x640/1) in TensorFlow format.
 
-> **Note**: - OpenVINO Model Server can run on Linux, macOS and Windows both on [WSL](https://docs.microsoft.com/en-us/windows/wsl/) and as a standalone ovms.exe.
+> **Note**: Use the [Linux container](deploying_server_docker.md) or a supported [Linux or Windows binary package](deploying_server_baremetal.md). On macOS, the Docker instructions use a Linux container. The published `latest` image targets `linux/amd64`, so an Apple Silicon Mac requires x86-64 emulation to run it locally.
 
 To quickly start using OpenVINO™ Model Server follow these steps:
 1. Prepare Docker
