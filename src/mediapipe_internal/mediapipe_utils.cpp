@@ -95,8 +95,9 @@ std::pair<std::string, mediapipe_packet_type_enum> getStreamNamePair(const std::
 std::string getStreamName(const std::string& streamFullName) {
     std::vector<std::string> tokens = tokenize(streamFullName, ':');
     // Stream name is the last part of the full name
-    if (tokens.size() > 0 || tokens.size() <= 3)
-        return tokens[tokens.size() - 1];
+    if (!tokens.empty()) {
+        return tokens.back();
+    }
     return EMPTY_STREAM_NAME;
 }
 
