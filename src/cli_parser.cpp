@@ -834,6 +834,9 @@ void CLIParser::prepareGraph(ServerSettingsImpl& serverSettings, HFSettingsImpl&
     // Always propagate source_model so validation can detect misuse
     if (result->count("source_model")) {
         hfSettings.sourceModel = result->operator[]("source_model").as<std::string>();
+        if (hfSettings.sourceModel.find('\\') != std::string::npos) {
+            std::cerr << "[WARNING] --source_model value '" << hfSettings.sourceModel << "' contains a backslash; Hugging Face model identifiers use forward slashes (e.g. 'owner/model'). This looks like a Windows path separator typo and will likely cause download failures." << std::endl;
+        }
     }
     // Ovms Pull models mode || pull and start models mode || configure mode
     if (isHFFlow(this->result) || isInMemoryGraphMode(this->result) || isConfigureMode(this->result)) {
@@ -860,6 +863,9 @@ void CLIParser::prepareGraph(ServerSettingsImpl& serverSettings, HFSettingsImpl&
             // Only use model_name as source_model when model_path is not set
             // (when model_path is set, user wants to use local model without HF pull)
             hfSettings.sourceModel = result->operator[]("model_name").as<std::string>();
+            if (hfSettings.sourceModel.find('\\') != std::string::npos) {
+                std::cerr << "[WARNING] --model_name value '" << hfSettings.sourceModel << "' contains a backslash; Hugging Face model identifiers use forward slashes (e.g. 'owner/model'). This looks like a Windows path separator typo and will likely cause download failures." << std::endl;
+            }
         }
         if (result->count("source_loras")) {
             hfSettings.sourceLoras = result->operator[]("source_loras").as<std::string>();
