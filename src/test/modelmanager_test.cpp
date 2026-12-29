@@ -145,10 +145,13 @@ const std::string SECOND_MODEL_NAME = "alpha";
 const std::string model_1_path = "/models/dummy1/1";
 const std::string model_2_path = "/models/dummy2/2";
 
+// Global model mocks below outlive individual managers; defined first so it is destroyed after them.
+ovms::ExecutionEngine globalModelsExecutionEngine;
+
 class MockModel : public ovms::Model {
 public:
     MockModel() :
-        Model("MOCK_NAME") {}
+        Model("MOCK_NAME", globalModelsExecutionEngine) {}
     MOCK_METHOD(ovms::Status, addVersion, (const ovms::ModelConfig&, ov::Core&, ovms::MetricRegistry*, const ovms::MetricConfig*, bool), (override));
 };
 
@@ -156,10 +159,10 @@ std::shared_ptr<MockModel> modelMock;
 
 }  // namespace
 
-class MockModelManager : public ovms::ModelManager {
+class MockModelManager : private TestExecutionEngineHolder, public ovms::ModelManager {
 public:
     MockModelManager() :
-        ModelManager() {
+        ModelManager(testExecutionEngine) {
         this->watcherIntervalMillisec = 100;
     }
     std::shared_ptr<ovms::Model> modelFactory(const std::string& name) override {
@@ -1243,10 +1246,12 @@ TEST_F(ModelManager, ConfigReloadingWithTwoModelsWithTheSameNameRelativePath) {
     modelMock.reset();
 }
 
-class MockModelManagerWithModelInstancesJustChangingStates : public ovms::ModelManager {
+class MockModelManagerWithModelInstancesJustChangingStates : private TestExecutionEngineHolder, public ovms::ModelManager {
 public:
+    MockModelManagerWithModelInstancesJustChangingStates() :
+        ModelManager(testExecutionEngine) {}
     std::shared_ptr<ovms::Model> modelFactory(const std::string& name) override {
-        return std::make_shared<MockModelWithInstancesJustChangingStates>(name);
+        return std::make_shared<MockModelWithInstancesJustChangingStates>(getExecutionEngine(), name);
     }
     ovms::Status readAvailableVersions(
         std::shared_ptr<ovms::FileSystem>& fs,
@@ -1346,7 +1351,7 @@ class MockModelInstanceInStateWithConfig : public ovms::ModelInstance {
 
 public:
     MockModelInstanceInStateWithConfig(ovms::ModelVersionState state, const ovms::ModelConfig& modelConfig, ov::Core& ieCore) :
-        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore) {
+        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore, globalModelsExecutionEngine) {
         status = ovms::ModelVersionStatus("UNUSED_NAME", UNUSED_VERSION, state);
         config = modelConfig;
     }
@@ -1800,8 +1805,10 @@ class GetModelInstanceTest : public ::testing::Test {};
 
 std::shared_ptr<ovms::Model> model;
 
-class MockModelManagerWith1Model : public ovms::ModelManager {
+class MockModelManagerWith1Model : private TestExecutionEngineHolder, public ovms::ModelManager {
 public:
+    MockModelManagerWith1Model() :
+        ModelManager(testExecutionEngine) {}
     std::shared_ptr<ovms::Model> modelFactory(const std::string& name) override {
         return model;
     }
@@ -1818,7 +1825,7 @@ TEST_F(GetModelInstanceTest, WithRequestedNameShouldReturnModelNameMissing) {
 TEST_F(GetModelInstanceTest, WithRequestedUnexistingVersionShouldReturnModelVersionMissing) {
     MockModelManagerWith1Model manager;
     ovms::ModelConfig config = DUMMY_MODEL_CONFIG;
-    model = std::make_unique<ovms::Model>(config.getName());
+    model = std::make_unique<ovms::Model>(config.getName(), globalModelsExecutionEngine);
     ASSERT_EQ(manager.reloadModelWithVersions(config), ovms::StatusCode::OK_RELOADED);
     std::shared_ptr<ovms::ModelInstance> modelInstance;
     std::unique_ptr<ovms::ModelInstanceUnloadGuard> modelInstanceUnloadGuardPtr;
@@ -1830,7 +1837,7 @@ TEST_F(GetModelInstanceTest, WithRequestedUnexistingVersionShouldReturnModelVers
 class MockModelInstanceFakeLoad : public ovms::ModelInstance {
 public:
     MockModelInstanceFakeLoad(ov::Core& ieCore) :
-        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore) {}
+        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore, globalModelsExecutionEngine) {}
 
 protected:
     ovms::Status loadModel(const ovms::ModelConfig& config, bool lazyLoad = false) override {
@@ -1843,7 +1850,7 @@ protected:
 class ModelWithModelInstanceFakeLoad : public ovms::Model {
 public:
     ModelWithModelInstanceFakeLoad(const std::string& name) :
-        Model(name) {}
+        Model(name, globalModelsExecutionEngine) {}
     std::shared_ptr<ovms::ModelInstance> modelInstanceFactory(const std::string& modelName, const ovms::model_version_t, ov::Core& ieCore, ovms::MetricRegistry* registry = nullptr, const ovms::MetricConfig* metricConfig = nullptr) override {
         return std::make_shared<MockModelInstanceFakeLoad>(ieCore);
     }
@@ -1854,7 +1861,7 @@ std::shared_ptr<ModelWithModelInstanceFakeLoad> modelWithModelInstanceFakeLoad;
 TEST_F(GetModelInstanceTest, WithRequestedDefaultVersionUnloadedShouldReturnModelVersionMissing) {
     MockModelManagerWith1Model manager;
     ovms::ModelConfig config = DUMMY_MODEL_CONFIG;
-    model = std::make_unique<ovms::Model>(config.getName());
+    model = std::make_unique<ovms::Model>(config.getName(), globalModelsExecutionEngine);
     ASSERT_EQ(manager.reloadModelWithVersions(config), ovms::StatusCode::OK_RELOADED);
     std::shared_ptr<ovms::model_versions_t> versionsToRetire = std::make_shared<ovms::model_versions_t>();
     versionsToRetire->emplace_back(1);
@@ -1869,7 +1876,7 @@ TEST_F(GetModelInstanceTest, WithRequestedDefaultVersionUnloadedShouldReturnMode
 TEST_F(GetModelInstanceTest, WithRequestedVersion1ShouldReturnModelVersionNotLoadedAnymore) {
     MockModelManagerWith1Model manager;
     ovms::ModelConfig config = DUMMY_MODEL_CONFIG;
-    model = std::make_unique<ovms::Model>(config.getName());
+    model = std::make_unique<ovms::Model>(config.getName(), globalModelsExecutionEngine);
     ASSERT_EQ(manager.reloadModelWithVersions(config), ovms::StatusCode::OK_RELOADED);
     std::shared_ptr<ovms::model_versions_t> versionsToRetire = std::make_shared<ovms::model_versions_t>();
     versionsToRetire->emplace_back(1);
@@ -1884,7 +1891,7 @@ TEST_F(GetModelInstanceTest, WithRequestedVersion1ShouldReturnModelVersionNotLoa
 class ModelInstanceLoadedStuckInLoadingState : public ovms::ModelInstance {
 public:
     ModelInstanceLoadedStuckInLoadingState(ov::Core& ieCore) :
-        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore) {}
+        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore, globalModelsExecutionEngine) {}
 
 protected:
     ovms::Status loadModel(const ovms::ModelConfig& config, bool lazyLoad = false) override {
@@ -1897,7 +1904,7 @@ protected:
 class ModelWithModelInstanceLoadedStuckInLoadingState : public ovms::Model {
 public:
     ModelWithModelInstanceLoadedStuckInLoadingState(const std::string& name) :
-        Model(name) {}
+        Model(name, globalModelsExecutionEngine) {}
     std::shared_ptr<ovms::ModelInstance> modelInstanceFactory(const std::string& modelName, const ovms::model_version_t, ov::Core& ieCore, ovms::MetricRegistry* registry = nullptr, const ovms::MetricConfig* metricConfig = nullptr) override {
         return std::make_shared<ModelInstanceLoadedStuckInLoadingState>(ieCore);
     }
@@ -1905,8 +1912,10 @@ public:
 
 std::shared_ptr<ModelWithModelInstanceLoadedStuckInLoadingState> modelWithModelInstanceLoadedStuckInLoadingState;
 
-class ModelManagerWithModelInstanceLoadedStuckInLoadingState : public ovms::ModelManager {
+class ModelManagerWithModelInstanceLoadedStuckInLoadingState : private TestExecutionEngineHolder, public ovms::ModelManager {
 public:
+    ModelManagerWithModelInstanceLoadedStuckInLoadingState() :
+        ModelManager(testExecutionEngine) {}
     std::shared_ptr<ovms::Model> modelFactory(const std::string& name) override {
         return modelWithModelInstanceLoadedStuckInLoadingState;
     }
@@ -1917,7 +1926,7 @@ const int AVAILABLE_STATE_DELAY_MILLISECONDS = 5;
 class ModelInstanceLoadedWaitInLoadingState : public ovms::ModelInstance {
 public:
     ModelInstanceLoadedWaitInLoadingState(ov::Core& ieCore, const uint32_t modelInstanceLoadDelayInMilliseconds) :
-        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore),
+        ModelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore, globalModelsExecutionEngine),
         modelInstanceLoadDelayInMilliseconds(modelInstanceLoadDelayInMilliseconds) {}
     ~ModelInstanceLoadedWaitInLoadingState() {
         this->thread->join();
@@ -1943,7 +1952,7 @@ private:
 class ModelWithModelInstanceLoadedWaitInLoadingState : public ovms::Model {
 public:
     ModelWithModelInstanceLoadedWaitInLoadingState(const std::string& name, const uint32_t modelInstanceLoadDelayInMilliseconds) :
-        Model(name),
+        Model(name, globalModelsExecutionEngine),
         modelInstanceLoadDelayInMilliseconds(modelInstanceLoadDelayInMilliseconds) {}
     std::shared_ptr<ovms::ModelInstance> modelInstanceFactory(const std::string&, const ovms::model_version_t, ov::Core& ieCore, ovms::MetricRegistry* registry = nullptr, const ovms::MetricConfig* metricConfig = nullptr) override {
         return std::make_shared<ModelInstanceLoadedWaitInLoadingState>(ieCore, modelInstanceLoadDelayInMilliseconds);
@@ -1955,8 +1964,10 @@ private:
 
 std::shared_ptr<ModelWithModelInstanceLoadedWaitInLoadingState> modelWithModelInstanceLoadedWaitInLoadingState;
 
-class ModelManagerWithModelInstanceLoadedWaitInLoadingState : public ovms::ModelManager {
+class ModelManagerWithModelInstanceLoadedWaitInLoadingState : private TestExecutionEngineHolder, public ovms::ModelManager {
 public:
+    ModelManagerWithModelInstanceLoadedWaitInLoadingState() :
+        ModelManager(testExecutionEngine) {}
     std::shared_ptr<ovms::Model> modelFactory(const std::string& name) override {
         return modelWithModelInstanceLoadedWaitInLoadingState;
     }

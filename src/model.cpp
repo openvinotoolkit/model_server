@@ -114,7 +114,7 @@ const std::shared_ptr<ModelInstance> Model::getDefaultModelInstance() const {
 
 std::shared_ptr<ovms::ModelInstance> Model::modelInstanceFactory(const std::string& modelName, const model_version_t modelVersion, ov::Core& ieCore, MetricRegistry* registry, const MetricConfig* metricConfig) {
     SPDLOG_DEBUG("Creating new model instance - model name: {}; model version: {};", modelName, modelVersion);
-    return std::make_shared<ModelInstance>(modelName, modelVersion, ieCore, registry, metricConfig);
+    return std::make_shared<ModelInstance>(modelName, modelVersion, ieCore, executionEngine, registry, metricConfig);
 }
 
 Status Model::addVersion(const ModelConfig& config, ov::Core& ieCore, MetricRegistry* registry, const MetricConfig* metricConfig, bool lazyLoad) {

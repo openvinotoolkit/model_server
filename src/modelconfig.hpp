@@ -208,6 +208,7 @@ private:
      * @brief Group name for idle model management. Defaults to model name.
      */
     std::string groupName;
+    int32_t executionPriority = 5;
 
 public:
     /**
@@ -307,6 +308,14 @@ public:
      */
     void setGroupName(const std::string& groupName) {
         this->groupName = groupName;
+    }
+
+    int32_t getExecutionPriority() const {
+        return this->executionPriority;
+    }
+
+    void setExecutionPriority(int32_t executionPriority) {
+        this->executionPriority = executionPriority;
     }
 
     /**

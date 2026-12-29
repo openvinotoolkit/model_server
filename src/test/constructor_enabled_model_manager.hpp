@@ -17,11 +17,20 @@
 
 #include <string>
 
+#include "src/execution_engine.hpp"
 #include "src/metrics/metric_registry.hpp"
 #include "src/servable_management/modelmanager.hpp"
 #include "src/servable_management/servable_loading_queue.hpp"
 
-class ConstructorEnabledModelManager : public ovms::ModelManager {
+// Base-from-member: the engine must be constructed before and destroyed after the model manager.
+struct ConstructorEnabledModelManagerEngineHolder {
+    ovms::ExecutionEngine testExecutionEngine;
+    explicit ConstructorEnabledModelManagerEngineHolder(ovms::PythonBackend* pythonBackend) {
+        testExecutionEngine.pythonBackend = pythonBackend;
+    }
+};
+
+class ConstructorEnabledModelManager : private ConstructorEnabledModelManagerEngineHolder, public ovms::ModelManager {
     ovms::MetricRegistry registry;
 
 public:

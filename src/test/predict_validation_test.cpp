@@ -35,6 +35,7 @@ using ::testing::ReturnRef;
 
 class KFSPredictValidation : public ::testing::Test {
 protected:
+    ovms::ExecutionEngine executionEngine;
     std::unique_ptr<ov::Core> ieCore;
     std::unique_ptr<NiceMock<MockedMetadataModelIns>> instance;
     ::KFSRequest request;
@@ -44,7 +45,7 @@ protected:
 
     void SetUp() override {
         ieCore = std::make_unique<ov::Core>();
-        instance = std::make_unique<NiceMock<MockedMetadataModelIns>>(*ieCore);
+        instance = std::make_unique<NiceMock<MockedMetadataModelIns>>(*ieCore, executionEngine);
 
         servableInputs = ovms::tensor_map_t({
             {"Input_FP32_1_224_224_3_NHWC",
@@ -572,6 +573,7 @@ TEST_F(KFSPredictValidation, RequestIncorrectContentSizeShapeAuto) {
 
 class KFSPredictValidationInputTensorContent : public ::testing::TestWithParam<ovms::Precision> {
 protected:
+    ovms::ExecutionEngine executionEngine;
     std::unique_ptr<ov::Core> ieCore;
     std::unique_ptr<NiceMock<MockedMetadataModelIns>> instance;
     ::KFSRequest request;
@@ -581,7 +583,7 @@ protected:
 
     void SetUp() override {
         ieCore = std::make_unique<ov::Core>();
-        instance = std::make_unique<NiceMock<MockedMetadataModelIns>>(*ieCore);
+        instance = std::make_unique<NiceMock<MockedMetadataModelIns>>(*ieCore, executionEngine);
         ON_CALL(*instance, getOutputsInfo()).WillByDefault(ReturnRef(servableOutputs));
     }
 };
@@ -649,6 +651,7 @@ TEST_P(KFSPredictValidationInputTensorContent, RequestCorrectContentSizeInputTen
 
 class KFSPredictValidationInputTensorContentNegative : public ::testing::Test {
 protected:
+    ovms::ExecutionEngine executionEngine;
     std::unique_ptr<ov::Core> ieCore;
     std::unique_ptr<NiceMock<MockedMetadataModelIns>> instance;
     ::KFSRequest request;
@@ -658,7 +661,7 @@ protected:
 
     void SetUp() override {
         ieCore = std::make_unique<ov::Core>();
-        instance = std::make_unique<NiceMock<MockedMetadataModelIns>>(*ieCore);
+        instance = std::make_unique<NiceMock<MockedMetadataModelIns>>(*ieCore, executionEngine);
 
         servableInputs = ovms::tensor_map_t({
             {"Input_FP32_1_224_224_3_NHWC",

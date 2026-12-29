@@ -166,6 +166,20 @@ ovms_cc_library(
 )
 
 ovms_cc_library(
+    name = "device_execution_registry",
+    hdrs = ["device_execution_registry.hpp"],
+    srcs = ["device_execution_registry.cpp"],
+    visibility = ["//visibility:public"],
+)
+
+ovms_cc_library(
+    name = "execution_engine",
+    hdrs = ["execution_engine.hpp"],
+    deps = ["device_execution_registry"],
+    visibility = ["//visibility:public"],
+)
+
+ovms_cc_library(
     name = "libovms_ovinferrequestsqueue",
     hdrs = ["ovinferrequestsqueue.hpp"],
     srcs = ["ovinferrequestsqueue.cpp"],
@@ -262,6 +276,7 @@ ovms_cc_library(
     name = "inference_executor",
     hdrs = ["inference_executor.hpp"],
     deps = ["libovms_outputkeeper",
+            "execution_engine",
             "modelinstance_h",
             "modelinstanceunloadguard",
             "prediction_service_utils",
@@ -811,6 +826,7 @@ ovms_cc_library(
             "//src:module_names",
             "libovms_shutdown_state",
             "libovms_curl_global_init",
+            "execution_engine",
             "ovms_header",
             "capi_backend_impl",
             "config_status_utils",
@@ -2012,6 +2028,7 @@ cc_test(
         "test/modelmanager_test.cpp",
         "test/modelversionstatus_test.cpp",
         "test/ov_utils_test.cpp",
+        "test/device_execution_registry_test.cpp",
         "test/ovinferrequestqueue_test.cpp",
         "test/ovmsconfig_test.cpp",
         "test/pipelinedefinitionstatus_test.cpp",
@@ -2078,6 +2095,7 @@ cc_test(
                 "test/llm/llmtemplate_test.cpp",
                 "test/llm/chat_template_end_to_end_jinja_test.cpp",
                 "test/multi_part_parser_drogon_test.cpp",
+                "test/http_disconnection_callback_test.cpp",
         ],
     data = [
         "test/add_two_inputs_model/1/add.xml",
@@ -2096,11 +2114,13 @@ cc_test(
         "test/configs/emptyConfigWithMetrics.json",
         "test/llm/config.json",
         "test/llm/config_queue.json",
+        "test/llm/config_priority.json",
         "test/llm/config_models_endpoint.json",
         "test/llm/assisted_decoding_config.json",
         "test/llm/lm_cb_regular.pbtxt",
         "test/llm/lm_cb_prefix_caching.pbtxt",
         "test/llm/lm_cb_regular_queue.pbtxt",
+        "test/llm/lm_cb_priority.pbtxt",
         "test/llm/lm_cb_with_tool_parser.pbtxt",
         "test/llm/lm_legacy_regular.pbtxt",
         "test/llm/lm_cb_speculative.pbtxt",
@@ -2211,6 +2231,7 @@ cc_test(
     }),
     deps = [
             "optimum-cli",
+            "//src:device_execution_registry",
             "//src/image_utils:image_decoder",
             "//src/image_utils:image_decoder_test_lib",
             "//src:ovms_lib",
@@ -3000,6 +3021,7 @@ ovms_cc_test_library(
         ":test_test_with_temp_dir",
         ":libtest_environment",
         ":libtest_gpuenvironment",
+        ":execution_engine",
         ":modelinstance",
         ":modelinstanceunloadguard",
         "//third_party:openvino",

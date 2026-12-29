@@ -45,7 +45,7 @@ class ModelMetadataResponseBuild : public ::testing::Test {
     class MockModel : public Model {
     public:
         MockModel(const std::string& name, std::shared_ptr<ModelInstance> instance) :
-            Model(name) {
+            Model(name, instance->getExecutionEngine()) {
             modelVersions.insert({instance->getVersion(), instance});
         }
         void addOneVersion(model_version_t version, std::shared_ptr<ModelInstance> instance) {
@@ -56,8 +56,8 @@ class ModelMetadataResponseBuild : public ::testing::Test {
 protected:
     class MockModelInstance : public MockModelInstanceChangingStates {
     public:
-        MockModelInstance(ov::Core& ieCore, model_version_t version = UNUSED_MODEL_VERSION) :
-            MockModelInstanceChangingStates(MODEL_NAME, version, ieCore) {
+        MockModelInstance(ov::Core& ieCore, ovms::ExecutionEngine& executionEngine, model_version_t version = UNUSED_MODEL_VERSION) :
+            MockModelInstanceChangingStates(MODEL_NAME, version, ieCore, executionEngine) {
             status = ovms::ModelVersionStatus(MODEL_NAME, this->getVersion(), ovms::ModelVersionState::AVAILABLE);
         }
 
@@ -82,7 +82,7 @@ private:
 
 public:
     void prepare(tensor_desc_map_t inTensors, tensor_desc_map_t outTensors) {
-        instance = std::make_shared<NiceMock<MockModelInstance>>(*ieCore);
+        instance = std::make_shared<NiceMock<MockModelInstance>>(*ieCore, executionEngine);
         model = std::make_unique<MockModel>(MODEL_NAME, instance);
 
         inputTensors = inTensors;
@@ -139,6 +139,7 @@ public:
 protected:
     std::string modelName = "resnet";
 
+    ovms::ExecutionEngine executionEngine;
     std::shared_ptr<NiceMock<MockModelInstance>> instance;
     std::unique_ptr<MockModel> model;
     KFSModelMetadataResponse response;
@@ -169,7 +170,7 @@ TEST_F(ModelMetadataResponseBuild, BasicResponseMetadata2Versions) {
     // we add version - 1 since the default is the highest. We don't want to bother preparing inputs/outputs info for them as well
     // for second version - we just want it to be in various states
     model_version_t secondVersion = instance->getVersion() - 1;
-    auto secondInstance = std::make_shared<MockModelInstanceChangingStates>(modelName, secondVersion, *ieCore);
+    auto secondInstance = std::make_shared<MockModelInstanceChangingStates>(modelName, secondVersion, *ieCore, executionEngine);
     model->addOneVersion(secondVersion, secondInstance);
     for (auto state : {ModelVersionState::START,
              ModelVersionState::LOADING,

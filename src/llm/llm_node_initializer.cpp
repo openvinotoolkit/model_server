@@ -43,8 +43,9 @@ public:
         const std::string& basePath,
         GraphSidePackets& sidePackets,
         GraphMetadata& metadata,
-        PythonBackend* /*pythonBackend*/,
-        const MetricProvider* metrics) override {
+        const MetricProvider* metrics,
+        ExecutionEngine& executionEngine,
+        int32_t executionPriority) override {
         auto& genAiServableMap = sidePackets.genAiServableMap;
         if (!nodeConfig.node_options().size()) {
             SPDLOG_ERROR("LLM node missing options in graph: {}. ", graphName);
@@ -65,7 +66,7 @@ public:
                 metrics ? metrics->getMetricRegistry() : nullptr, graphName, nodeName);
         };
         std::shared_ptr<GenAiServable> servable;
-        Status status = initializeGenAiServable(servable, nodeConfig, basePath, std::move(createMetricReporter));
+        Status status = initializeGenAiServable(servable, nodeConfig, basePath, std::move(createMetricReporter), executionEngine, executionPriority);
         if (!status.ok()) {
             SPDLOG_ERROR("Failed to process LLM node graph {}", graphName);
             return status;

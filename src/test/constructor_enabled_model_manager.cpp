@@ -23,10 +23,12 @@
 #include "src/status.hpp"
 
 ConstructorEnabledModelManager::ConstructorEnabledModelManager(const std::string& modelCacheDirectory, ovms::PythonBackend* pythonBackend) :
-    ovms::ModelManager(modelCacheDirectory, &registry, pythonBackend) {}
+    ConstructorEnabledModelManagerEngineHolder(pythonBackend),
+    ovms::ModelManager(testExecutionEngine, modelCacheDirectory, &registry) {}
 
 ConstructorEnabledModelManager::ConstructorEnabledModelManager(uint64_t idleTimeoutMicroseconds) :
-    ovms::ModelManager("", &registry, nullptr) {
+    ConstructorEnabledModelManagerEngineHolder(nullptr),
+    ovms::ModelManager(testExecutionEngine, "", &registry) {
     servableGroupManager = std::make_unique<ovms::ServableGroupManager>(idleTimeoutMicroseconds);
 }
 

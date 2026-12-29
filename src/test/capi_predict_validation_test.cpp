@@ -39,6 +39,7 @@ using ovms::InferenceRequest;
 
 class CAPIPredictValidation : public ::testing::Test {
 protected:
+    ovms::ExecutionEngine executionEngine;
     std::unique_ptr<ov::Core> ieCore;
     std::unique_ptr<NiceMock<MockedMetadataModelIns>> instance;
     ovms::InferenceRequest request{"model_name", 1};
@@ -52,7 +53,7 @@ protected:
 
     void SetUp() override {
         ieCore = std::make_unique<ov::Core>();
-        instance = std::make_unique<NiceMock<MockedMetadataModelIns>>(*ieCore);
+        instance = std::make_unique<NiceMock<MockedMetadataModelIns>>(*ieCore, executionEngine);
         std::iota(requestData.begin(), requestData.end(), 1.0);
 
         servableInputs = ovms::tensor_map_t({
@@ -735,6 +736,7 @@ TEST_F(CAPIPredictValidation, InvalidDeviceId) {
 
 class CAPIPredictValidationInputTensorContent : public ::testing::TestWithParam<ovms::Precision> {
 protected:
+    ovms::ExecutionEngine executionEngine;
     std::unique_ptr<ov::Core> ieCore;
     std::unique_ptr<NiceMock<MockedMetadataModelIns>> instance;
     ovms::InferenceRequest request{"model_name", 1};
@@ -746,7 +748,7 @@ protected:
 
     void SetUp() override {
         ieCore = std::make_unique<ov::Core>();
-        instance = std::make_unique<NiceMock<MockedMetadataModelIns>>(*ieCore);
+        instance = std::make_unique<NiceMock<MockedMetadataModelIns>>(*ieCore, executionEngine);
         ON_CALL(*instance, getOutputsInfo()).WillByDefault(ReturnRef(servableOutputs));
         std::iota(requestData.begin(), requestData.end(), 1.0);
     }

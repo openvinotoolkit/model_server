@@ -154,7 +154,8 @@ TEST_F(PipelineTypeSelectionTest, LanguageModelPipelinesRejectEmbeddingInputExpo
             mediapipe::CalculatorGraphConfig::Node node;
             node.add_node_options()->PackFrom(options);
             std::shared_ptr<GenAiServable> servable;
-            EXPECT_EQ(initializeGenAiServable(servable, node, ""), StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
+            ExecutionEngine executionEngine;
+            EXPECT_EQ(initializeGenAiServable(servable, node, "", std::nullopt, executionEngine), StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED);
             EXPECT_EQ(servable, nullptr);
         }
     }

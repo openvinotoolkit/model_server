@@ -61,6 +61,7 @@ class RemoteTensor;
 
 namespace ovms {
 
+struct ExecutionEngine;
 class MetricRegistry;
 class ModelInstanceUnloadGuard;
 class InferenceRequest;
@@ -113,6 +114,8 @@ protected:
      * @brief OpenVINO Runtime Core object reference
      */
     ov::Core& ieCore;
+
+    ExecutionEngine& executionEngine;
 
     /**
      * @brief OpenVINO Runtime Model object
@@ -394,12 +397,14 @@ public:
     /**
      * @brief A default constructor
      */
-    ModelInstance(const std::string& name, model_version_t version, ov::Core& ieCore, MetricRegistry* registry = nullptr, const MetricConfig* metricConfig = nullptr);
+    ModelInstance(const std::string& name, model_version_t version, ov::Core& ieCore, ExecutionEngine& executionEngine, MetricRegistry* registry = nullptr, const MetricConfig* metricConfig = nullptr);
 
     /**
      * @brief Destroy the Model Instance object
      */
     virtual ~ModelInstance();
+
+    ExecutionEngine& getExecutionEngine() const { return executionEngine; }
 
     /**
      * @brief Increases predict requests usage count

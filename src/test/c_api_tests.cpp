@@ -1385,6 +1385,8 @@ TEST_F(CAPIMetadata, Negative) {
 }
 class CAPIState : public ::testing::Test {
 public:
+    // Declared before modelInstance so it outlives it.
+    static ovms::ExecutionEngine executionEngine;
     static std::shared_ptr<MockModelInstanceChangingStates> modelInstance;
     static void TearDownTestSuite() {
         modelInstance.reset();
@@ -1392,16 +1394,17 @@ public:
     class MockModel : public Model {
     public:
         MockModel(const std::string& name, std::shared_ptr<ModelInstance> instance) :
-            Model(name) {
+            Model(name, instance->getExecutionEngine()) {
             modelVersions.insert({instance->getVersion(), instance});
         }
     };
     class MockModelManager : public ModelManager {
     public:
         const std::string servableName = "dummy";
-        MockModelManager() {
+        MockModelManager() :
+            ModelManager(CAPIState::executionEngine) {
             ov::Core ieCore;
-            CAPIState::modelInstance = std::make_shared<MockModelInstanceChangingStates>(servableName, 1, ieCore);
+            CAPIState::modelInstance = std::make_shared<MockModelInstanceChangingStates>(servableName, 1, ieCore, CAPIState::executionEngine);
             std::shared_ptr<MockModel> model = std::make_shared<MockModel>(servableName, modelInstance);
             models[servableName] = model;
         }
@@ -1590,6 +1593,7 @@ TEST_F(CAPIState, ServerReady) {
     ASSERT_TRUE(isReady);
 }
 
+ovms::ExecutionEngine CAPIState::executionEngine;
 std::shared_ptr<MockModelInstanceChangingStates> CAPIState::modelInstance = nullptr;
 TEST_F(CAPIState, ServerNull) {
     MockServer* cserver = new MockServer;
@@ -1797,8 +1801,8 @@ static void callbackUnblockingAndCheckingResponse(OVMS_InferenceResponse* respon
 const std::string DUMMY_MODEL_CPU_CONFIG_PATH{getGenericFullPathForSrcTest("/ovms/src/test/configs/config_cpu_dummy.json").c_str()};
 class MockModelInstanceWithSetOutputInfo : public ovms::ModelInstance {
 public:
-    MockModelInstanceWithSetOutputInfo(ov::Core& ieCore) :
-        ModelInstance(std::string("UNUSED_NAME"), 0, ieCore, nullptr, nullptr) {
+    MockModelInstanceWithSetOutputInfo(ov::Core& ieCore, ovms::ExecutionEngine& executionEngine) :
+        ModelInstance(std::string("UNUSED_NAME"), 0, ieCore, executionEngine, nullptr, nullptr) {
         status = ovms::ModelVersionStatus("UNUSED_NAME", UNUSED_MODEL_VERSION, ovms::ModelVersionState::START);
     }
     virtual ~MockModelInstanceWithSetOutputInfo() {}
@@ -1849,7 +1853,8 @@ TEST_F(CAPIInference, AsyncWithCallbackDummy) {
 }
 TEST_F(CAPIInference, AsyncErrorHandling) {
     ov::Core core;
-    MockModelInstanceWithSetOutputInfo instance(core);
+    ovms::ExecutionEngine executionEngine;
+    MockModelInstanceWithSetOutputInfo instance(core, executionEngine);
     instance.loadModel(DUMMY_MODEL_CONFIG);
     std::unique_ptr<ModelInstanceUnloadGuard> unloadGuard;  // we do not need it to be set
     ovms::InferenceRequest request("dummy", 0);

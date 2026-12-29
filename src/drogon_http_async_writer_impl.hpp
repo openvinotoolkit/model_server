@@ -65,4 +65,7 @@ private:
     bool firstResponse{true};
 };
 
+// Safe to call from any thread. The callback runs on the connection's I/O loop, immediately if the connection is already closed.
+void registerConnectionCloseCallback(const trantor::TcpConnectionPtr& connPtr, std::function<void()> onDisconnectedCallback);
+
 }  // namespace ovms

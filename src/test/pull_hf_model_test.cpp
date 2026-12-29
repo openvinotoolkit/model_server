@@ -2236,6 +2236,7 @@ TEST_F(HfPull, CloneCancelledByShutdownRequest) {
 
 class TestHfPullModelModule : public ovms::HfPullModelModule {
 public:
+    using ovms::HfPullModelModule::HfPullModelModule;
     const std::string GetHfToken() const { return HfPullModelModule::GetHfToken(); }
     const std::string GetHfEndpoint() const { return HfPullModelModule::GetHfEndpoint(); }
     const std::string GetProxy() const { return HfPullModelModule::GetProxy(); }
@@ -2295,7 +2296,8 @@ TEST(Libgt2InitGuardTestResume, LfsFilterCaptureNonDefaultResumeOptions) {
 TEST_F(HfDownloaderHfEnvTest, Methods) {
     std::string modelName = "model/name";
     std::string downloadPath = "/path/to/Download";
-    std::unique_ptr<TestHfPullModelModule> testHfPullModelModule = std::make_unique<TestHfPullModelModule>();
+    ovms::ExecutionEngine executionEngine;
+    std::unique_ptr<TestHfPullModelModule> testHfPullModelModule = std::make_unique<TestHfPullModelModule>(executionEngine);
 
     std::string proxy = "https://proxy_test1:123";
     this->guard.unset(proxy_env);
@@ -2325,7 +2327,8 @@ TEST_F(HfDownloadModelModule, TestInvalidProxyTimeout) {
     GTEST_SKIP() << "Setting timeout does not work on windows - there is some default used ~80s which is too long";
     // https://github.com/libgit2/libgit2/issues/7072
 #endif
-    ovms::HfPullModelModule hfModule;
+    ovms::ExecutionEngine executionEngine;
+    ovms::HfPullModelModule hfModule(executionEngine);
     std::string modelName = "OpenVINO/Phi-3-mini-FastDraft-50M-int8-ov";
     std::string downloadPath = ovms::FileSystem::appendSlash(directoryPath) + "repository";  // Cleanup
 
@@ -2505,12 +2508,16 @@ TEST(ServerModulesBehaviorTests, PullAndStartModeErrorAndExpectFailAndCheckOther
 
 class TestHfPullModelModuleForLora : public ovms::HfPullModelModule {
 public:
+    using ovms::HfPullModelModule::HfPullModelModule;
     ovms::HFSettingsImpl& getHfSettings() { return this->hfSettings; }
     ovms::Status testResolveHfLoraFilenames() { return this->resolveHfLoraFilenames(); }
     ovms::Status testPullLoraAdapters(const std::string& graphDirectory) { return this->pullLoraAdapters(graphDirectory); }
 };
 
-class HfPullModelModuleLoraTest : public TestWithTempDir {};
+class HfPullModelModuleLoraTest : public TestWithTempDir {
+protected:
+    ovms::ExecutionEngine executionEngine;
+};
 
 TEST_F(HfPullModelModuleLoraTest, ResolveHfLoraFilenames) {
     SKIP_AND_EXIT_IF_NOT_RUNNING_UNSTABLE();
@@ -2518,7 +2525,7 @@ TEST_F(HfPullModelModuleLoraTest, ResolveHfLoraFilenames) {
     if (!hfToken || std::string(hfToken).empty()) {
         GTEST_SKIP() << "Skipping: HF_TOKEN not set (required for HF API resolution)";
     }
-    TestHfPullModelModuleForLora module;
+    TestHfPullModelModuleForLora module(executionEngine);
     auto& settings = module.getHfSettings();
     settings.task = ovms::IMAGE_GENERATION_GRAPH;
     ovms::ImageGenerationGraphSettingsImpl graphSettings;
@@ -2545,7 +2552,7 @@ TEST_F(HfPullModelModuleLoraTest, PullLoraAdaptersFromHfRepo) {
     if (!hfToken || std::string(hfToken).empty()) {
         GTEST_SKIP() << "Skipping: HF_TOKEN not set (required for HF download)";
     }
-    TestHfPullModelModuleForLora module;
+    TestHfPullModelModuleForLora module(executionEngine);
     auto& settings = module.getHfSettings();
     settings.task = ovms::IMAGE_GENERATION_GRAPH;
     ovms::ImageGenerationGraphSettingsImpl graphSettings;
@@ -2566,7 +2573,7 @@ TEST_F(HfPullModelModuleLoraTest, PullLoraAdaptersFromHfRepo) {
 }
 
 TEST_F(HfPullModelModuleLoraTest, PullLoraAdaptersSkipsLocalFile) {
-    TestHfPullModelModuleForLora module;
+    TestHfPullModelModuleForLora module(executionEngine);
     auto& settings = module.getHfSettings();
     settings.task = ovms::IMAGE_GENERATION_GRAPH;
     ovms::ImageGenerationGraphSettingsImpl graphSettings;
@@ -2585,7 +2592,7 @@ TEST_F(HfPullModelModuleLoraTest, PullLoraAdaptersSkipsLocalFile) {
 }
 
 TEST_F(HfPullModelModuleLoraTest, PullLoraAdaptersNonImageGenGraphIsNoOp) {
-    TestHfPullModelModuleForLora module;
+    TestHfPullModelModuleForLora module(executionEngine);
     auto& settings = module.getHfSettings();
     settings.task = ovms::TEXT_GENERATION_GRAPH;
     settings.graphSettings = ovms::TextGenGraphSettingsImpl{};

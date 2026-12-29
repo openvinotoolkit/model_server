@@ -58,7 +58,8 @@ static std::string getEnvReturnOrDefaultIfNotSet(const std::string& envName, con
     return value;
 }
 
-HfPullModelModule::HfPullModelModule() {}
+HfPullModelModule::HfPullModelModule(ExecutionEngine& executionEngine) :
+    executionEngine(executionEngine) {}
 
 #define RETURN_IF_ERROR(StatusOr)                       \
     do {                                                \
@@ -282,8 +283,7 @@ Status HfPullModelModule::clone() {
         return status;
     }
 
-    PythonBackend* pythonBackend = nullptr;
-    MediapipeRuntimeApi runtimeApi(pythonBackend);
+    MediapipeRuntimeApi runtimeApi(executionEngine);
     status = runtimeApi.createServableConfig(graphDirectory, this->hfSettings);  // when downloading from HF we always create the config file on disk; the in-memory variant is used only in IN_MEMORY_GRAPH_MODE (local model with --task).
     if (!status.ok()) {
         return status;

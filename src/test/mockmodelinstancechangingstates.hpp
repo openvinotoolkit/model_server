@@ -19,6 +19,7 @@
 #include <string>
 #include <utility>
 
+#include "../execution_engine.hpp"
 #include "../model.hpp"
 #include "../modelinstance.hpp"
 #include "../modelversionstatus.hpp"
@@ -27,8 +28,8 @@
 
 class MockModelInstanceChangingStates : public ovms::ModelInstance {
 public:
-    MockModelInstanceChangingStates(const std::string& modelName, const ovms::model_version_t modelVersion, ov::Core& ieCore, ovms::MetricRegistry* registry = nullptr, const ovms::MetricConfig* metricConfig = nullptr) :
-        ModelInstance(modelName, modelVersion, ieCore, registry, metricConfig) {
+    MockModelInstanceChangingStates(const std::string& modelName, const ovms::model_version_t modelVersion, ov::Core& ieCore, ovms::ExecutionEngine& executionEngine, ovms::MetricRegistry* registry = nullptr, const ovms::MetricConfig* metricConfig = nullptr) :
+        ModelInstance(modelName, modelVersion, ieCore, executionEngine, registry, metricConfig) {
         status = ovms::ModelVersionStatus(modelName, modelVersion, ovms::ModelVersionState::START);
     }
     virtual ~MockModelInstanceChangingStates() {}
@@ -65,13 +66,13 @@ public:
 
 class MockModelWithInstancesJustChangingStates : public ovms::Model {
 public:
-    MockModelWithInstancesJustChangingStates(const std::string& name = "UNUSED_NAME") :
-        Model(name) {}
+    MockModelWithInstancesJustChangingStates(ovms::ExecutionEngine& executionEngine, const std::string& name = "UNUSED_NAME") :
+        Model(name, executionEngine) {}
     virtual ~MockModelWithInstancesJustChangingStates() {}
 
 protected:
     std::shared_ptr<ovms::ModelInstance> modelInstanceFactory(ov::Core& ieCore) { return modelInstanceFactory("UNUSED_NAME", UNUSED_MODEL_VERSION, ieCore, nullptr, nullptr); }
     std::shared_ptr<ovms::ModelInstance> modelInstanceFactory(const std::string& modelName, const ovms::model_version_t version, ov::Core& ieCore, ovms::MetricRegistry* registry = nullptr, const ovms::MetricConfig* metricConfig = nullptr) override {
-        return std::move(std::make_shared<MockModelInstanceChangingStates>(modelName, version, ieCore, registry, metricConfig));
+        return std::move(std::make_shared<MockModelInstanceChangingStates>(modelName, version, ieCore, executionEngine, registry, metricConfig));
     }
 };

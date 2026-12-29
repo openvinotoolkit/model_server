@@ -56,6 +56,7 @@
 #include "cli_parser.hpp"
 #include "config.hpp"
 #include "curl_global_initializer.hpp"
+#include "execution_engine.hpp"
 #include "grpcservermodule.hpp"
 #include "http_server.hpp"
 #include "httpservermodule.hpp"
@@ -67,6 +68,7 @@
 #include "profilermodule.hpp"
 #include "pull_module/hf_pull_model_module.hpp"
 #include "python/python_runtime_loader.hpp"
+#include "python/python_runtime_module_api.hpp"
 #include "mediapipe_runtime_api.hpp"
 #include "src/servable_management/servablemanagermodule.hpp"
 #include "shutdown_state.hpp"
@@ -326,6 +328,9 @@ void Server::setExitStatus(int i) {
     }
 }
 
+Server::Server() :
+    executionEngine(std::make_unique<ExecutionEngine>()) {}
+
 Server::~Server() {
     this->shutdownModules();
     if (curlGlobalInitialized) {
@@ -367,7 +372,7 @@ std::unique_ptr<Module> Server::createModule(const std::string& name) {
     if (name == CAPI_MODULE_NAME)
         return std::make_unique<CAPIModule>(*this);
     if (name == HF_MODEL_PULL_MODULE_NAME)
-        return std::make_unique<HfPullModelModule>();
+        return std::make_unique<HfPullModelModule>(*executionEngine);
     if (name == SERVABLES_CONFIG_MANAGER_MODULE_NAME)
         return std::make_unique<ServablesConfigManagerModule>();
     return nullptr;
@@ -429,7 +434,7 @@ Status Server::startModules(ovms::Config& config) {
         return status;
     }
     if (config.getServerSettings().serverMode == CONFIGURE_MODE) {
-        MediapipeRuntimeApi runtimeApi(nullptr);
+        MediapipeRuntimeApi runtimeApi(*executionEngine);
         HFSettingsImpl hfSettings = config.getServerSettings().hfSettings;
         std::string modelPath = config.modelPath();
         hfSettings.exportSettings.modelPath = ".";
@@ -452,6 +457,9 @@ Status Server::startModules(ovms::Config& config) {
         if (!status.ok()) {
             SPDLOG_WARN("Python runtime is not operational ({}). Continuing with Python features disabled.", status.string());
         } else {
+            if (auto pythonRuntimeApi = dynamic_cast<const PythonRuntimeModuleApi*>(pythonModule.get())) {
+                executionEngine->pythonBackend = pythonRuntimeApi->getPythonBackend();
+            }
             std::unique_lock lock(modulesMtx);
             std::tie(it, inserted) = this->modules.emplace(PYTHON_INTERPRETER_MODULE_NAME, std::move(pythonModule));
             if (!inserted)
@@ -489,7 +497,7 @@ Status Server::startModules(ovms::Config& config) {
     }
     if (config.getServerSettings().serverMode == IN_MEMORY_GRAPH_MODE) {
         // --task with --model_path: create graph in memory without HF download
-        MediapipeRuntimeApi runtimeApi(nullptr);
+        MediapipeRuntimeApi runtimeApi(*executionEngine);
         const auto& hfSettings = config.getServerSettings().hfSettings;
         std::string pbtxt;
         status = runtimeApi.createServableConfigInMemory(config.modelPath(), hfSettings, pbtxt);
@@ -557,6 +565,7 @@ void Server::shutdownModules() {
     ensureModuleShutdown(SERVABLE_MANAGER_MODULE_NAME);
     ensureModuleShutdown(PROFILER_MODULE_NAME);
     ensureModuleShutdown(PYTHON_INTERPRETER_MODULE_NAME);
+    executionEngine->pythonBackend = nullptr;
     ovms::Config::instance().setInMemoryGraphPbtxt(std::nullopt);
     // we need to be able to quickly start grpc or start it without port
     // this is because the OS can have a delay between freeing up port before it can be requested and used again

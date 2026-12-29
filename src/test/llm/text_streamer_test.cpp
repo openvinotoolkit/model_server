@@ -31,6 +31,8 @@ public:
     static constexpr int64_t tokenNewLine = 198;
 
     static inline ::mediapipe::CalculatorGraphConfig config;
+    // Declared before servable so it outlives it.
+    static inline ovms::ExecutionEngine executionEngine;
     static inline std::shared_ptr<ovms::GenAiServable> servable;
     static inline std::shared_ptr<ov::genai::Tokenizer> tokenizer;
     static inline std::shared_ptr<ov::genai::TextStreamer> streamer;
@@ -51,7 +53,7 @@ public:
         std::string adjustedPbtxt = testPbtxt;
         adjustConfigForTargetPlatform(adjustedPbtxt);
         ASSERT_TRUE(::google::protobuf::TextFormat::ParseFromString(adjustedPbtxt, &config));
-        ASSERT_EQ(ovms::initializeGenAiServable(servable, config.node(0), ""), ovms::StatusCode::OK);
+        ASSERT_EQ(ovms::initializeGenAiServable(servable, config.node(0), "", std::nullopt, executionEngine), ovms::StatusCode::OK);
         tokenizer = std::make_shared<ov::genai::Tokenizer>(getGenericFullPathForSrcTest("/ovms/src/test/llm_testing/mzeglars/dummy-cyclic-gpt2-ov"));
         auto callback = [](std::string text) {
             lastTextChunk = text;

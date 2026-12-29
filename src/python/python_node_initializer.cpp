@@ -22,6 +22,7 @@
 #include "src/mediapipe_internal/node_initializer.hpp"
 #include "mediapipe/framework/calculator.pb.h"
 
+#include "src/execution_engine.hpp"
 #include "src/logging.hpp"
 #include "src/python/python_executor_calculator.pb.h"
 #include "python_calculators_plugin_api.hpp"
@@ -88,8 +89,9 @@ public:
         const std::string& basePath,
         GraphSidePackets& sidePackets,
         GraphMetadata& /*metadata*/,
-        PythonBackend* pythonBackend,
-        const MetricProvider* /*metrics*/) override {
+        const MetricProvider* /*metrics*/,
+        ExecutionEngine& executionEngine,
+        int32_t /*executionPriority*/) override {
         auto& pythonNodeResourcesMap = sidePackets.pythonNodeResourcesMap;
         if (!nodeConfig.node_options().size()) {
             SPDLOG_ERROR("Python node missing options in graph: {}. ", graphName);
@@ -110,7 +112,7 @@ public:
             return StatusCode::PYTHON_NODE_FILE_STATE_INITIALIZATION_FAILED;
         }
         std::shared_ptr<PythonNodeResources> nodeResources = nullptr;
-        Status status = static_cast<StatusCode>(api->createNodeResources(toPythonNodeConfig(nodeConfig, basePath), pythonBackend, nodeResources));
+        Status status = static_cast<StatusCode>(api->createNodeResources(toPythonNodeConfig(nodeConfig, basePath), executionEngine.pythonBackend, nodeResources));
         if (nodeResources == nullptr || !status.ok()) {
             SPDLOG_ERROR("Failed to process python node graph {}", graphName);
             return status;

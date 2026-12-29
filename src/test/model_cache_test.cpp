@@ -282,6 +282,7 @@ TEST_F(ModelCacheTest, CacheDisabledModelConfig) {
 
 class TestModelCacheSetting : public TestWithTempDir {
 protected:
+    ovms::ExecutionEngine executionEngine;
     std::unique_ptr<ov::Core> ieCore;
 
     void SetUp() override {
@@ -298,14 +299,14 @@ protected:
 };
 
 TEST_F(TestModelCacheSetting, CacheNotDisabledWithDefaultConfig) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     config.setCacheDir("");
     EXPECT_EQ(modelInstance.setCacheOptions(config), ovms::StatusCode::OK);
     EXPECT_FALSE(modelInstance.isCacheDisabled());
 }
 
 TEST_F(TestModelCacheSetting, CacheDisabledWithCustomLoader) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     config.addCustomLoaderOption("test", "loader");
     EXPECT_EQ(modelInstance.setCacheOptions(config), ovms::StatusCode::OK);
     EXPECT_TRUE(modelInstance.isCacheDisabled());
@@ -316,7 +317,7 @@ TEST_F(TestModelCacheSetting, CacheDisabledWithCustomLoader) {
 }
 
 TEST_F(TestModelCacheSetting, CacheDisabledWithBatchAuto) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     config.setBatchingMode(ovms::Mode::AUTO);
     EXPECT_EQ(modelInstance.setCacheOptions(config), ovms::StatusCode::OK);
     EXPECT_TRUE(modelInstance.isCacheDisabled());
@@ -327,7 +328,7 @@ TEST_F(TestModelCacheSetting, CacheDisabledWithBatchAuto) {
 }
 
 TEST_F(TestModelCacheSetting, CacheDisabledWithAnyShapeAuto) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     config.parseShapeParameter("auto");
     EXPECT_EQ(modelInstance.setCacheOptions(config), ovms::StatusCode::OK);
     EXPECT_TRUE(modelInstance.isCacheDisabled());
@@ -338,14 +339,14 @@ TEST_F(TestModelCacheSetting, CacheDisabledWithAnyShapeAuto) {
 }
 
 TEST_F(TestModelCacheSetting, CacheCannotBeEnabledWithCustomLoader) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     config.addCustomLoaderOption("test", "loader");
     config.setAllowCache(true);
     EXPECT_EQ(modelInstance.setCacheOptions(config), ovms::StatusCode::ALLOW_CACHE_WITH_CUSTOM_LOADER);
 }
 
 TEST_F(TestModelCacheSetting, CacheCanBeEnabledWithBatchAuto) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     config.setBatchingMode(ovms::Mode::AUTO);
     config.setAllowCache(true);
     EXPECT_EQ(modelInstance.setCacheOptions(config), ovms::StatusCode::OK);
@@ -353,7 +354,7 @@ TEST_F(TestModelCacheSetting, CacheCanBeEnabledWithBatchAuto) {
 }
 
 TEST_F(TestModelCacheSetting, CacheCanBeEnabledWithAnyShapeAuto) {
-    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore);
+    ovms::ModelInstance modelInstance("UNUSED_NAME", UNUSED_MODEL_VERSION, *ieCore, executionEngine);
     config.parseShapeParameter("auto");
     config.setAllowCache(true);
     EXPECT_EQ(modelInstance.setCacheOptions(config), ovms::StatusCode::OK);

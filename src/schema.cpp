@@ -116,6 +116,12 @@ const std::string MODEL_CONFIG_DEFINITION = R"(
 				},
 				"group_name": {
 					"type": "string"
+				},
+				"execution_priority": {
+					"type": "integer",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647,
+					"default": 5
 				}
 			},
 			"additionalProperties": false
@@ -251,6 +257,12 @@ const std::string MODELS_CONFIG_SCHEMA = R"({
              },
              "group_name": {
                  "type": "string"
+             },
+             "execution_priority": {
+                 "type": "integer",
+                 "minimum": -2147483648,
+                 "maximum": 2147483647,
+                 "default": 5
              }
         },
         "additionalProperties": false

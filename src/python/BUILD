@@ -498,6 +498,7 @@ ovms_cc_library(
         "//src/mediapipe_internal:graph_side_packets",
         "//src/mediapipe_internal:mediapipe_utils",
         "//src/mediapipe_internal:node_initializer",
+        "//src:execution_engine",
         "//src:kfs_python_tensor_bridge",
         "//src:libovmslogging",
         "//src:libovmsprecision",

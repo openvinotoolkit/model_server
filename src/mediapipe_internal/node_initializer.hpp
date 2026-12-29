@@ -14,6 +14,7 @@
 // limitations under the License.
 //*****************************************************************************
 #pragma once
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -27,7 +28,7 @@ class CalculatorGraphConfig_Node;
 namespace ovms {
 class GraphMetadata;
 struct GraphSidePackets;
-class PythonBackend;
+struct ExecutionEngine;
 class MetricProvider;
 
 class NodeInitializer {
@@ -40,8 +41,9 @@ public:
         const std::string& basePath,
         GraphSidePackets& sidePackets,
         GraphMetadata& metadata,
-        PythonBackend* pythonBackend,
-        const MetricProvider* metrics) = 0;
+        const MetricProvider* metrics,
+        ExecutionEngine& executionEngine,
+        int32_t executionPriority) = 0;
 };
 
 class NodeInitializerRegistry {

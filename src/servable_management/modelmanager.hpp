@@ -63,7 +63,7 @@ class ServableGroupManager;
 class ServableDefinition;
 class ModelInstanceUnloadGuard;
 class ServableLoadingQueue;
-class PythonBackend;
+struct ExecutionEngine;
 struct FunctorResourcesCleaner;
 /**
  * @brief Model manager is managing the list of model topologies enabled for serving and their versions.
@@ -73,7 +73,7 @@ public:
     /**
      * @brief A default constructor is private
      */
-    ModelManager(const std::string& modelCacheDirectory = "", MetricRegistry* registry = nullptr, PythonBackend* pythonBackend = nullptr);
+    ModelManager(ExecutionEngine& executionEngine, const std::string& modelCacheDirectory = "", MetricRegistry* registry = nullptr);
 
 protected:
     void logPluginConfiguration();
@@ -199,6 +199,7 @@ protected:
 
 protected:
     std::unique_ptr<ServableGroupManager> servableGroupManager;
+    ExecutionEngine& getExecutionEngine() { return executionEngine; }
 
 private:
     const std::vector<std::string> getNamesOfAvailableModels() const;
@@ -218,7 +219,7 @@ private:
 
     MetricRegistry* metricRegistry;
 
-    PythonBackend* pythonBackend;
+    ExecutionEngine& executionEngine;
     /**
      * @brief Mutex for blocking concurrent add & find of model
      */

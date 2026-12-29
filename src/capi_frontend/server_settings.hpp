@@ -289,6 +289,7 @@ struct ModelsSettingsImpl {
     std::string targetDevice;
     std::string pluginConfig;
     std::optional<std::string> groupName;
+    std::optional<int32_t> executionPriority;
     std::vector<std::string> userSetSingleModelArguments;
 
     std::string configPath;
