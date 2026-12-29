@@ -21,9 +21,9 @@ Models expecting RGB or normalized values need additional preprocessing configur
 Download the model, a sample image, and its label mapping:
 
 ```bash
-mkdir -p "${HOME}/models"
-curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.bin -o "${HOME}/models/resnet50.bin"
-curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.xml -o "${HOME}/models/resnet50.xml"
+mkdir -p "${HOME}/models/resnet50"
+curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.bin -o "${HOME}/models/resnet50/resnet50.bin"
+curl -L https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.xml -o "${HOME}/models/resnet50/resnet50.xml"
 curl -L https://raw.githubusercontent.com/openvinotoolkit/model_server/main/demos/common/static/images/zebra.jpeg -o zebra.jpeg
 curl -L https://raw.githubusercontent.com/openvinotoolkit/model_server/main/demos/common/python/classes.py -o classes.py
 ```
@@ -32,7 +32,7 @@ Start OVMS with gRPC and REST endpoints, an NHWC-facing input, and model-specifi
 
 ```bash
 docker pull openvino/model_server:latest
-docker run --rm -d -u "$(id -u)" -v "${HOME}/models:/models" -p 9000:9000 -p 8000:8000 \
+docker run --rm -d -u "$(id -u)" -v "${HOME}/models/resnet50:/models" -p 9000:9000 -p 8000:8000 \
    openvino/model_server:latest \
    --model_name resnet --model_path /models/resnet50.xml --batch_size 1 \
    --mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" \

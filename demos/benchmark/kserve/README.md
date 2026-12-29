@@ -92,14 +92,14 @@ docker run --rm -d --name ovms-benchmark-python \
 	openvino/model_server:latest \
 	--model_name resnet --model_path /models/resnet50.xml --batch_size 1 \
 	--mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" \
-	--layout "NHWC:NCHW" --port 9000 --rest_port 8000 \
+	--layout "NHWC:NCHW" --color_format "RGB:BGR" --port 9000 --rest_port 8000 \
 	--plugin_config '{"PERFORMANCE_HINT":"LATENCY"}'
 ```
 
 On Windows, start OVMS in a separate command prompt:
 
 ```bat
-ovms.exe --model_name resnet --model_path resnet50.xml --batch_size 1 --mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" --port 9000 --rest_port 8000 --plugin_config "{\"PERFORMANCE_HINT\":\"LATENCY\"}"
+ovms.exe --model_name resnet --model_path resnet50.xml --batch_size 1 --mean "[123.675,116.28,103.53]" --scale "[58.395,57.12,57.375]" --layout "NHWC:NCHW" --color_format "RGB:BGR" --port 9000 --rest_port 8000 --plugin_config "{\"PERFORMANCE_HINT\":\"LATENCY\"}"
 ```
 
 Check readiness before running the client commands from this demo directory. Repeat
