@@ -386,7 +386,7 @@ def service_lifecycle_check(installer: Path, work_root: Path) -> str:
 
 
 def uninstall_datamode_check(installer: Path, work_root: Path) -> str:
-    """End-to-end uninstall-ovms.ps1 -RemoveSettings/-RemoveLogs/-RemoveModels check. Installs
+    r"""End-to-end uninstall-ovms.ps1 -RemoveSettings/-RemoveLogs/-RemoveModels check. Installs
     once, then exercises the non-default removal switches against real file-system state (not
     just "the directory eventually disappears", which is all the generic uninstall() helper
     verifies): -RemoveSettings -RemoveLogs must remove settings/install/runtime state and the
@@ -473,7 +473,8 @@ def uninstall_datamode_check(installer: Path, work_root: Path) -> str:
             "-RemoveSettings", "-RemoveLogs",
         ])
         if remove_all_result.returncode:
-            raise RuntimeError(f"uninstall-ovms.ps1 -RemoveSettings -RemoveLogs failed: {remove_all_result.stdout[-2000:]}")
+            raise RuntimeError("uninstall-ovms.ps1 -RemoveSettings -RemoveLogs failed: "
+                              f"{remove_all_result.stdout[-2000:]}")
 
         if data_dir.exists():
             raise RuntimeError(f"-RemoveSettings -RemoveLogs did not remove the now-empty data directory: {data_dir}")
