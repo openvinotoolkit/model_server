@@ -210,6 +210,16 @@ TEST_F(KFSMakeJsonFromPredictResponsePrecisionTest, PositiveZeroData) {
 })");
 }
 
+TEST_F(KFSMakeJsonFromPredictResponsePrecisionTest, ShapeDimensionAboveInt32Range) {
+    output->set_datatype("FP32");
+    output->mutable_shape()->Clear();
+    output->mutable_shape()->Add(2147483648LL);
+    output->mutable_shape()->Add(0);
+
+    ASSERT_EQ(makeJsonFromPredictResponse(proto, &json, inferenceHeaderContentLength), StatusCode::OK);
+    EXPECT_NE(json.find("\"shape\": [2147483648, 0]"), std::string::npos);
+}
+
 TEST_F(KFSMakeJsonFromPredictResponsePrecisionTest, Float) {
     float data = 92.5f;
     prepareData(data, "FP32");
@@ -834,6 +844,15 @@ TEST_F(KFSMakeJsonFromPredictResponseValTest, MakeJsonFromPredictResponse_Option
             "data": [4000000000, 1]
         }]
 })");
+}
+
+TEST_F(KFSMakeJsonFromPredictResponseValTest, MakeJsonFromPredictResponse_64BitParameters) {
+    (*proto.mutable_parameters())["large"].set_int64_param(2147483648LL);
+    (*single_uint64_val->mutable_parameters())["small"].set_int64_param(-2147483649LL);
+
+    ASSERT_EQ(makeJsonFromPredictResponse(proto, &json, inferenceHeaderContentLength), StatusCode::OK);
+    EXPECT_NE(json.find("\"large\": 2147483648"), std::string::npos);
+    EXPECT_NE(json.find("\"small\": -2147483649"), std::string::npos);
 }
 
 TEST_F(KFSMakeJsonFromPredictResponseValTest, MakeJsonFromPredictResponse_OptionalBoolParameter) {
