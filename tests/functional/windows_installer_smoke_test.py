@@ -118,6 +118,39 @@ def run(command: list[str], timeout: int = 900) -> subprocess.CompletedProcess:
                           text=True, encoding="utf-8", errors="replace", check=False, timeout=timeout)
 
 
+def _get_user_env_var(name: str) -> str | None:
+    result = run(["powershell.exe", "-NoProfile", "-Command",
+                  f"[Environment]::GetEnvironmentVariable('{name}', 'User')"], timeout=30)
+    value = result.stdout.strip()
+    return value or None
+
+
+def _set_user_env_var(name: str, value: str | None) -> None:
+    if value is None:
+        script = f"[Environment]::SetEnvironmentVariable('{name}', $null, 'User')"
+    else:
+        escaped = value.replace("'", "''")
+        script = f"[Environment]::SetEnvironmentVariable('{name}', '{escaped}', 'User')"
+    run(["powershell.exe", "-NoProfile", "-Command", script], timeout=30)
+
+
+@contextmanager
+def preserve_user_env_vars(*names: str):
+    """Snapshots the given User-scope environment variables and restores their original
+    values on exit, regardless of what the wrapped installer/uninstaller runs change them
+    to. Installer runs (e.g. PersistModelRepositoryPath's `setx OVMS_MODEL_REPOSITORY_PATH`)
+    persist to the registry permanently and independently of this Python process's own
+    os.environ, so repeated smoke-test installs would otherwise leave the host machine's
+    user environment permanently mutated after the suite finishes."""
+    original_values = {name: _get_user_env_var(name) for name in names}
+    try:
+        yield
+    finally:
+        for name, original_value in original_values.items():
+            if _get_user_env_var(name) != original_value:
+                _set_user_env_var(name, original_value)
+
+
 def resolve_llm_path() -> Path:
     raw_path = Path(os.environ.get("TEST_LLM_PATH") or ROOT / "src" / "test" / "llm_testing")
     try:
@@ -1529,7 +1562,8 @@ def main() -> int:
 
     cases = args.cases or list(BASE_CASES + COMPONENTS)
     args.report.parent.mkdir(parents=True, exist_ok=True)
-    with args.report.open("w", encoding="utf-8", buffering=1) as report:
+    with args.report.open("w", encoding="utf-8", buffering=1) as report, \
+         preserve_user_env_vars("OVMS_MODEL_REPOSITORY_PATH"):
         report.write("# Windows Installer Smoke-Test Report\n\n")
         report.write(f"- Installer: `{installer}`\n")
         report.write(f"- Run started: {datetime.now(timezone.utc):%Y-%m-%d %H:%M:%S UTC}\n")
