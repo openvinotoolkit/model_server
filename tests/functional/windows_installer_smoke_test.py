@@ -905,20 +905,27 @@ def install_component(installer: Path, work_root: Path, python_mode: str,
         if result.returncode:
             raise RuntimeError(f"installer exit={result.returncode}; {result.stdout[-2000:]}")
         options = read_install_options()
-    if options.get("pythonMode") != python_mode:
-        raise RuntimeError(f"pythonMode was {options.get('pythonMode')!r}, expected {python_mode!r}")
 
-    if python_mode == "embedded":
-        if not (install_dir / "python" / "python.exe").is_file():
-            raise RuntimeError("missing embedded python.exe")
-        if not (install_dir / "python" / "pyovms.pyd").is_file():
-            raise RuntimeError("missing embedded pyovms.pyd")
-    elif python_mode == "none":
-        python_exe = install_dir / "python" / "python.exe"
-        if python_exe.is_file():
-            raise RuntimeError("embedded python.exe unexpectedly installed in none-Python mode")
+    # From this point on the installer has already run (files copied, registry/env state
+    # persisted, e.g. OVMSInstaller.iss's PersistModelRepositoryPath setx)
+    try:
+        if options.get("pythonMode") != python_mode:
+            raise RuntimeError(f"pythonMode was {options.get('pythonMode')!r}, expected {python_mode!r}")
 
-    verify_component_artifacts(install_dir, artifacts)
+        if python_mode == "embedded":
+            if not (install_dir / "python" / "python.exe").is_file():
+                raise RuntimeError("missing embedded python.exe")
+            if not (install_dir / "python" / "pyovms.pyd").is_file():
+                raise RuntimeError("missing embedded pyovms.pyd")
+        elif python_mode == "none":
+            python_exe = install_dir / "python" / "python.exe"
+            if python_exe.is_file():
+                raise RuntimeError("embedded python.exe unexpectedly installed in none-Python mode")
+
+        verify_component_artifacts(install_dir, artifacts)
+    except Exception:
+        uninstall(install_dir)
+        raise
     return install_dir
 
 
