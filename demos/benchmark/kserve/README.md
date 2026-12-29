@@ -27,8 +27,8 @@ directory, and keep the downloaded files there while the server is running.
 Download the model on either OS:
 
 ```console
-curl -fL https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.bin -o resnet50.bin
-curl -fL https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.xml -o resnet50.xml
+curl -fL --retry 5 --retry-all-errors https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.bin -o resnet50.bin
+curl -fL --retry 5 --retry-all-errors https://huggingface.co/OpenVINO/resnet50-int8-ov/resolve/main/resnet50.xml -o resnet50.xml
 ```
 
 If the ports are occupied, choose unused ports and update the client URLs below.

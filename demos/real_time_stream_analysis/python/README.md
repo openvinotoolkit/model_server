@@ -114,7 +114,7 @@ The parameter `--input_stream 0` indicates camera ID `0`. The client displays ea
 #### Reading from the encoded video file and saving results to a file
 
 ```console
-curl -L "https://www.pexels.com/download/video/3044127/?fps=24.0&h=1080&w=1920" -o video.mp4 
+curl --fail -L --retry 5 --retry-all-errors https://raw.githubusercontent.com/intel-iot-devkit/sample-videos/master/person-bicycle-car-detection.mp4 -o video.mp4
 python client.py --grpc_address localhost:9000 --input_stream video.mp4 --output_stream output.mp4
 ```
 
@@ -132,7 +132,7 @@ docker run --rm -d -p 8554:8554 -e RTSP_PROTOCOLS=tcp bluenviron/mediamtx:latest
 or, download and extract a standalone binary from the [mediamtx release page](https://github.com/bluenviron/mediamtx/releases/) that corresponds to your operating system and architecture 
 alternatively you can install it for windows using `winget`.
 
-```bat
+```text
 winget install mediamtx --silent --accept-source-agreements
 ```
 

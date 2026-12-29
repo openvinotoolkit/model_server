@@ -91,7 +91,7 @@ if __name__ == '__main__':
                    mmap_mode='r', allow_pickle=False)
     imgs = imgs - np.min(imgs)  # Normalization 0-255
     imgs = imgs / np.ptp(imgs) * 255  # Normalization 0-255
-    # imgs = imgs[:,:,:,::-1] # RGB to BGR
+    imgs = imgs[:, :, :, ::-1]
     print('Image data range:', np.amin(imgs), ':', np.amax(imgs))
     # optional preprocessing depending on the model
 

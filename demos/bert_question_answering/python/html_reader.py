@@ -48,7 +48,10 @@ def get_paragraphs(url_list):
         if not validators.url(url):
             print("{} - is not valid")
             continue
-        with urllib.request.urlopen(url) as response: # nosec
+        request = urllib.request.Request(url, headers={
+            'User-Agent': 'OVMS-BERT-Demo/1.0 (https://github.com/openvinotoolkit/model_server)'
+        })
+        with urllib.request.urlopen(request) as response: # nosec
             parser = HTMLDataExtractor(['title', 'p'])
             charset='utf-8'
             if 'Content-type' in response.headers:

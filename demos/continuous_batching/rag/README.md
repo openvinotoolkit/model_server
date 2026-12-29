@@ -62,7 +62,7 @@ ovms --rest_port 8000 --config_path c:\models\config.json
 
 Wait for the models to load. You can check the status with a simple command:
 ```console
-curl http://localhost:8000/v3/models
+curl http://localhost:8000/v1/models
 ```
 ```
 {

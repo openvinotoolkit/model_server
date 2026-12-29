@@ -133,13 +133,13 @@ ovms --add_to_config --config_path C:/models/config.json --model_name thenlper/g
 
 :::{dropdown} **Deploying with Docker**
 
-**CPU or GPU**
+### CPU or GPU
 ```bash
 export GPU_ARGS=$(if ls /dev/dri/render* >/dev/null 2>&1; then echo "--device /dev/dri --group-add $(stat -c '%g' /dev/dri/render* | head -n1)"; fi)
 
 docker run -d ${GPU_ARGS} -u $(id -u):$(id -g) --rm -p 8000:8000 -v ${HOME}/models:/workspace:ro openvino/model_server:weekly --rest_port 8000 --config_path /workspace/config.json
 ```
-**NPU**
+### NPU
 NOTE: NPU execution for embeddings model is a preview feature.
 In case you want to use NPU device to run the embeddings model, add extra docker parameters `--device /dev/accel --group-add=$(stat -c "%g" /dev/dri/render* | head -n 1)` 
 to `docker run` command, use the image with NPU support and make sure set the target_device in subconfig.json to NPU. Also make sure the export model quantization level and cache size fit to the NPU memory. All of that can be applied with the commands:

@@ -148,7 +148,8 @@ if __name__ == '__main__':
                 matched_count += 1
                 mark_message = "; Correct match."
             else:
-                mark_message = "; Incorrect match. Should be".format(labels[i], classes.imagenet_classes[labels[i]])
+                mark_message = "; Incorrect match. Should be {} {}".format(
+                    labels[i], classes.imagenet_classes[labels[i]])
             print("\t", i, classes.imagenet_classes[ma], ma, mark_message)
         # Comment out this section for non imagenet datasets
         labels = []

@@ -69,6 +69,10 @@ def build_argparser():
         required=False, type=str)
   args.add_argument('-i', '--ip', help='ip address of the ovms', required=True)
   args.add_argument('-p', '--port', help='port of the ovms', required=True)
+  args.add_argument('--limit_frames', type=int, default=0,
+      help='Maximum frames to process before exiting (0 means no limit)')
+  args.add_argument('--no_show', action='store_true',
+      help='Run without displaying video windows')
 
   return parser
 
@@ -111,7 +115,7 @@ def parse_output(thr_id, res, frame):
 
 # This is common for both the camera & video files
 def thread_function(thr_id, network_name, input_layer, output_layer, input_dimension,
-                    ip, port, disp_buf, src_type, src_name):
+                    ip, port, disp_buf, src_type, src_name, limit_frames):
 
   if src_type == "Camera":
     # UVC camera init - camera threads always come first and we use it
@@ -136,6 +140,7 @@ def thread_function(thr_id, network_name, input_layer, output_layer, input_dimen
   inf_fps = 0               # inference fps
   dropped_fps = 0           # dropped frame fps
   cam_start_time = time()
+  processed_frames = 0
 
   # ovms connection
   client = grpcclient.InferenceServerClient(url="{}:{}".format(ip, port))
@@ -194,6 +199,10 @@ def thread_function(thr_id, network_name, input_layer, output_layer, input_dimen
       inf_fps = inf_fps + 1
       disp_buf[thr_id] = parse_output(thr_id, res, frame)
 
+    processed_frames += 1
+    if limit_frames and processed_frames >= limit_frames:
+      exit_ok = True
+
   # while exit_ok == False
 
   cam.release()
@@ -202,6 +211,8 @@ def thread_function(thr_id, network_name, input_layer, output_layer, input_dimen
 #####################################################################################
 
 def main():
+  global exit_ok
+  exit_ok = False
   log.basicConfig(format="[$(levelname)s ] %(message)s", level=log.INFO, stream=sys.stdout)
   args = build_argparser().parse_args()
   num_cam = args.num_cameras if (args.num_cameras) else 0
@@ -245,20 +256,22 @@ def main():
     disp_buf[i] = None
     thr[i] = threading.Thread(target=thread_function,
                 args=(i, network_name, input_layer, output_layer, input_dimension,
-                ip_addr, port_no, disp_buf, SRC_TYPE[0], None))
+                ip_addr, port_no, disp_buf, SRC_TYPE[0], None, args.limit_frames))
     thr[i].start()
 
   for i in range(num_cam, num_cam + len(video_files)):
     disp_buf[i] = None
     thr[i] = threading.Thread(target=thread_function,
                 args=(i, network_name, input_layer, output_layer, input_dimension,
-                ip_addr, port_no, disp_buf, SRC_TYPE[1], video_files[i - num_cam]))
+                ip_addr, port_no, disp_buf, SRC_TYPE[1], video_files[i - num_cam], args.limit_frames))
     thr[i].start()
 
   # For whatever reasons, cv2.imshow() doesn't work from threads. Hence we shove the
   # inferred data to the main thread to display.
-  global exit_ok
   while exit_ok == False:
+    if args.no_show:
+      sleep(0.01)
+      continue
     for i in range(num_cam + len(video_files)):
       if disp_buf[i] is not None:
         cv2.imshow('Predictions {}'.format(i), disp_buf[i])
@@ -270,11 +283,13 @@ def main():
         break
 
   # wait for all the threads to join
-  for i in range(num_cam):
-    thr[i].join()
+  for worker in thr:
+    if worker:
+      worker.join()
 
   # close all open windows
-  cv2.destroyAllWindows()
+  if not args.no_show:
+    cv2.destroyAllWindows()
   log.warning('Good Bye!')
 
 if __name__ == '__main__':

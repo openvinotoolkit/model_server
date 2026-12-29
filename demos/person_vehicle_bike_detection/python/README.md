@@ -10,9 +10,9 @@ The purpose of this demo is to show how to send data from multiple sources (came
 
 ## Prepare model files
 ```console
-curl --create-dirs https://storage.openvinotoolkit.org/repositories/open_model_zoo/2022.1/models_bin/2/person-vehicle-bike-detection-crossroad-0078/FP32/person-vehicle-bike-detection-crossroad-0078.bin -o model/1/person-vehicle-bike-detection-crossroad-0078.bin
+curl --fail -L --retry 5 --retry-all-errors --create-dirs https://storage.openvinotoolkit.org/repositories/open_model_zoo/2022.1/models_bin/2/person-vehicle-bike-detection-crossroad-0078/FP32/person-vehicle-bike-detection-crossroad-0078.bin -o model/1/person-vehicle-bike-detection-crossroad-0078.bin
 
-curl --create-dirs https://storage.openvinotoolkit.org/repositories/open_model_zoo/2022.1/models_bin/2/person-vehicle-bike-detection-crossroad-0078/FP32/person-vehicle-bike-detection-crossroad-0078.xml -o model/1/person-vehicle-bike-detection-crossroad-0078.xml
+curl --fail -L --retry 5 --retry-all-errors --create-dirs https://storage.openvinotoolkit.org/repositories/open_model_zoo/2022.1/models_bin/2/person-vehicle-bike-detection-crossroad-0078/FP32/person-vehicle-bike-detection-crossroad-0078.xml -o model/1/person-vehicle-bike-detection-crossroad-0078.xml
 ```
 
 ## Server Deployment
@@ -55,6 +55,8 @@ python person_vehicle_bike_detection.py --help
 | -f FILE, --file FILE | Path to the video file |
 | -i IP, --ip IP| IP address of the ovms|
 | -p PORT, --port PORT | Port of the ovms |
+| --limit_frames LIMIT_FRAMES | Maximum frames to process before exiting; `0` (default) means no limit |
+| --no_show | Run without displaying video windows, for example on a headless server |
 
 ### Using with video file
 

@@ -21,7 +21,7 @@ pip3 install -r requirements.txt
 ## Download and convert model
 
 ```bash
-pip3 install --extra-index-url "https://download.pytorch.org/whl/cpu" "openvino" "numpy<2.0" "pillow==12.2.0" "torch==2.8.0+cpu" "transformers<=4.53.0"
+pip3 install --extra-index-url "https://download.pytorch.org/whl/cpu" "openvino" "numpy<2.0" "pillow==12.2.0" "torch<2.16.0+cpu" "transformers<=4.53.0"
 ```
 
 ```bash
@@ -29,8 +29,18 @@ python download_model.py
 ```
 
 ## Deploy OpenVINO Model Server with the CLIP graph
-Prerequisites:
--  image of OVMS with Python support and Optimum installed
+
+Build a custom image with Python support and the additional dependencies used by
+the preprocessing and postprocessing nodes. From the demo directory, run:
+
+```bash
+python3 ../../../compose.py --full-image openvino/model_server:weekly --onnx \
+	--python_requrements https://raw.githubusercontent.com/openvinotoolkit/model_server/refs/heads/main/demos/python_demos/requirements.txt \
+	--output-name ovms-python:custom --work-dir .compose-python
+```
+
+See the [image composer guide](../../../docs/image_composer.md) for additional
+features and local requirements files.
 
 Mount the `./servable` which contains:
 - `postprocess.py` and `preprocess.py` - python scripts which are required for execution and use of [CLIP](https://github.com/openvinotoolkit/openvino_notebooks/blob/main/notebooks/228-clip-zero-shot-image-classification/228-clip-zero-shot-classification.ipynb) model
@@ -38,7 +48,7 @@ Mount the `./servable` which contains:
 - `graph.pbtxt` - which defines MediaPipe graph containing python nodes
 
 ```bash
-docker run -d --rm -p 9000:9000 -p 8000:8000 -v ${PWD}/servable:/workspace -v ${PWD}/model:/model/ openvino/model_server:latest-py --config_path /workspace/config.json --port 9000 --rest_port 8000
+docker run -d --rm -p 9000:9000 -p 8000:8000 -v ${PWD}/servable:/workspace -v ${PWD}/model:/model/ ovms-python:custom --config_path /workspace/config.json --port 9000 --rest_port 8000
 ```
 
 ## Requesting detection name with grpc request

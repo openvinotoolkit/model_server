@@ -60,7 +60,7 @@ python age_gender_recognition.py --image_input_path age-gender-recognition-retai
 Sample Output :
 ```console
 age-gender-recognition-retail-0001.jpg (1, 3, 62, 62) ; data range: 0 : 239
-{'outputs': {'prob': [[[[0.9874807]], [[0.0125193456]]]], 'age_conv3': [[[[0.25190413]]]]}}
+{'age_conv3': [0.25190392], 'prob': [0.9874807, 0.01251936]}
 ```
 Output format :
 | Output Name      | Shape | Description |

@@ -13,11 +13,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-ARG BASE_IMAGE=registry.access.redhat.com/ubi8/ubi:8.10
+ARG BASE_IMAGE=registry.access.redhat.com/ubi9/ubi:9.9
 FROM $BASE_IMAGE as base_build
 
 ARG TEMP_DIR=/tmp/openvino_installer
-ARG DLDT_PACKAGE_URL
+ARG DLDT_PACKAGE_URL=https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/pre-release/2026.5.0.0rc3/openvino_genai_rhel9_2026.5.0.0rc3_x86_64.tar.gz
 
 #RUN apt update && apt install -y build-essential wget unzip make git python3
 RUN dnf install -y https://dl.fedoraproject.org/pub/epel/epel-release-latest-8.noarch.rpm && yum update -d6 -y && yum install -d6 -y \

@@ -626,7 +626,6 @@ cpu_extension:
 		--build-arg http_proxy=${http_proxy} \
 		--build-arg https_proxy=${https_proxy} \
 		--build-arg no_proxy=${no_proxy} \
-		--build-arg DLDT_PACKAGE_URL=${DLDT_PACKAGE_URL} \
 		--build-arg APT_OV_PACKAGE=${APT_OV_PACKAGE} \
 		--build-arg BASE_IMAGE=${BASE_IMAGE} .
 	mkdir -p ./lib/${OS}
