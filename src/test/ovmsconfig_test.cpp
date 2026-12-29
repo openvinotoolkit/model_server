@@ -393,6 +393,9 @@ TEST_F(OvmsConfigDeathTest, RestPortNegativeUint64Max) {
 }
 
 TEST_F(OvmsConfigDeathTest, NegativeListModelsWithoutModelRepositoryPath) {
+    // Host may have it set (e.g. by install_ovms_service.bat), which provides default --model_repository_path
+    EnvGuard envGuard;
+    envGuard.unset("OVMS_MODEL_REPOSITORY_PATH");
     const char* n_argv[] = {"ovms", "--list_models"};
     int arg_count = 2;
     EXPECT_EXIT(ovms::Config::instance().parse(arg_count, n_argv), ::testing::ExitedWithCode(OVMS_EX_USAGE), "Use --list_models with --model_repository_path");
