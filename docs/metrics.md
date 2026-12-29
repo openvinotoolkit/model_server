@@ -18,6 +18,16 @@ OpenVINO Model Server metrics are compatible with [Prometheus standard](https://
 
 They are exposed on the `/metrics` endpoint.
 
+## GPU memory at startup
+
+At startup, OVMS logs one free-memory estimate per Intel GPU at `INFO` level; the underlying values are logged at `TRACE`. Unsupported or inaccessible readings are logged as unknown rather than zero. The estimate requires a compatible Intel GPU, Level Zero Sysman and appropriate permissions. On Linux, when cgroup ancestors may be hidden, including in non-initial cgroup namespaces, shared-memory estimates are reported as an upper bound; hidden limits may be lower. No reading guarantees that an allocation will succeed.
+
+Discrete GPU free memory is based on the value reported by Sysman and may not reflect device-wide usage. In particular, older Linux Xe drivers can report zero used memory without `CAP_PERFMON` or `CAP_SYS_ADMIN` in the initial user namespace, making a busy GPU appear fully free. Upstream Linux 6.18 removed this restriction; vendor kernels may backport or change this behavior. An i915 driver may also return a total-memory fallback when usage is unavailable. OVMS does not detect these cases or correct the reported value.
+
+Depending on the driver and container setup, GPU device access and additional permissions may be needed. For example, Docker options `--device=/dev/dri --cap-add=PERFMON` may help where supported; permissions in a container user namespace do not necessarily satisfy checks in the initial user namespace.
+
+Automatic model target selection happens once per model, when it is first loaded, and is not refreshed during model-load retries. All versions of that model reuse the selected target, even if GPU memory availability changes between version loads. If GPU discovery fails, OVMS logs a warning and selects CPU.
+
 ## Available metrics families
 
 Metrics from default list are enabled with the `metrics_enable` flag or json configuration.

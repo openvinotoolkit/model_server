@@ -184,6 +184,7 @@ libraries = {
         'w64-arm.exe',
         'vcruntime140.dll',
         'vcruntime140_1.dll',
+        'ze_loader.dll',
     },
 }
 
