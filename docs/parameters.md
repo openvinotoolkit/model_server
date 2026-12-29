@@ -120,6 +120,7 @@ Shared configuration options for the pull, and pull & start mode. In the presenc
 | `--task`                    | `string`     | Task type the model will support (`text_generation`, `embeddings`, `rerank`, `image_generation`, `text2speech`, `speech2text`). If not specified, automatically inferred from model metadata. See [Automatic task detection](#automatic-task-detection). |
 | `--overwrite_models`        | `NA`         | If set, an existing model with the same name will be overwritten. If not set, the server will use existing model files if available. |
 | `--gguf_filename`           | `string`     | Filename of the wanted quantization type from Hugging Face GGUF repository.                                        |
+| `--mmproj_filename`         | `string`     | Filename of the multimodal projector (mmproj) from the same Hugging Face GGUF repository. Requires `--gguf_filename`. |
 
 > **NOTE:** If you want to use model that is split into several `.gguf` files, you should specify the filename of the first part only, e.g. `--gguf_filename model-name-00001-of-00002.gguf`.
 

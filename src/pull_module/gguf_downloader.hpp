@@ -27,7 +27,7 @@ enum GraphExportType : unsigned int;
 
 class GGUFDownloader : public IModelDownloader {
 public:
-    GGUFDownloader(const std::string& sourceModel, const std::string& downloadPath, bool inOverwrite, const std::optional<std::string> ggufFilename, const std::string& hfEndpoint);
+    GGUFDownloader(const std::string& sourceModel, const std::string& downloadPath, bool inOverwrite, const std::optional<std::string> ggufFilename, const std::string& hfEndpoint, const std::optional<std::string> mmprojFilename = std::nullopt);
     Status downloadModel() override;
     Status checkIfOverwriteAndRemove();
     static Status downloadWithCurl(const std::string& hfEndpoint, const std::string& modelName, const std::string& filenamePrefix, const std::string& ggufFilename, const std::string& downloadPath);
@@ -38,5 +38,6 @@ public:
 protected:
     const std::optional<std::string> ggufFilename;
     const std::string hfEndpoint;
+    const std::optional<std::string> mmprojFilename;
 };
 }  // namespace ovms

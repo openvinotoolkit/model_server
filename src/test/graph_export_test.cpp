@@ -297,6 +297,44 @@ const std::string expectedGGUFGraphContents2 = R"(
     }
 )";
 
+const std::string expectedGGUFMmprojGraphContents = R"(
+    input_stream: "HTTP_REQUEST_PAYLOAD:input"
+    output_stream: "HTTP_RESPONSE_PAYLOAD:output"
+    node: {
+    name: "LLMExecutor"
+    calculator: "HttpLLMCalculator"
+    input_stream: "LOOPBACK:loopback"
+    input_stream: "HTTP_REQUEST_PAYLOAD:input"
+    input_side_packet: "LLM_NODE_RESOURCES:llm"
+    input_side_packet: "LLM_NODE_EXECUTION_CONTEXTS:llm_ctx"
+    output_stream: "LOOPBACK:loopback"
+    output_stream: "HTTP_RESPONSE_PAYLOAD:output"
+    input_stream_info: {
+        tag_index: 'LOOPBACK:0',
+        back_edge: true
+    }
+    node_options: {
+        [type.googleapis.com / mediapipe.LLMCalculatorOptions]: {
+            max_num_seqs:256,
+            models_path: "./PRETTY_GOOD_GGUF_MODEL.gguf",
+            mmproj_path: "./mmproj-PRETTY_GOOD_GGUF_MODEL.gguf",
+            enable_prefix_caching: true,
+            cache_size: 10,
+        }
+    }
+    input_stream_handler {
+        input_stream_handler: "SyncSetInputStreamHandler",
+        options {
+        [mediapipe.SyncSetInputStreamHandlerOptions.ext] {
+            sync_set {
+            tag_index: "LOOPBACK:0"
+            }
+        }
+        }
+    }
+    }
+)";
+
 const std::string expectedRerankGraphContentsNonDefault = R"(
 input_stream: "REQUEST_PAYLOAD:input"
 output_stream: "RESPONSE_PAYLOAD:output"
@@ -757,6 +795,15 @@ TEST_F(GraphCreationTest, WillOverwriteExistingGraphPbtxtGGUF) {
 
     hfSettings.ggufFilename = "PRETTY_GOOD_GGUF_MODEL_Q8-00001-of-20000.gguf";
     assertCreatedGraphEquals(hfSettings, expectedGGUFGraphContents2);
+}
+
+TEST_F(GraphCreationTest, positiveGGUFWithMmproj) {
+    this->filesToPrintInCaseOfFailure.emplace_back("graph.pbtxt");
+    ovms::HFSettingsImpl hfSettings;
+    hfSettings.task = ovms::TEXT_GENERATION_GRAPH;
+    hfSettings.ggufFilename = "PRETTY_GOOD_GGUF_MODEL.gguf";
+    hfSettings.mmprojFilename = "mmproj-PRETTY_GOOD_GGUF_MODEL.gguf";
+    assertCreatedGraphEquals(hfSettings, expectedGGUFMmprojGraphContents);
 }
 
 TEST_F(GraphCreationTest, rerankPositiveNonDefault) {

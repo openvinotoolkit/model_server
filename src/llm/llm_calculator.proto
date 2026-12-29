@@ -158,4 +158,7 @@ message LLMCalculatorOptions {
 
     optional VisionInputOptions input_vision = 27;
     optional string offload_moe_ratio = 28;
+
+    // Multimodal projector for GGUF VLM models. If not set, mmproj*.gguf next to the model file is used.
+    optional string mmproj_path = 29;
 }

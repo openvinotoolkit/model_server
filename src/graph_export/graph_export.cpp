@@ -162,6 +162,11 @@ static Status createTextGenerationGraphTemplate(const std::string& directoryPath
             models_path: ")"
         << modelsPath << R"(",
             )";
+    if (hfSettings.mmprojFilename.has_value()) {
+        oss << R"(mmproj_path: ")"
+            << constructModelsPath(exportSettings.modelPath, hfSettings.mmprojFilename) << R"(",
+            )";
+    }
     if (pluginConfigOpt.has_value()) {
         oss << R"(plugin_config: ')"
         << pluginConfigOpt.value() << R"(',
