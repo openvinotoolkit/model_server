@@ -80,21 +80,21 @@ protected:
 
         static ovms::ToolsSchemas_t toolsSchemas = convertStringToolSchemasStringToToolsSchemas(toolSchemasInput);
         outputParserWithRegularToolParsing = std::make_unique<OutputParser>(
-            *devstralTokenizer, "devstral", "devstral", toolsSchemas, ovms::ModelGenerationContext{});
+            *devstralTokenizer, ovms::test::detectedOutputParserSettings(*devstralTokenizer, "devstral", "devstral"), toolsSchemas, ovms::ModelGenerationContext{});
     }
 };
 
 TEST_F(DevstralOutputParserTest, ReasoningParserDetectedConfig) {
-    ovms::ModelGenerationContext context;
-    context.reasoning.tagsAreSpecialTokens = hasSingleSpecialTokenTags(*devstralTokenizer, DevstralReasoningParser::getDefaultReasoningParsingConfig());
-    DevstralReasoningParser parser(*devstralTokenizer, std::nullopt, context);
-    EXPECT_EQ(parser.getParsingConfig().tokenIdStartTags.empty(), !*context.reasoning.tagsAreSpecialTokens);
-    EXPECT_EQ(parser.getParsingConfig().needsSpecialTokens, *context.reasoning.tagsAreSpecialTokens);
+    OutputParserSettings settings;
+    settings.reasoningTagsAreSpecialTokens = hasSingleSpecialTokenTags(*devstralTokenizer, DevstralReasoningParser::getDefaultReasoningParsingConfig());
+    DevstralReasoningParser parser(*devstralTokenizer, std::nullopt, ovms::ModelGenerationContext{}, settings);
+    EXPECT_EQ(parser.getResolvedStartTokenToTag().empty(), !*settings.reasoningTagsAreSpecialTokens);
+    EXPECT_EQ(parser.getParsingConfig().needsSpecialTokens, *settings.reasoningTagsAreSpecialTokens);
     EXPECT_TRUE(parser.getParsingConfig().defaultDecodingWithSpecialTokens);
 }
 
 TEST_F(DevstralOutputParserTest, ReasoningExtractedFromTokenStream) {
-    OutputParser parser(*devstralTokenizer, "", "devstral", EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
+    OutputParser parser(*devstralTokenizer, OutputParserSettings{"", "devstral"}, EMPTY_TOOLS_SCHEMA, ovms::ModelGenerationContext{});
     const std::string input = "[THINK]Let me think about this carefully before answering.[/THINK]The answer is 4.";
     const auto tensor = devstralTokenizer->encode(input, ov::genai::add_special_tokens(false)).input_ids;
     const std::vector<int64_t> tokens(tensor.data<int64_t>(), tensor.data<int64_t>() + tensor.get_size());
@@ -243,7 +243,7 @@ TEST_F(DevstralOutputParserTest, HolisticStreaming) {
         {"get_weather", ToolSchemaWrapper{}}};
     for (auto lastFinishReason : {ov::genai::GenerationFinishReason::STOP, ov::genai::GenerationFinishReason::LENGTH}) {
         // Need to have new output parser per case to simulate separate request processing
-        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*devstralTokenizer, "devstral", "", tools_schemas, ovms::ModelGenerationContext{});
+        outputParserWithRegularToolParsing = std::make_unique<OutputParser>(*devstralTokenizer, ovms::test::detectedOutputParserSettings(*devstralTokenizer, "devstral", ""), tools_schemas, ovms::ModelGenerationContext{});
         auto chunkToDeltaVecCopy = chunkToDeltaVec;
         if (lastFinishReason == ov::genai::GenerationFinishReason::STOP) {
             chunkToDeltaVecCopy.push_back({"\"}", ov::genai::GenerationFinishReason::STOP, R"({"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"}"}}]}})"});

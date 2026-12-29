@@ -204,50 +204,53 @@ std::optional<Delta> OutputParser::parseReasoningChunk(const std::vector<int64_t
     return result;
 }
 
-OutputParser::OutputParser(ov::genai::Tokenizer& tokenizer, const std::string& toolParserName, const std::string& reasoningParserName,
-    const ToolsSchemas_t& toolNameSchemaMap, const ModelGenerationContext& generationContext, std::string contentParserName) :
+OutputParser::OutputParser(ov::genai::Tokenizer& tokenizer, const OutputParserSettings& settings,
+    const ToolsSchemas_t& toolNameSchemaMap, const ModelGenerationContext& generationContext) :
     tokenizer(tokenizer) {
+    const std::string& toolParserName = settings.toolParserName;
+    const std::string& reasoningParserName = settings.reasoningParserName;
+    const std::string& contentParserName = settings.contentParserName;
     if (toolParserName == "llama3") {
-        toolParser = std::make_unique<Llama3ToolParser>(tokenizer, std::nullopt, generationContext);
+        toolParser = std::make_unique<Llama3ToolParser>(tokenizer, std::nullopt, generationContext, settings);
     } else if (toolParserName == "hermes3") {
-        toolParser = std::make_unique<Hermes3ToolParser>(tokenizer, std::nullopt, generationContext);
+        toolParser = std::make_unique<Hermes3ToolParser>(tokenizer, std::nullopt, generationContext, settings);
     } else if (toolParserName == "phi4") {
-        toolParser = std::make_unique<Phi4ToolParser>(tokenizer, std::nullopt, generationContext);
+        toolParser = std::make_unique<Phi4ToolParser>(tokenizer, std::nullopt, generationContext, settings);
     } else if (toolParserName == "mistral") {
-        toolParser = std::make_unique<MistralToolParser>(tokenizer, std::nullopt, generationContext);
+        toolParser = std::make_unique<MistralToolParser>(tokenizer, std::nullopt, generationContext, settings);
     } else if (toolParserName == "gptoss") {
-        toolParser = std::make_unique<GptOssToolParser>(tokenizer, std::nullopt, generationContext);
+        toolParser = std::make_unique<GptOssToolParser>(tokenizer, std::nullopt, generationContext, settings);
     } else if (toolParserName == "qwen3coder") {
-        toolParser = std::make_unique<Qwen3CoderToolParser>(tokenizer, toolNameSchemaMap, std::nullopt, generationContext);
+        toolParser = std::make_unique<Qwen3CoderToolParser>(tokenizer, toolNameSchemaMap, std::nullopt, generationContext, settings);
     } else if (toolParserName == "devstral") {
-        toolParser = std::make_unique<DevstralToolParser>(tokenizer, toolNameSchemaMap, std::nullopt, generationContext);
+        toolParser = std::make_unique<DevstralToolParser>(tokenizer, toolNameSchemaMap, std::nullopt, generationContext, settings);
     } else if (toolParserName == "lfm2") {
-        toolParser = std::make_unique<Lfm2ToolParser>(tokenizer, std::nullopt, generationContext);
+        toolParser = std::make_unique<Lfm2ToolParser>(tokenizer, std::nullopt, generationContext, settings);
     } else if (toolParserName == "gemma4") {
-        toolParser = std::make_unique<Gemma4ToolParser>(tokenizer, std::nullopt, generationContext);
+        toolParser = std::make_unique<Gemma4ToolParser>(tokenizer, std::nullopt, generationContext, settings);
     } else if (toolParserName == "onyx") {
-        toolParser = std::make_unique<OnyxToolParser>(tokenizer, toolNameSchemaMap, std::nullopt, generationContext);
+        toolParser = std::make_unique<OnyxToolParser>(tokenizer, toolNameSchemaMap, std::nullopt, generationContext, settings);
     } else if (toolParserName == "minicpm5") {
-        toolParser = std::make_unique<Minicpm5ToolParser>(tokenizer, toolNameSchemaMap, generationContext);
+        toolParser = std::make_unique<Minicpm5ToolParser>(tokenizer, toolNameSchemaMap, generationContext, settings);
     } else if (!toolParserName.empty()) {
         throw std::runtime_error("Unsupported tool parser: \"" + toolParserName +
                                  "\". Supported tool parsers are: " + getSupportedToolParserNamesAsString());
     }
 
     if (reasoningParserName == "qwen3") {
-        reasoningParser = std::make_unique<Qwen3ReasoningParser>(tokenizer, std::nullopt, generationContext);
+        reasoningParser = std::make_unique<Qwen3ReasoningParser>(tokenizer, std::nullopt, generationContext, settings);
     } else if (reasoningParserName == "gemma4") {
-        reasoningParser = std::make_unique<Gemma4ReasoningParser>(tokenizer, std::nullopt, generationContext);
+        reasoningParser = std::make_unique<Gemma4ReasoningParser>(tokenizer, std::nullopt, generationContext, settings);
     } else if (reasoningParserName == "gptoss") {
-        reasoningParser = std::make_unique<GptOssReasoningParser>(tokenizer, std::nullopt, generationContext);
+        reasoningParser = std::make_unique<GptOssReasoningParser>(tokenizer, std::nullopt, generationContext, settings);
     } else if (reasoningParserName == "minicpm5") {
-        reasoningParser = std::make_unique<Minicpm5ReasoningParser>(tokenizer, std::nullopt, generationContext);
+        reasoningParser = std::make_unique<Minicpm5ReasoningParser>(tokenizer, std::nullopt, generationContext, settings);
     } else if (reasoningParserName == "lfm2") {
-        reasoningParser = std::make_unique<Lfm25ReasoningParser>(tokenizer, std::nullopt, generationContext);
+        reasoningParser = std::make_unique<Lfm25ReasoningParser>(tokenizer, std::nullopt, generationContext, settings);
     } else if (reasoningParserName == "onyx") {
-        reasoningParser = std::make_unique<OnyxReasoningParser>(tokenizer, std::nullopt, generationContext);
+        reasoningParser = std::make_unique<OnyxReasoningParser>(tokenizer, std::nullopt, generationContext, settings);
     } else if (reasoningParserName == "devstral") {
-        reasoningParser = std::make_unique<DevstralReasoningParser>(tokenizer, std::nullopt, generationContext);
+        reasoningParser = std::make_unique<DevstralReasoningParser>(tokenizer, std::nullopt, generationContext, settings);
     } else if (!reasoningParserName.empty()) {
         throw std::runtime_error("Unsupported reasoning parser: \"" + reasoningParserName +
                                  "\". Supported reasoning parsers are: " + getSupportedReasoningParserNamesAsString());

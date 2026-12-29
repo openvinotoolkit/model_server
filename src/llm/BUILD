@@ -635,6 +635,7 @@ ovms_cc_library(
 ovms_cc_library(
     name = "io_processing_model_generation_context",
     hdrs = ["io_processing/model_generation_context.hpp",
+            "io_processing/output_parser_settings.hpp",
             "io_processing/output_parsing_config.hpp"],
     visibility = ["//visibility:public"],
 )

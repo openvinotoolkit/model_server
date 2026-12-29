@@ -28,7 +28,10 @@
 #include "../../http_payload.hpp"
 #include "../../http_rest_api_handler.hpp"
 #include "../../httpservermodule.hpp"
+#include "../../llm/io_processing/base_output_parser.hpp"
 #include "../../llm/io_processing/output_parser.hpp"
+#include "../../llm/io_processing/output_parsing_config.hpp"
+#include "output_parsers/output_parser_test_utils.hpp"
 #include "../../llm/language_model/continuous_batching/servable.hpp"
 #include "../../llm/language_model/continuous_batching/servable_initializer.hpp"
 #include "../../mediapipe_internal/mediapipegraphdefinition.hpp"
@@ -313,7 +316,7 @@ TEST_F(LLMChatTemplateTest, DetectsQwenAsrContentParserWithoutChatTemplateAnalys
 
     GenAiServableInitializer::selectOutputParsers(properties, std::nullopt);
 
-    EXPECT_EQ(properties->contentParserName, "qwen3asr");
+    EXPECT_EQ(properties->outputParserSettings.contentParserName, "qwen3asr");
 }
 
 TEST_F(LLMChatTemplateTest, NonObjectModelConfigDoesNotSelectContentParser) {
@@ -324,7 +327,49 @@ TEST_F(LLMChatTemplateTest, NonObjectModelConfigDoesNotSelectContentParser) {
 
     GenAiServableInitializer::selectOutputParsers(properties, std::nullopt);
 
-    EXPECT_TRUE(properties->contentParserName.empty());
+    EXPECT_TRUE(properties->outputParserSettings.contentParserName.empty());
+}
+
+TEST(LLMOutputParserSelectionTest, InitializerSettingsPreserveReasoningToToolBoundary) {
+#ifdef _WIN32
+    const std::string tokenizerPath = getWindowsRepoRootPath() + "\\src\\test\\llm_testing\\OpenVINO\\MiniCPM5-1B-int4-ov";
+#else
+    const std::string tokenizerPath = "/ovms/src/test/llm_testing/OpenVINO/MiniCPM5-1B-int4-ov";
+#endif
+    auto properties = std::make_shared<GenAiServableProperties>();
+    properties->modelsPath = tokenizerPath;
+    properties->tokenizer = ov::genai::Tokenizer(tokenizerPath);
+    auto& settings = properties->outputParserSettings;
+    settings.toolParserName = "minicpm5";
+    settings.reasoningParserName = "minicpm5";
+    ASSERT_TRUE(getDefaultToolParsingConfig("minicpm5").needsSpecialTokens);
+
+    GenAiServableInitializer::selectOutputParsers(properties, std::nullopt);
+    ASSERT_TRUE(settings.toolTagsAreSpecialTokens.has_value());
+    ASSERT_TRUE(settings.reasoningTagsAreSpecialTokens.has_value());
+    EXPECT_FALSE(*settings.reasoningTagsAreSpecialTokens);  // <think> is plain text
+
+    rapidjson::Document schema;
+    const std::string schemaStr = R"({"properties":{"query":{"type":"string"}},"required":["query"]})";
+    schema.Parse(schemaStr.c_str());
+    const ToolsSchemas_t toolSchemas{{"search", {&schema, schemaStr}}};
+    OutputParser outputParser(properties->tokenizer, settings, toolSchemas, ModelGenerationContext{});
+
+    auto encode = [&](const std::string& text) {
+        auto tensor = properties->tokenizer.encode(text, ov::genai::add_special_tokens(false)).input_ids;
+        return std::vector<int64_t>(tensor.data<int64_t>(), tensor.data<int64_t>() + tensor.get_size());
+    };
+    std::vector<int64_t> tokens{8};  // <think>
+    for (const auto& part : {encode("Searching for it"), std::vector<int64_t>{9} /* </think> */, encode(R"(<function name="search"><param name="query">Intel</param></function>)")}) {
+        tokens.insert(tokens.end(), part.begin(), part.end());
+    }
+    // skip_special_tokens=true: the special `<function` token right after </think> must not be dropped.
+    const ParsedOutput parsedOutput = ovms::test::parseWithStreamer(properties->tokenizer, outputParser, tokens, true, false);
+    EXPECT_EQ(parsedOutput.reasoning, "Searching for it");
+    EXPECT_EQ(parsedOutput.content, "");
+    ASSERT_EQ(parsedOutput.toolCalls.size(), 1u);
+    EXPECT_EQ(parsedOutput.toolCalls[0].name, "search");
+    EXPECT_EQ(parsedOutput.toolCalls[0].arguments, R"({"query":"Intel"})");
 }
 
 TEST_F(LLMChatTemplateTest, MissingTemplateClearsDisabledParsers) {
@@ -333,21 +378,21 @@ TEST_F(LLMChatTemplateTest, MissingTemplateClearsDisabledParsers) {
     properties->tokenizer = ov::genai::Tokenizer(directoryPath);
     properties->tokenizer.set_chat_template("");
     properties->chatTemplateEngine = ChatTemplateEngine::MINJA;
-    properties->toolParserName = "none";
-    properties->reasoningParserName = "none";
+    properties->outputParserSettings.toolParserName = "none";
+    properties->outputParserSettings.reasoningParserName = "none";
 
     const auto status = GenAiServableInitializer::loadChatTemplate(properties, directoryPath);
     ASSERT_TRUE(status.ok()) << status.string();
     EXPECT_EQ(properties->chatTemplateStatus, ChatTemplateStatus::MISSING);
-    EXPECT_EQ(properties->toolParserName, "none");
-    EXPECT_EQ(properties->reasoningParserName, "none");
+    EXPECT_EQ(properties->outputParserSettings.toolParserName, "none");
+    EXPECT_EQ(properties->outputParserSettings.reasoningParserName, "none");
 
     GenAiServableInitializer::selectOutputParsers(properties, std::nullopt);
-    EXPECT_TRUE(properties->toolParserName.empty());
-    EXPECT_TRUE(properties->reasoningParserName.empty());
+    EXPECT_TRUE(properties->outputParserSettings.toolParserName.empty());
+    EXPECT_TRUE(properties->outputParserSettings.reasoningParserName.empty());
 
     const ToolsSchemas_t toolSchemas;
-    OutputParser outputParser(properties->tokenizer, properties->toolParserName, properties->reasoningParserName, toolSchemas, ovms::ModelGenerationContext{});
+    OutputParser outputParser(properties->tokenizer, properties->outputParserSettings, toolSchemas, ovms::ModelGenerationContext{});
     EXPECT_FALSE(outputParser.isToolParserAvailable());
     EXPECT_FALSE(outputParser.isReasoningParserAvailable());
 }

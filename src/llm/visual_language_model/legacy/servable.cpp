@@ -104,15 +104,15 @@ absl::Status VisualLanguageModelLegacyServable::parseRequest(std::shared_ptr<Gen
                 legacyExecutionContext->endpoint,
                 std::chrono::system_clock::now(),
                 getProperties()->tokenizer,
-                getProperties()->toolParserName,
-                getProperties()->reasoningParserName);
+                getProperties()->outputParserSettings.toolParserName,
+                getProperties()->outputParserSettings.reasoningParserName);
         } else {
             legacyExecutionContext->apiHandler = std::make_shared<OpenAIChatCompletionsHandler>(*legacyExecutionContext->payload.parsedJson,
                 legacyExecutionContext->endpoint,
                 std::chrono::system_clock::now(),
                 getProperties()->tokenizer,
-                getProperties()->toolParserName,
-                getProperties()->reasoningParserName);
+                getProperties()->outputParserSettings.toolParserName,
+                getProperties()->outputParserSettings.reasoningParserName);
         }
     } catch (const std::exception& e) {
         SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Failed to create API handler: {}", e.what());

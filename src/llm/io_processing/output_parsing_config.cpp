@@ -25,6 +25,17 @@
 #include "lfm2/lfm25_reasoning_parser.hpp"
 #include "onyx/onyx_reasoning_parser.hpp"
 #include "devstral/devstral_reasoning_parser.hpp"
+#include "llama3/tool_parser.hpp"
+#include "hermes3/tool_parser.hpp"
+#include "phi4/tool_parser.hpp"
+#include "mistral/tool_parser.hpp"
+#include "gptoss/tool_parser.hpp"
+#include "qwen3coder/qwen3coder_tool_parser.hpp"
+#include "devstral/tool_parser.hpp"
+#include "lfm2/lfm2_tool_parser.hpp"
+#include "gemma4/gemma4_tool_parser.hpp"
+#include "onyx/onyx_tool_parser.hpp"
+#include "minicpm5/minicpm5_tool_parser.hpp"
 
 namespace ovms {
 
@@ -55,6 +66,47 @@ OutputParsingConfig getDefaultReasoningParsingConfig(const std::string& parserNa
     }
     throw std::runtime_error("Unsupported reasoning parser: \"" + parserName +
                              "\". Supported reasoning parsers are: " + getSupportedReasoningParserNamesAsString());
+}
+
+OutputParsingConfig getDefaultToolParsingConfig(const std::string& parserName) {
+    if (parserName.empty()) {
+        return {};
+    }
+    if (parserName == "llama3") {
+        return Llama3ToolParser::defaultParsingConfig();
+    }
+    if (parserName == "hermes3") {
+        return Hermes3ToolParser::defaultParsingConfig();
+    }
+    if (parserName == "phi4") {
+        return Phi4ToolParser::defaultParsingConfig();
+    }
+    if (parserName == "mistral") {
+        return MistralToolParser::defaultParsingConfig();
+    }
+    if (parserName == "gptoss") {
+        return GptOssToolParser::defaultParsingConfig();
+    }
+    if (parserName == "qwen3coder") {
+        return Qwen3CoderToolParser::defaultParsingConfig();
+    }
+    if (parserName == "devstral") {
+        return DevstralToolParser::defaultParsingConfig();
+    }
+    if (parserName == "lfm2") {
+        return Lfm2ToolParser::defaultParsingConfig();
+    }
+    if (parserName == "gemma4") {
+        return Gemma4ToolParser::defaultParsingConfig();
+    }
+    if (parserName == "onyx") {
+        return OnyxToolParser::defaultParsingConfig();
+    }
+    if (parserName == "minicpm5") {
+        return Minicpm5ToolParser::defaultParsingConfig();
+    }
+    throw std::runtime_error("Unsupported tool parser: \"" + parserName +
+                             "\". Supported tool parsers are: " + getSupportedToolParserNamesAsString());
 }
 
 ModelGenerationContext determineModelGenerationContext(const OutputParsingConfig& config, const std::string& renderedPrompt) {

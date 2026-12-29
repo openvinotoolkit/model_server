@@ -15,9 +15,7 @@
 //*****************************************************************************
 
 #include <openvino/genai/tokenizer.hpp>
-#include <algorithm>
 #include <string>
-#include <optional>
 #include <vector>
 
 #include "base_output_parser.hpp"
@@ -47,17 +45,16 @@ bool hasSingleSpecialTokenTags(ov::genai::Tokenizer& tokenizer, const OutputPars
     return false;
 }
 
-OutputParsingConfig withDetectedSpecialTokens(OutputParsingConfig config, std::optional<bool> tagsAreSpecialTokens) {
-    if (!tagsAreSpecialTokens.value_or(false) || (config.needsSpecialTokens && config.defaultDecodingWithSpecialTokens)) {
-        return config;
-    }
-    config.needsSpecialTokens = true;
-    for (const auto& tag : config.startTags) {
-        if (std::find(config.tokenIdStartTags.begin(), config.tokenIdStartTags.end(), tag) == config.tokenIdStartTags.end()) {
-            config.tokenIdStartTags.push_back(tag);
+void BaseOutputParser::resolveStartTagTokenIds() {
+    parsingConfig.needsSpecialTokens = true;
+    for (const auto& tag : parsingConfig.startTags) {
+        if (tag.empty())
+            continue;
+        const auto tensor = tokenizer.encode(tag, ov::genai::add_special_tokens(false)).input_ids;
+        if (tensor.get_size() == 1) {
+            resolvedStartTokenToTag[tensor.data<int64_t>()[0]] = tag;
         }
     }
-    return config;
 }
 
 ParametersTypeMap_t parseToolSchema(const rapidjson::Value& schema) {

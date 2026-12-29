@@ -194,8 +194,8 @@ absl::Status GenAiServable::parseRequest(std::shared_ptr<GenAiServableExecutionC
                 executionContext->endpoint,
                 std::chrono::system_clock::now(),
                 properties->tokenizer,
-                properties->toolParserName,
-                properties->reasoningParserName);
+                properties->outputParserSettings.toolParserName,
+                properties->outputParserSettings.reasoningParserName);
         } else if (executionContext->endpoint == Endpoint::TRANSCRIPTIONS) {
             executionContext->apiHandler = std::make_shared<OpenAITranscriptionsHandler>(*executionContext->payload.parsedJson,
                 executionContext->endpoint,
@@ -206,8 +206,8 @@ absl::Status GenAiServable::parseRequest(std::shared_ptr<GenAiServableExecutionC
                 executionContext->endpoint,
                 std::chrono::system_clock::now(),
                 properties->tokenizer,
-                properties->toolParserName,
-                properties->reasoningParserName);
+                properties->outputParserSettings.toolParserName,
+                properties->outputParserSettings.reasoningParserName);
         }
     } catch (const std::exception& e) {
         SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Failed to create API handler: {}", e.what());
@@ -329,19 +329,19 @@ absl::Status GenAiServable::prepareInputs(std::shared_ptr<GenAiServableExecution
     }
     executionContext->pipelineInput = std::move(*pipelineInput);
 
+    const auto& outputParserSettings = getProperties()->outputParserSettings;
     auto generationContext = determineModelGenerationContext(
-        getDefaultReasoningParsingConfig(getProperties()->reasoningParserName), executionContext->pipelineInput.promptText);
-    generationContext.reasoning.tagsAreSpecialTokens = getProperties()->reasoningTagsAreSpecialTokens;
+        getDefaultReasoningParsingConfig(outputParserSettings.reasoningParserName), executionContext->pipelineInput.promptText);
 
     GenerationConfigBuilder configBuilder(getProperties()->baseGenerationConfig,
-        getProperties()->toolParserName,
+        outputParserSettings.toolParserName,
         getProperties()->enableToolGuidedGeneration,
         getProperties()->decodingMethod,
         getProperties()->maxTokensLimit,
         getProperties()->maxModelLength);
     try {
         std::visit([&](const auto& task) {
-            configBuilder.build(task, generationContext, getProperties()->reasoningParserName, getProperties()->tokenizer);
+            configBuilder.build(task, generationContext, outputParserSettings.reasoningParserName, getProperties()->tokenizer);
         },
             request);
     } catch (const ResponseFormatInvariantError&) {
@@ -378,7 +378,7 @@ absl::Status GenAiServable::prepareInputs(std::shared_ptr<GenAiServableExecution
     SPDLOG_LOGGER_TRACE(llm_calculator_logger, "{}", getPromptTokensString(executionContext->pipelineInput.inputIds));
     SPDLOG_LOGGER_TRACE(llm_calculator_logger, "Pipeline input text: {}", executionContext->pipelineInput.promptText);
 
-    executionContext->apiHandler->initOutputParser(generationContext, getProperties()->contentParserName);
+    executionContext->apiHandler->initOutputParser(generationContext, outputParserSettings);
     initializeTextStreamer(executionContext);
     return absl::OkStatus();
 }

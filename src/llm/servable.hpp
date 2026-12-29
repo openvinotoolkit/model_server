@@ -43,6 +43,7 @@
 #include "io_processing/base_generation_config_builder.hpp"
 #include "io_processing/input_processor_context.hpp"
 #include "io_processing/input_request.hpp"
+#include "io_processing/output_parser_settings.hpp"
 #include "runtime_chat_template_runtime_loader.hpp"
 
 namespace ovms {
@@ -221,10 +222,7 @@ struct GenAiServableProperties {
     // General configuration
     std::string modelsPath;
     ov::genai::GenerationConfig baseGenerationConfig;
-    std::string toolParserName;
-    std::string reasoningParserName;
-    std::string contentParserName;
-    std::optional<bool> reasoningTagsAreSpecialTokens;
+    OutputParserSettings outputParserSettings;
     std::string device;
     ov::AnyMap pluginConfig;
     ov::AnyMap tokenizerPluginConfig;

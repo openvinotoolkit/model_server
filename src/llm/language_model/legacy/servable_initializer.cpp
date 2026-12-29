@@ -58,19 +58,19 @@ Status LegacyServableInitializer::initialize(std::shared_ptr<GenAiServable>& ser
     }
 
     if (nodeOptions.has_tool_parser()) {
-        properties->toolParserName = nodeOptions.tool_parser();
-        if (!properties->toolParserName.empty() && !isSupportedToolParserName(properties->toolParserName)) {
+        properties->outputParserSettings.toolParserName = nodeOptions.tool_parser();
+        if (!properties->outputParserSettings.toolParserName.empty() && !isSupportedToolParserName(properties->outputParserSettings.toolParserName)) {
             SPDLOG_ERROR("Unsupported tool_parser \"{}\" specified in graph configuration. Supported tool parsers are: {}",
-                properties->toolParserName, getSupportedToolParserNamesAsString());
+                properties->outputParserSettings.toolParserName, getSupportedToolParserNamesAsString());
             return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
         }
     }
 
     if (nodeOptions.has_reasoning_parser()) {
-        properties->reasoningParserName = nodeOptions.reasoning_parser();
-        if (!properties->reasoningParserName.empty() && !isSupportedReasoningParserName(properties->reasoningParserName)) {
+        properties->outputParserSettings.reasoningParserName = nodeOptions.reasoning_parser();
+        if (!properties->outputParserSettings.reasoningParserName.empty() && !isSupportedReasoningParserName(properties->outputParserSettings.reasoningParserName)) {
             SPDLOG_ERROR("Unsupported reasoning_parser \"{}\" specified in graph configuration. Supported reasoning parsers are: {}",
-                properties->reasoningParserName, getSupportedReasoningParserNamesAsString());
+                properties->outputParserSettings.reasoningParserName, getSupportedReasoningParserNamesAsString());
             return StatusCode::LLM_NODE_RESOURCE_STATE_INITIALIZATION_FAILED;
         }
     }
