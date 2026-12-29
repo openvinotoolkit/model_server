@@ -977,6 +977,22 @@ TEST_F(Qwen3CoderOutputParserTest, TestJustParserImplStreamStepWithToolCallNoArg
     EXPECT_EQ(parser.getLastProcessedPosition(), input.find("</tool_call>") + std::string("</tool_call>").size());
 }
 
+TEST_F(Qwen3CoderOutputParserTest, TestFunctionNameWithoutClosingTagEndDoesNotIncludeFollowingXml) {
+    const std::vector<std::string> inputs = {
+        "<tool_call><function=long_tool_name\n</function></tool_call>",
+        "<tool_call><function=long_tool_name\n</parameter></function></tool_call>",
+    };
+
+    for (const auto& input : inputs) {
+        ovms::Qwen3CoderToolParserImpl parser(toolsParametersTypeMap);
+        auto calls = parser.parseChunk(input);
+        ASSERT_TRUE(calls.has_value()) << input;
+        ASSERT_EQ(calls->size(), 1) << input;
+        EXPECT_EQ(calls->front().name, "long_tool_name") << input;
+        EXPECT_EQ(calls->front().arguments, "{}") << input;
+    }
+}
+
 class Qwen3CoderOutputParserParametrizedTest : public Qwen3CoderOutputParserTest, public ::testing::WithParamInterface<std::tuple<std::string, std::string, std::string, std::string>> {
 };
 

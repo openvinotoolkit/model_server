@@ -153,11 +153,28 @@ bool Qwen3CoderToolParserImpl::parseUntilStateChange(ToolCalls_t& toolCalls) {
         break;
     }
     case State::InsideFunctionName: {
-        DEFINE_TAG_POSITION_AND_BREAK_IF_NOT_FOUND(Qwen3CoderToolParser::XML_TAG_END);
+        auto nameEnd = streamContent.find(Qwen3CoderToolParser::XML_TAG_END, this->lastProcessedPosition);
+        auto tagStart = streamContent.find('<', this->lastProcessedPosition);
+        auto lineEnd = streamContent.find('\n', this->lastProcessedPosition);
+        auto pos = nameEnd;
+        bool hasTagEnd = nameEnd != std::string::npos;
+        if (tagStart != std::string::npos && (pos == std::string::npos || tagStart < pos)) {
+            pos = tagStart;
+            hasTagEnd = false;
+        }
+        if (lineEnd != std::string::npos && (pos == std::string::npos || lineEnd < pos)) {
+            pos = lineEnd;
+            hasTagEnd = false;
+        }
+        if (pos == std::string::npos) {
+            break;
+        }
         this->currentFunction.name = streamContent.substr(this->lastProcessedPosition, pos - this->lastProcessedPosition);
+        auto lastNameCharacter = this->currentFunction.name.find_last_not_of(" \t\r\n");
+        this->currentFunction.name.resize(lastNameCharacter == std::string::npos ? 0 : lastNameCharacter + 1);
         // Some models quote the tag attribute (<function="name">); the quotes are delimiters, not part of the name.
         trimSurroundingQuotes(this->currentFunction.name);
-        this->lastProcessedPosition = pos + Qwen3CoderToolParser::XML_TAG_END.length();
+        this->lastProcessedPosition = hasTagEnd ? pos + Qwen3CoderToolParser::XML_TAG_END.length() : pos;
         this->currentState = State::InsideFunction;
         break;
     }
