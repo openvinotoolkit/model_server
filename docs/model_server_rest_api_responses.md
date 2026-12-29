@@ -132,9 +132,13 @@ curl http://localhost:8000/v1/responses \
 
 #### Generic
 
+`prompt_cache_options` requires a GenAI build with cache-retention support. Requests using it are rejected when that support is unavailable.
+
 | Param | OpenVINO Model Server | OpenAI /responses API | Type | Description |
 |-----|----------|----------|---------|-----|
 | model | ✅ | ✅ | string (required) | Name of the model to use. From administrator point of view it is the name assigned to a MediaPipe graph configured to schedule generation using desired model. |
+| service_tier | ✅ | ✅ | string (optional, default: `normal`) | `normal`, `default`, and `auto` are accepted. `fast` and `priority` are unavailable because request priority scheduling is not supported by this GenAI build. |
+| prompt_cache_options | ✅ | ❌ | object (optional) | Prefix-cache retention hint, for example `{"ttl":"30m","session":"agent-1","priority":5}`. `ttl` accepts non-negative durations in `ms`, `s`, `m`, or `h`, or zero; zero expires immediately and an omitted or null TTL does not expire. `session` is a string mapped to the GenAI scope (default empty, for anonymous retention). `priority` is a signed 64-bit integer (default 0); higher values retain cached blocks longer. Null fields use their defaults. Session names are not authenticated or tenant-isolated. Requires continuous-batching prefix caching (`enable_prefix_caching`). |
 | input | ✅ | ✅ | string or array (required) | The input to generate a response for. Accepts a plain string or an array of message items with `input_text`, `input_image`, and `input_audio` types. OVMS additionally accepts the `input_video` content part. |
 | stream | ✅ | ✅ | bool (optional, default: `false`) | If set to true, partial message deltas will be sent to the client as [server-sent events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events#event_stream_format) as they become available, with the stream terminated by a `data: [DONE]` message. See [Streaming events](#streaming-events) section for details. |
 | max_output_tokens | ✅ | ✅ | integer (optional) | An upper bound for the number of tokens that can be generated. If not set, the generation will stop once `EOS` token is generated. If `max_tokens_limit` is set in `graph.pbtxt` it will be the default value. |
@@ -204,7 +208,6 @@ Note that below parameters are valid only for prompt lookup pipeline. Add `"prom
 - prompt
 - prompt_cache_key
 - prompt_cache_retention
-- service_tier
 - safety_identifier
 - user
 

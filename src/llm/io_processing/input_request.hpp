@@ -15,6 +15,7 @@
 //*****************************************************************************
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -86,6 +87,10 @@ struct StoppingOptions {
 };
 
 struct TokenGenerationOptions {
+    bool cacheRetentionSet = false;
+    std::optional<std::chrono::milliseconds> cacheRetentionTtl;
+    std::string cacheRetentionScope;
+    int64_t cacheRetentionPriority = 0;
     SamplingOptions sampling;
     DecodingOptions decoding;
     StoppingOptions stopping;

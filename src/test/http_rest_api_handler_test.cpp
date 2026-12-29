@@ -857,23 +857,22 @@ TEST_F(ConfigStatus, isAuthorized) {
     auto fs = std::make_shared<ovms::LocalFileSystem>();
     fs->readTextFile(getGenericFullPathForSrcTest("/ovms/src/test/configs/config_cpu_dummy.json"), &contents);
     TestHelper1 t(*this, contents.c_str());
-    auto handler = ovms::HttpRestApiHandler(ovmsServer, 10);
-    std::unordered_map<std::string, std::string> headers = {{"X-Api-Key", "12345"},
-        {"Content-Type", "application/json"},
-        {"Authorization", "ABC"}};
-    EXPECT_FALSE(handler.isAuthorized(headers, "wrong_key"));
-    headers = {{"X-Api-Key", "12345"},
-        {"Content-Type", "application/json"},
-        {"Authorization", "Bearer ABC"}};
-    EXPECT_TRUE(handler.isAuthorized(headers, "ABC"));
+    auto handler = ovms::HttpRestApiHandler(ovmsServer, 10, "ABC", "DEF");
 
-    headers = {{"x-api-key", "12345"},
-        {"content-type", "application/json"},
-        {"authoriZation", "Bearer ABC123"}};
-    EXPECT_TRUE(handler.isAuthorized(headers, "ABC123"));
+    std::unordered_map<std::string, std::string> headers = {{"Authorization", "Bearer WRONG"}};
+    EXPECT_FALSE(handler.isAuthorized(headers, false));
+    EXPECT_FALSE(handler.isAuthorized(headers, true));
+
+    headers = {{"Authorization", "Bearer ABC"}};
+    EXPECT_TRUE(handler.isAuthorized(headers, false));
+    EXPECT_FALSE(handler.isAuthorized(headers, true));
+
+    headers = {{"authoriZation", "Bearer DEF"}};
+    EXPECT_TRUE(handler.isAuthorized(headers, false));
+    EXPECT_TRUE(handler.isAuthorized(headers, true));
 
     headers = {};
-    EXPECT_FALSE(handler.isAuthorized(headers, "any_key"));
+    EXPECT_FALSE(handler.isAuthorized(headers, false));
     headers = {{"X-CustomHeader", "12345"}};
-    EXPECT_FALSE(handler.isAuthorized(headers, "any_key"));
+    EXPECT_FALSE(handler.isAuthorized(headers, false));
 }

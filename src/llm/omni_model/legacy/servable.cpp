@@ -109,6 +109,9 @@ absl::Status OmniModelLegacyServable::parseRequest(std::shared_ptr<GenAiServable
         SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Failed to parse request: {}", status.message());
         return status;
     }
+    if (executionContext->apiHandler->getRequest().executionPlan.has_value()) {
+        return absl::InvalidArgumentError("execution_plan requires continuous batching with prefix caching enabled");
+    }
 
     const auto textGenerationHandler = std::static_pointer_cast<OpenAITextGenerationHandler>(omniExecutionContext->apiHandler);
     auto requestResult = textGenerationHandler->extractRequest();

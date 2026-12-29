@@ -28,6 +28,8 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <fmt/ranges.h>
@@ -3240,6 +3242,20 @@ static uint64_t extractUsageField(const std::string& response, const std::string
         return std::numeric_limits<uint64_t>::max();
     }
     return std::stoull(match[1].str());
+}
+
+TEST_F(LLMPrefixCachingHttpTest, ChatExecutionPlanRetentionLifecycle) {
+    const std::string content = prefixCachingPrompt();
+    for (const char* hint : {
+             R"({"object_class":"kv_prefix","action":"pin","priority":3,"ttl_ms":60000})",
+             R"({"object_class":"kv_prefix","action":"retain","priority":2,"ttl_ms":60000})",
+             R"({"object_class":"kv_prefix","action":"evict","priority":0,"ttl_ms":0})"}) {
+        SCOPED_TRACE(hint);
+        const std::string request = R"({"model":"lm_cb_prefix_caching","max_tokens":5,"ignore_eos":true,"messages":[{"role":"user","content":")" +
+                                    content + R"("}],"execution_plan":{"plan_id":"lifecycle-agent","idempotency_key":"key-1","placement_hints":[)" + hint + "]}}";
+        response.clear();
+        ASSERT_EQ(handler->dispatchToProcessor(endpointChatCompletions, request, &response, comp, responseComponents, writer, multiPartParser), ovms::StatusCode::OK) << response;
+    }
 }
 
 TEST_F(LLMPrefixCachingHttpTest, unaryChatCompletionsReportsPrefixCacheHit) {
@@ -6925,6 +6941,50 @@ TEST(BaseGenerationConfigBuilderTest, TopKNotChangedWhenSamplingDisabled) {
     request.sampling.temperature = 0.0f;  // greedy decoding, do_sample = false
     builder.applyGenerationOptions(request);
     EXPECT_EQ(builder.getConfig().top_k, std::numeric_limits<size_t>::max());
+}
+
+template <typename Config, typename = void>
+struct TestHasCacheRetention : std::false_type {};
+
+template <typename Config>
+struct TestHasCacheRetention<Config, std::void_t<decltype(std::declval<Config&>().cache_retention)>> : std::true_type {};
+
+template <typename Config>
+void testPromptCacheOptions() {
+    Config baseConfig;
+    if constexpr (!TestHasCacheRetention<Config>::value) {
+        BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
+        OpenAIRequest request;
+        request.promptCacheOptions = PromptCacheOptions{};
+        EXPECT_THROW(builder.applyGenerationOptions(request.toTokenGenerationOptions()), std::invalid_argument);
+    } else {
+        for (const int64_t retentionPriority : {int64_t{-7}, int64_t{0}, int64_t{5}}) {
+            BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
+            OpenAIRequest request;
+            request.promptCacheOptions = PromptCacheOptions{std::chrono::minutes(30), "agent-1", retentionPriority};
+            builder.applyGenerationOptions(request.toTokenGenerationOptions());
+            const Config& config = builder.getConfig();
+            ASSERT_TRUE(config.cache_retention.has_value());
+            EXPECT_EQ(config.cache_retention->priority, retentionPriority);
+            EXPECT_EQ(config.cache_retention->scope, "agent-1");
+            ASSERT_TRUE(config.cache_retention->ttl.has_value());
+            EXPECT_EQ(config.cache_retention->ttl.value(), std::chrono::minutes(30));
+        }
+
+        BaseGenerationConfigBuilder builder{baseConfig, /*enableToolGuidedGeneration=*/false, DecodingMethod::STANDARD};
+        OpenAIRequest request;
+        request.promptCacheOptions = PromptCacheOptions{};
+        builder.applyGenerationOptions(request.toTokenGenerationOptions());
+        const Config& config = builder.getConfig();
+        ASSERT_TRUE(config.cache_retention.has_value());
+        EXPECT_EQ(config.cache_retention->priority, 0);
+        EXPECT_TRUE(config.cache_retention->scope.empty());
+        EXPECT_FALSE(config.cache_retention->ttl.has_value());
+    }
+}
+
+TEST(BaseGenerationConfigBuilderTest, PromptCacheOptionsMapsToGenAiRetentionConfig) {
+    testPromptCacheOptions<ov::genai::GenerationConfig>();
 }
 
 TEST(BaseGenerationConfigBuilderTest, SeedRandomizedWhenOmittedDuringSampling) {

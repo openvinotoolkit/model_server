@@ -19,6 +19,7 @@
 #include <random>
 #include <string>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 #include <openvino/genai/generation_config.hpp>
 #include "src/port/rapidjson_document.hpp"
@@ -308,9 +309,44 @@ void BaseGenerationConfigBuilder::applyResponseFormatGuidance(const Conversation
     setStructuralTagsConfig(answerFormat);
 }
 
+namespace {
+template <typename T, typename = void>
+struct HasCacheRetention : std::false_type {};
+
+template <typename T>
+struct HasCacheRetention<T, std::void_t<decltype(std::declval<T&>().cache_retention)>> : std::true_type {};
+
+template <typename Config>
+void applyCacheRetentionImpl(Config&, const TokenGenerationOptions&, std::false_type) {
+    throw std::invalid_argument("Cache retention is not supported by this GenAI build");
+}
+
+template <typename Config>
+void applyCacheRetentionImpl(Config& config, const TokenGenerationOptions& requestOptions, std::true_type) {
+    typename decltype(config.cache_retention)::value_type cacheRetention;
+    cacheRetention.priority = requestOptions.cacheRetentionPriority;
+    cacheRetention.ttl = requestOptions.cacheRetentionTtl;
+    cacheRetention.scope = requestOptions.cacheRetentionScope;
+    config.cache_retention = cacheRetention;
+    if (llm_calculator_logger->should_log(spdlog::level::debug)) {
+        SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Generation config cache retention: scope='{}', priority={}, ttl_ms={}",
+            cacheRetention.scope, cacheRetention.priority,
+            cacheRetention.ttl.has_value() ? std::to_string(cacheRetention.ttl->count()) : "unset");
+    }
+}
+
+template <typename Config>
+void applyCacheRetention(Config& config, const TokenGenerationOptions& requestOptions) {
+    if (!requestOptions.cacheRetentionSet)
+        return;
+    applyCacheRetentionImpl(config, requestOptions, HasCacheRetention<Config>{});
+}
+}  // namespace
+
 void BaseGenerationConfigBuilder::applyGenerationOptions(const TokenGenerationOptions& requestOptions, bool echo) {
     // Generic
     config.apply_chat_template = false;  // template is applied on the serving side
+    applyCacheRetention(config, requestOptions);
     if (requestOptions.stopping.maxTokens.has_value())
         config.max_new_tokens = requestOptions.stopping.maxTokens.value();
     if (requestOptions.maxModelLength.has_value())

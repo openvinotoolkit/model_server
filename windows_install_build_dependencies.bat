@@ -271,11 +271,10 @@ IF /I EXIST %BAZEL_SHORT_PATH%\openvino (
 )
 
 echo [INFO] Using OpenVINO source from %OV_REPO%
-IF /I EXIST %BAZEL_SHORT_PATH%\openvino_src (
-    rmdir /S /Q %BAZEL_SHORT_PATH%\openvino_src
+IF /I NOT EXIST %BAZEL_SHORT_PATH%\openvino_src (
+    git clone https://github.com/%OV_REPO%.git %BAZEL_SHORT_PATH%\openvino_src
+    if !errorlevel! neq 0 exit /b !errorlevel!
 )
-
-git clone https://github.com/%OV_REPO%.git %BAZEL_SHORT_PATH%\openvino_src
 
 set "BACK_CWD=%cd%"
 cd %BAZEL_SHORT_PATH%\openvino_src

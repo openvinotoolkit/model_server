@@ -17,6 +17,8 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "../../../logging.hpp"
@@ -42,6 +44,37 @@
 namespace ovms {
 
 namespace {
+
+template <typename Pipeline, typename Config, typename = void>
+struct HasCacheRetentionLifecycle : std::false_type {};
+
+template <typename Pipeline, typename Config>
+struct HasCacheRetentionLifecycle<Pipeline, Config, std::void_t<decltype(std::declval<Pipeline&>().get_prefix_cache().release_retention(std::declval<const std::string&>())), decltype(std::declval<Pipeline&>().get_prefix_cache().update_retention(*std::declval<Config&>().cache_retention))>> : std::true_type {};
+
+template <typename Pipeline, typename Config>
+absl::Status applyExecutionPlanImpl(Pipeline&, const Config&, const ExecutionPlan&, std::false_type) {
+    return absl::InvalidArgumentError("Cache retention is not supported by this GenAI build");
+}
+
+template <typename Pipeline, typename Config>
+absl::Status applyExecutionPlanImpl(Pipeline& pipeline, const Config& config, const ExecutionPlan& plan, std::true_type) {
+    if (plan.action == ExecutionPlanAction::EVICT) {
+        pipeline.get_prefix_cache().release_retention(plan.planId);
+        SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Released prefix cache retention for plan '{}'", plan.planId);
+    } else if (plan.action == ExecutionPlanAction::RETAIN) {
+        if (!config.cache_retention.has_value()) {
+            return absl::InternalError("Execution plan cache retention was not configured");
+        }
+        pipeline.get_prefix_cache().update_retention(*config.cache_retention);
+        SPDLOG_LOGGER_DEBUG(llm_calculator_logger, "Updated prefix cache retention for plan '{}'", plan.planId);
+    }
+    return absl::OkStatus();
+}
+
+template <typename Pipeline, typename Config>
+absl::Status applyExecutionPlan(Pipeline& pipeline, const Config& config, const ExecutionPlan& plan) {
+    return applyExecutionPlanImpl(pipeline, config, plan, HasCacheRetentionLifecycle<Pipeline, const Config>{});
+}
 
 RequestMetricsSnapshot makeRequestMetricsSnapshot(ov::genai::PerfMetrics& perfMetrics) {
     const double ttftMilliseconds = perfMetrics.get_ttft().mean;
@@ -139,6 +172,20 @@ absl::Status ContinuousBatchingServable::scheduleExecution(std::shared_ptr<GenAi
     auto cbExecutionContext = std::static_pointer_cast<ContinuousBatchingServableExecutionContext>(executionContext);
     if (cbExecutionContext->payload.client->isDisconnected()) {
         return absl::CancelledError();
+    }
+
+    const auto& request = cbExecutionContext->apiHandler->getRequest();
+    if (request.executionPlan.has_value()) {
+        const auto& plan = *request.executionPlan;
+        try {
+            auto status = applyExecutionPlan(*properties->pipeline, cbExecutionContext->pipelineInput.generationConfig, plan);
+            if (!status.ok()) {
+                return status;
+            }
+        } catch (const std::exception& exception) {
+            SPDLOG_LOGGER_ERROR(llm_calculator_logger, "Failed to apply execution plan: {}", exception.what());
+            return absl::InternalError("Failed to apply execution plan cache retention");
+        }
     }
 
     auto status = addRequestToPipeline(cbExecutionContext);
