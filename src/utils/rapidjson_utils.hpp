@@ -22,6 +22,7 @@
 
 namespace ovms {
 std::string documentToString(const rapidjson::Document& doc);
+std::string valueToString(const rapidjson::Value& value);
 void addJsonOrStringMember(rapidjson::Value& obj, const char* key, const std::string& value, rapidjson::Document::AllocatorType& alloc);
 
 // Default maximum nesting depth allowed for incoming JSON request bodies.
