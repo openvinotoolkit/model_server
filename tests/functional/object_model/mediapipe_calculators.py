@@ -678,6 +678,10 @@ class HttpLLMCalculator(LLMCalculator):
         if max_num_batched_tokens_value is not None:
             max_num_batched_tokens_str = f"max_num_batched_tokens: {max_num_batched_tokens_value}"
 
+        max_num_seqs_str = ""
+        if self.model.max_num_seqs is not None:
+            max_num_seqs_str = f"max_num_seqs: {self.model.max_num_seqs}"
+
         enable_prefix_caching_str = ""
         if enable_prefix_caching_config:
             enable_prefix_caching_str = "enable_prefix_caching: true"
@@ -709,6 +713,7 @@ node: {{
             {pipeline_type_str}
             {tool_guided_str}
             {max_num_batched_tokens_str}
+            {max_num_seqs_str}
             {enable_prefix_caching_str}
         }}
     }}
