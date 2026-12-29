@@ -456,6 +456,19 @@ ovms_cc_library(
 )
 
 ovms_cc_library(
+    name = "io_processing_qwen4_parser",
+    hdrs = [
+        "io_processing/qwen4/qwen4_tool_parser.hpp",
+        "io_processing/qwen4/qwen4_reasoning_parser.hpp",
+    ],
+    deps = [
+        ":io_processing_qwen3coder_tool_parser",
+        ":io_processing_qwen3_reasoning_parser",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+ovms_cc_library(
     name = "io_processing_lfm2_tool_parser",
     hdrs = ["io_processing/lfm2/lfm2_tool_parser.hpp"],
     srcs = ["io_processing/lfm2/lfm2_tool_parser.cpp"],
@@ -685,6 +698,7 @@ ovms_cc_library( # TODO split further so we don't have to recompile everything w
         ":io_processing_model_generation_context",
         ":io_processing_parser_config_validation",
         ":io_processing_qwen3coder_tool_parser",
+        ":io_processing_qwen4_parser",
         ":io_processing_lfm2_tool_parser",
         ":io_processing_gemma4_tool_parser",
         ":io_processing_minicpm5_tool_parser",

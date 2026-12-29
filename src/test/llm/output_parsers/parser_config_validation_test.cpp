@@ -52,11 +52,12 @@ protected:
 TEST_F(ParserConfigValidationTest, RegistryHasExpectedToolParsers) {
     const auto& names = getSupportedToolParserNames();
     for (const auto& expected : {"llama3", "hermes3", "phi4", "mistral", "gptoss",
-             "qwen3coder", "devstral", "lfm2", "gemma4", "onyx"}) {
+             "qwen3coder", "qwen4", "devstral", "lfm2", "gemma4", "onyx"}) {
         EXPECT_NE(std::find(names.begin(), names.end(), expected), names.end())
             << "Expected tool parser '" << expected << "' missing from registry";
     }
     EXPECT_TRUE(isSupportedToolParserName("hermes3"));
+    EXPECT_TRUE(isSupportedToolParserName("qwen4"));
     EXPECT_FALSE(isSupportedToolParserName("nonexistent"));
     EXPECT_FALSE(isSupportedToolParserName(""));
 }
@@ -73,11 +74,12 @@ TEST_F(ParserConfigValidationTest, NoneIsAcceptedAsDisabledParser) {
 
 TEST_F(ParserConfigValidationTest, RegistryHasExpectedReasoningParsers) {
     const auto& names = getSupportedReasoningParserNames();
-    for (const auto& expected : {"qwen3", "gemma4", "gptoss", "lfm2", "onyx", "devstral"}) {
+    for (const auto& expected : {"qwen3", "qwen4", "gemma4", "gptoss", "lfm2", "onyx", "devstral"}) {
         EXPECT_NE(std::find(names.begin(), names.end(), expected), names.end())
             << "Expected reasoning parser '" << expected << "' missing from registry";
     }
     EXPECT_TRUE(isSupportedReasoningParserName("qwen3"));
+    EXPECT_TRUE(isSupportedReasoningParserName("qwen4"));
     EXPECT_FALSE(isSupportedReasoningParserName("nonexistent"));
     EXPECT_FALSE(isSupportedReasoningParserName(""));
 }

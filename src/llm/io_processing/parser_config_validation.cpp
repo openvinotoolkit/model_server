@@ -29,6 +29,7 @@ const std::vector<std::string>& getSupportedToolParserNames() {
         "mistral",
         "gptoss",
         "qwen3coder",
+        "qwen4",
         "devstral",
         "lfm2",
         "gemma4",
@@ -41,6 +42,7 @@ const std::vector<std::string>& getSupportedToolParserNames() {
 const std::vector<std::string>& getSupportedReasoningParserNames() {
     static const std::vector<std::string> names = {
         "qwen3",
+        "qwen4",
         "gemma4",
         "gptoss",
         "onyx",

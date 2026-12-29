@@ -54,15 +54,20 @@ ChatTemplateAnalysisResult ChatTemplateAnalyzer::analyze(const std::string& temp
         return result;
     }
 
-    // Qwen3-Coder detection — uses <parameter= XML style
+    // Qwen3-Coder / Qwen4 detection — uses <parameter= XML style
     if (contains(templateSource, "<parameter=") && contains(templateSource, "</parameter>") && contains(templateSource, "<function=")) {
-        result.detectedToolParser = "qwen3coder";
+        if (contains(templateSource, "Reasoning effort is set to") && contains(templateSource, "effort == 'off'")) {
+            result.detectedToolParser = "qwen4";
+            result.detectedReasoningParser = "qwen4";
+        } else {
+            result.detectedToolParser = "qwen3coder";
+            // Check for reasoning support (think tags)
+            if (contains(templateSource, "<think>") || contains(templateSource, "</think>")) {
+                result.detectedReasoningParser = "qwen3";
+            }
+        }
         result.caps.supportsToolCalls = true;
         result.caps.supportsResponseFieldInToolDefinition = true;
-        // Check for reasoning support (think tags)
-        if (contains(templateSource, "<think>") || contains(templateSource, "</think>")) {
-            result.detectedReasoningParser = "qwen3";
-        }
         return result;
     }
 

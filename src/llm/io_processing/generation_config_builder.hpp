@@ -59,7 +59,7 @@ public:
             builder_impl = std::make_unique<Phi4GenerationConfigBuilder>(baseConfig, enableToolGuidedGeneration, decodingMethod);
         } else if (toolParserName == "devstral") {
             builder_impl = std::make_unique<DevstralGenerationConfigBuilder>(baseConfig, enableToolGuidedGeneration, decodingMethod);
-        } else if (toolParserName == "qwen3coder") {
+        } else if (toolParserName == "qwen3coder" || toolParserName == "qwen4") {
             builder_impl = std::make_unique<Qwen3CoderGenerationConfigBuilder>(baseConfig, enableToolGuidedGeneration, decodingMethod);
         } else if (toolParserName == "mistral") {
             builder_impl = std::make_unique<MistralGenerationConfigBuilder>(baseConfig, enableToolGuidedGeneration, decodingMethod);
