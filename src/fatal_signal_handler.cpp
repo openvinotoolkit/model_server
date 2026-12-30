@@ -91,11 +91,11 @@ void onFatalSignal(int signum) {
 }
 
 void installHandlerIfDefault(int signum) {
-    struct sigaction previous {};
+    struct sigaction previous{};
     if (sigaction(signum, nullptr, &previous) != 0 || previous.sa_handler != SIG_DFL) {
         return;
     }
-    struct sigaction action {};
+    struct sigaction action{};
     action.sa_handler = onFatalSignal;
     sigemptyset(&action.sa_mask);
     action.sa_flags = SA_RESETHAND;

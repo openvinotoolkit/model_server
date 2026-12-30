@@ -40,7 +40,9 @@ TEST(FatalSignalHandlerDeathTest, ReportsServableBeingLoadedAndKeepsSignal) {
 
 TEST(FatalSignalHandler, OnlyServablesStillLoadingAreReported) {
     ovms::ServableLoadingScope loading("graph", "qwen", "/models/qwen");
-    { ovms::ServableLoadingScope finished("model", "dummy", "/models/dummy/1"); }
+    {
+        ovms::ServableLoadingScope finished("model", "dummy", "/models/dummy/1");
+    }
     testing::internal::CaptureStderr();
     ovms::writeFatalErrorContext();
     const std::string output = testing::internal::GetCapturedStderr();
