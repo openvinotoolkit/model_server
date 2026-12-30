@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "src/execution_context.hpp"
+#include "src/fatal_signal_handler.hpp"
 #include "src/graph_metadata.hpp"
 #include "../config.hpp"
 #include "../llm/llm_calculators_plugin_loader.hpp"
@@ -808,6 +809,7 @@ void MediapipeGraphDefinition::unloadComponentsAfterPendingExecutorsAreCreated()
 
 Status MediapipeGraphDefinition::initializeNodes() {
     SPDLOG_INFO("MediapipeGraphDefinition initializing graph nodes");
+    ServableLoadingScope loadingScope("graph", getName(), mgconfig.getGraphPath());
     bool success = false;
     struct CleanupGuard {
         GraphSidePackets& maps;

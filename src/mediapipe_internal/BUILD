@@ -263,6 +263,7 @@ ovms_cc_library(
         "//src/llm:llm_calculators_plugin_loader",
         "//src:libovms_version",
         "//src:libovms_execution_context",
+        "//src:libovms_fatal_signal_handler",
         "//src:libovmstimer",
         "//src:libovms_time_utils",
         "//src:libovmsprofiler",

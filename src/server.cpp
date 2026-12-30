@@ -56,6 +56,7 @@
 #include "cli_parser.hpp"
 #include "config.hpp"
 #include "curl_global_initializer.hpp"
+#include "fatal_signal_handler.hpp"
 #include "grpcservermodule.hpp"
 #include "http_server.hpp"
 #include "httpservermodule.hpp"
@@ -176,6 +177,7 @@ static void onIllegal(int status) {
     int ret = _write(_fileno(stderr), msg, sizeof(msg) - 1);
 #endif
     (void)ret;
+    writeFatalErrorContext();
     // Exit code 128+N is the standard shell convention for signal-terminated
     // processes (bash, dash, Docker, Kubernetes all follow this).
     // For SIGILL(4) this gives exit code 132.
@@ -598,6 +600,7 @@ std::variant<std::pair<ServerSettingsImpl, ModelsSettingsImpl>, std::pair<int, s
 int Server::startServerFromSettings(ServerSettingsImpl& serverSettings, ModelsSettingsImpl& modelsSettings) {
     OvmsExitGuard exitStatusGuard(*this);
     installSignalHandlers();
+    installFatalSignalHandlers();
     int result = OVMS_EX_OK;
 
     try {

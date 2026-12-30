@@ -45,4 +45,6 @@ tmp/
 models
 genhtml
 .github/skills/
+.github/agents/
+.github/prompts/
 nohup.out

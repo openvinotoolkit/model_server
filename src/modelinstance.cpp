@@ -48,6 +48,7 @@
 #include "customloaderinterface.hpp"
 #include "customloaders.hpp"
 #include "executingstreamidguard.hpp"
+#include "fatal_signal_handler.hpp"
 #include "filesystem/filesystem.hpp"
 #include "layout.hpp"
 #include "layout_configuration.hpp"
@@ -1256,6 +1257,7 @@ Status ModelInstance::loadModelImpl(const ModelConfig& config, const DynamicMode
         this->status.setLoading(ModelVersionStatusErrorCode::UNKNOWN);
         return status;
     }
+    ServableLoadingScope loadingScope("model", config.getName(), this->path);
     try {
         status = setCacheOptions(this->config);
         if (!status.ok()) {
