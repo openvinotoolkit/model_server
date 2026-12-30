@@ -514,11 +514,20 @@ private:
 // are deep-copied into a JsonContainer.
 class ChatHistorySink {
 public:
-    ChatHistorySink(ov::genai::ChatHistory& chatHistory, std::optional<uint32_t> videoMaxFrames) :
+    ChatHistorySink(ov::genai::ChatHistory& chatHistory, std::optional<uint32_t> videoMaxFrames, bool startsWithInstructions) :
         chatHistory(chatHistory),
-        videoMaxFrames(videoMaxFrames) {
+        videoMaxFrames(videoMaxFrames),
+        startsWithInstructions(startsWithInstructions) {
         scratchDoc.SetObject();
         currentContentArray.SetArray();
+        if (startsWithInstructions)
+            instructionsText = chatHistory.last()["content"].get_string();
+    }
+
+    // Call once after all input items have been emitted.
+    void finish() {
+        if (startsWithInstructions && chatHistory[0]["content"].is_string())
+            chatHistory[0]["content"] = instructionsText;
     }
 
     absl::Status extractContent(const rapidjson::Value::ConstObject& itemObj,
@@ -628,6 +637,10 @@ public:
     }
 
     void emitMessage(const std::string& role, const std::string& contentText, const std::string& reasoning) {
+        if (startsWithInstructions && (role == "system" || role == "developer") && chatHistory.size() == 1) {
+            appendToInstructions(contentText);
+            return;
+        }
         chatHistory.push_back({});
         chatHistory.last()["role"] = role;
         setLastMessageContent(contentText);
@@ -680,6 +693,33 @@ public:
     }
 
 private:
+    // Some chat templates reject a second system message (e.g. Qwen3.5) or read only the
+    // first system/developer one (e.g. gpt-oss), so system and developer messages that
+    // open the input are merged into the one created from instructions. Text is collected in
+    // instructionsText and stored by finish(), so it is not copied again for every message.
+    void appendToInstructions(const std::string& contentText) {
+        auto message = chatHistory.last();
+        if (message["content"].is_string()) {
+            if (!hasCurrentContentArray) {
+                instructionsText.append("\n\n").append(contentText);
+                return;
+            }
+            message["content"] = ov::genai::JsonContainer::array();
+            message["content"].push_back(makeTextPart(instructionsText));
+        }
+        if (!hasCurrentContentArray) {
+            message["content"].push_back(makeTextPart(contentText));
+            return;
+        }
+        for (const auto& entry : currentContentArray.GetArray())
+            message["content"].push_back(rapidJsonValueToJsonContainer(entry));
+        hasCurrentContentArray = false;
+    }
+
+    static ov::genai::JsonContainer makeTextPart(const std::string& text) {
+        return ov::genai::JsonContainer({{"type", "text"}, {"text", text}});
+    }
+
     void setLastMessageContent(const std::string& contentText) {
         if (hasCurrentContentArray) {
             chatHistory.last()["content"] = rapidJsonValueToJsonContainer(currentContentArray);
@@ -788,6 +828,8 @@ private:
 
     ov::genai::ChatHistory& chatHistory;
     std::optional<uint32_t> videoMaxFrames;
+    bool startsWithInstructions;
+    std::string instructionsText;
     rapidjson::Document scratchDoc;
     rapidjson::Value currentContentArray{rapidjson::kArrayType};
     bool hasCurrentContentArray = false;
@@ -810,16 +852,18 @@ absl::Status OpenAIResponsesHandler::parseInput(std::optional<std::string> allow
         return absl::InvalidArgumentError("input missing in request");
     }
 
-    // instructions: string; optional. Inserted as a system message ahead of the input, as OpenAI does.
+    // instructions: string; optional. Sent as a system message ahead of the input.
     auto instructionsIt = doc.FindMember("instructions");
     if (instructionsIt != doc.MemberEnd() && !instructionsIt->value.IsNull()) {
         if (!instructionsIt->value.IsString()) {
             return absl::InvalidArgumentError("instructions is not a string");
         }
         instructions = std::string(instructionsIt->value.GetString(), instructionsIt->value.GetStringLength());
-        request.chatHistory.push_back({});
-        request.chatHistory.last()["role"] = "system";
-        request.chatHistory.last()["content"] = instructions.value();
+        if (!instructions->empty()) {
+            request.chatHistory.push_back({});
+            request.chatHistory.last()["role"] = "system";
+            request.chatHistory.last()["content"] = instructions.value();
+        }
     }
 
     if (inputIt->value.IsString()) {
@@ -835,12 +879,13 @@ absl::Status OpenAIResponsesHandler::parseInput(std::optional<std::string> allow
         if (inputIt->value.GetArray().Size() == 0) {
             return absl::InvalidArgumentError("input array must not be empty");
         }
-        ChatHistorySink sink(request.chatHistory, this->videoMaxFrames);
+        ChatHistorySink sink(request.chatHistory, this->videoMaxFrames, !request.chatHistory.empty());
         ResponsesInputBuilder<ChatHistorySink> builder(sink);
         auto status = builder.build(inputIt->value);
         if (!status.ok()) {
             return status;
         }
+        sink.finish();
     } else {
         return absl::InvalidArgumentError("input is not a string or array");
     }
