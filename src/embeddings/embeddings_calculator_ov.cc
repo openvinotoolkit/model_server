@@ -197,8 +197,11 @@ public:
                 if (!batchSizeCheckStatus.ok()) {
                     return batchSizeCheckStatus;
                 }
-                if (cc->Options<EmbeddingsCalculatorOVOptions>().truncate() && params.find("max_length") == params.end()) {
-                    params["max_length"] = maxContextLength;
+                if (cc->Options<EmbeddingsCalculatorOVOptions>().truncate()) {
+                    if (params.find("max_length") == params.end()) {
+                        params["max_length"] = maxContextLength;
+                    }
+                    params["truncation"] = true;
                 }
                 if (embeddings_session->isStatic()) {
                     params["pad_to_max_length"] = true;
