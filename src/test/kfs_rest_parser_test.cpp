@@ -639,8 +639,8 @@ TEST_F(KFSRestParserTest, parseValidRequestWithMultipleOutputs) {
         }
     ],
     "outputs" : [
-        { "name" : "output0" },
-        { "name" : "output1" }
+        { "name" : "output0", "parameters" : { "binary_data" : true } },
+        { "name" : "output1", "parameters" : { "binary_data" : false } }
     ]
     })";
     auto status = parser.parse(request.c_str());
@@ -650,6 +650,18 @@ TEST_F(KFSRestParserTest, parseValidRequestWithMultipleOutputs) {
     ASSERT_EQ(proto.outputs_size(), 2);
     ASSERT_EQ(proto.outputs()[0].name(), "output0");
     ASSERT_EQ(proto.outputs()[1].name(), "output1");
+
+    const auto& firstOutputParameters = proto.outputs()[0].parameters();
+    auto firstBinaryData = firstOutputParameters.find("binary_data");
+    ASSERT_NE(firstBinaryData, firstOutputParameters.end());
+    EXPECT_EQ(firstBinaryData->second.parameter_choice_case(), inference::InferParameter::ParameterChoiceCase::kBoolParam);
+    EXPECT_TRUE(firstBinaryData->second.bool_param());
+
+    const auto& secondOutputParameters = proto.outputs()[1].parameters();
+    auto secondBinaryData = secondOutputParameters.find("binary_data");
+    ASSERT_NE(secondBinaryData, secondOutputParameters.end());
+    EXPECT_EQ(secondBinaryData->second.parameter_choice_case(), inference::InferParameter::ParameterChoiceCase::kBoolParam);
+    EXPECT_FALSE(secondBinaryData->second.bool_param());
 }
 
 TEST_F(KFSRestParserTest, parseValidRequestWithStringOutputParameter) {
