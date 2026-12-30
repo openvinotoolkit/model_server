@@ -20,6 +20,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -7206,4 +7207,213 @@ TEST_F(HttpOpenAIHandlerParsingTest, ParsingModalitiesWorksForResponsesEndpoint)
     EXPECT_TRUE(apiHandler->getRequest().textOutputRequested);
     EXPECT_EQ(apiHandler->getRequest().audioVoice, "f245");
     EXPECT_EQ(apiHandler->getRequest().audioFormat, ovms::OpenAIRequest::AudioFormat::PCM16);
+}
+
+// --- instructions ---
+
+TEST_F(HttpOpenAIHandlerParsingTest, ResponsesInstructionsWithStringInputBecomeLeadingSystemMessage) {
+    expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
+        R"({
+            "model": "llama",
+            "instructions": "Answer in one word.",
+            "input": "What is the capital of France?"
+        })",
+        R"({
+            "messages": [
+                {"role":"system","content":"Answer in one word."},
+                {"role":"user","content":"What is the capital of France?"}
+            ]
+        })");
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ResponsesInstructionsMergeWithLeadingSystemMessageFromInput) {
+    expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
+        R"({
+            "model": "llama",
+            "instructions": "Answer in one word.",
+            "input": [
+                {"role": "system", "content": "You are helpful."},
+                {"role": "user", "content": "What is the capital of France?"}
+            ]
+        })",
+        R"({
+            "messages": [
+                {"role":"system","content":"Answer in one word.\n\nYou are helpful."},
+                {"role":"user","content":"What is the capital of France?"}
+            ]
+        })");
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ResponsesInstructionsMergeWithLeadingDeveloperMessageFromInput) {
+    expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
+        R"({
+            "model": "llama",
+            "instructions": "Answer in one word.",
+            "input": [
+                {"role": "developer", "content": "You are helpful."},
+                {"role": "user", "content": "What is the capital of France?"}
+            ]
+        })",
+        R"({
+            "messages": [
+                {"role":"system","content":"Answer in one word.\n\nYou are helpful."},
+                {"role":"user","content":"What is the capital of France?"}
+            ]
+        })");
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ResponsesInstructionsMergeWithLeadingSystemMessageContentArray) {
+    expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
+        R"({
+            "model": "llama",
+            "instructions": "Answer in one word.",
+            "input": [
+                {"role": "system", "content": [{"type": "input_text", "text": "You are helpful."}]},
+                {"role": "user", "content": "What is the capital of France?"}
+            ]
+        })",
+        R"({
+            "messages": [
+                {"role":"system","content":[
+                    {"type":"text","text":"Answer in one word."},
+                    {"type":"text","text":"You are helpful."}
+                ]},
+                {"role":"user","content":"What is the capital of France?"}
+            ]
+        })");
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ResponsesInstructionsMergeWithSeveralLeadingMessages) {
+    const std::string textFirst = R"({"role": "system", "content": "First."})";
+    const std::string textSecond = R"({"role": "developer", "content": "Second."})";
+    const std::string arrayFirst = R"({"role": "system", "content": [{"type": "input_text", "text": "First."}]})";
+    const std::string arraySecond = R"({"role": "developer", "content": [{"type": "input_text", "text": "Second."}]})";
+    const std::vector<std::tuple<std::string, std::string, std::string>> cases = {
+        {textFirst, textSecond, R"("Instructions.\n\nFirst.\n\nSecond.")"},
+        {textFirst, arraySecond, R"([{"type":"text","text":"Instructions.\n\nFirst."},{"type":"text","text":"Second."}])"},
+        {arrayFirst, textSecond, R"([{"type":"text","text":"Instructions."},{"type":"text","text":"First."},{"type":"text","text":"Second."}])"},
+        {arrayFirst, arraySecond, R"([{"type":"text","text":"Instructions."},{"type":"text","text":"First."},{"type":"text","text":"Second."}])"},
+    };
+    for (const auto& [first, second, expectedContent] : cases) {
+        SCOPED_TRACE(first + second);
+        expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
+            R"({"model": "llama", "instructions": "Instructions.", "input": [)" + first + "," + second + R"(,{"role": "user", "content": "hi"}]})",
+            R"({"messages": [{"role":"system","content":)" + expectedContent + R"(},{"role":"user","content":"hi"}]})");
+    }
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ResponsesInstructionsDoNotMergeWithLaterSystemMessage) {
+    expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
+        R"({
+            "model": "llama",
+            "instructions": "Answer in one word.",
+            "input": [
+                {"role": "user", "content": "hi"},
+                {"role": "system", "content": "You are helpful."}
+            ]
+        })",
+        R"({
+            "messages": [
+                {"role":"system","content":"Answer in one word."},
+                {"role":"user","content":"hi"},
+                {"role":"system","content":"You are helpful."}
+            ]
+        })");
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ResponsesEmptyInstructionsAddNoMessage) {
+    expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
+        R"({
+            "model": "llama",
+            "instructions": "",
+            "input": [
+                {"role": "system", "content": "You are helpful."},
+                {"role": "user", "content": "hi"}
+            ]
+        })",
+        R"({
+            "messages": [
+                {"role":"system","content":"You are helpful."},
+                {"role":"user","content":"hi"}
+            ]
+        })");
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ResponsesInstructionsRenderWithTemplateRejectingLaterSystemMessages) {
+    // Same check as in the Qwen3.5 chat template.
+    const std::string chatTemplate =
+        "{%- for message in messages %}"
+        "{%- if message.role == 'system' and not loop.first %}"
+        "{{- raise_exception('System message must be at the beginning.') }}"
+        "{%- endif %}"
+        "{{- '[' + message.role + ']' + message.content }}"
+        "{%- endfor %}";
+    auto apiHandler = parseResponses(doc, *tokenizer, R"({
+        "model": "llama",
+        "instructions": "Answer in one word.",
+        "input": [
+            {"role": "system", "content": "You are helpful."},
+            {"role": "user", "content": "hi"}
+        ]
+    })");
+    ASSERT_NE(apiHandler, nullptr);
+    std::string prompt;
+    ASSERT_NO_THROW(prompt = tokenizer->apply_chat_template(apiHandler->getChatHistory(), false, chatTemplate));
+    EXPECT_EQ(prompt, "[system]Answer in one word.\n\nYou are helpful.[user]hi");
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ResponsesNullInstructionsAddNoMessage) {
+    expectResponsesEquivalentToChatCompletions(doc, *tokenizer,
+        R"({
+            "model": "llama",
+            "instructions": null,
+            "input": "hi"
+        })",
+        R"({
+            "messages": [
+                {"role":"user","content":"hi"}
+            ]
+        })");
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ResponsesInstructionsNotAStringIsRejected) {
+    std::string json = R"({
+        "model": "llama",
+        "instructions": ["Answer in one word."],
+        "input": "hi"
+    })";
+    auto status = tryParseResponses(doc, *tokenizer, json);
+    EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
+    EXPECT_THAT(std::string(status.message()), ::testing::HasSubstr("instructions is not a string"));
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, serializeUnaryResponseForResponsesEchoesInstructions) {
+    std::string json = R"({
+        "model": "llama",
+        "instructions": "Answer in one word.",
+        "input": "What is the capital of France?"
+    })";
+    auto apiHandler = parseResponses(doc, *tokenizer, json);
+    ASSERT_NE(apiHandler, nullptr);
+
+    std::vector<ovms::Delta> deltas;
+    deltas.push_back(makeContentDelta("Paris"));
+    deltas.push_back(makeFinishChunk());
+    std::string serialized = apiHandler->serializeUnaryResponse(deltas, ov::genai::GenerationFinishReason::STOP);
+    EXPECT_NE(serialized.find("\"instructions\":\"Answer in one word.\""), std::string::npos) << serialized;
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, serializeUnaryResponseForResponsesInstructionsNullWhenAbsent) {
+    std::string json = R"({
+        "model": "llama",
+        "input": "What is the capital of France?"
+    })";
+    auto apiHandler = parseResponses(doc, *tokenizer, json);
+    ASSERT_NE(apiHandler, nullptr);
+
+    std::vector<ovms::Delta> deltas;
+    deltas.push_back(makeContentDelta("Paris"));
+    deltas.push_back(makeFinishChunk());
+    std::string serialized = apiHandler->serializeUnaryResponse(deltas, ov::genai::GenerationFinishReason::STOP);
+    EXPECT_NE(serialized.find("\"instructions\":null"), std::string::npos) << serialized;
 }
