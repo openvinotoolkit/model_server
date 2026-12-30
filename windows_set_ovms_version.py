@@ -49,8 +49,21 @@ def get_ovms_sha():
     return output.rstrip()
 
 def check_get_product_version():
-    version = os.environ.get('PRODUCT_VERSION', OVMS_PROJECT_VERSION)
-    return version
+    version = os.environ.get('PRODUCT_VERSION')
+    if version:
+        return version
+
+    versions_file = os.path.join(os.getcwd(), 'versions.mk')
+    try:
+        with open(versions_file, 'r', encoding='utf-8') as file:
+            for line in file:
+                match = re.match(r'^OVMS_PRODUCT_VERSION\s*\?=\s*(\S+)', line.strip())
+                if match:
+                    return match.group(1).strip('"')
+    except OSError:
+        pass
+
+    return OVMS_PROJECT_VERSION
 
 def main():
     if len(sys.argv) < 2:

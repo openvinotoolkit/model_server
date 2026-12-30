@@ -41,6 +41,9 @@ Optionally, install OVMS as a [Windows service](windows_service.md):
 .\ovms\install_ovms_service.bat
 ```
 
+Alternatively, use the graphical [Windows Installer](windows_installer.md), which walks you
+through choosing Python support, optional accelerator components, and automatic service setup.
+
 :::
 :::{tab-item} Ubuntu 24.04
 :sync: ubuntu-24-04
