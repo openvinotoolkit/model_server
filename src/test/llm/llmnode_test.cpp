@@ -322,6 +322,48 @@ TEST(ContinuousBatchingServableTest, CancellationDuringReadDoesNotAccessIncomple
     }
 }
 
+TEST(ContinuousBatchingServableTest, StepErrorFailsActiveRequestAndRejectsNewRequests) {
+    // GenAI checks this limit in step(), so the pipeline is created and accepts the first request.
+    ov::genai::SchedulerConfig schedulerConfig;
+    schedulerConfig.dynamic_split_fuse = false;
+    schedulerConfig.max_num_batched_tokens = 128;
+    schedulerConfig.max_num_seqs = 256;
+    ContinuousBatchingServable servable;
+    auto properties = std::static_pointer_cast<ContinuousBatchingServableProperties>(servable.getProperties());
+    properties->schedulerConfig = schedulerConfig;
+    properties->pipeline = std::make_shared<ov::genai::ContinuousBatchingPipeline>(
+        getGenericFullPathForSrcTest("/ovms/src/test/llm_testing/mzeglars/dummy-cyclic-gpt2-ov"), schedulerConfig, "CPU");
+    properties->llmExecutorWrapper = std::make_shared<LLMExecutorWrapper>(properties->pipeline);
+
+    const auto createContext = [&properties]() -> std::shared_ptr<GenAiServableExecutionContext> {
+        auto context = std::make_shared<ContinuousBatchingServableExecutionContext>();
+        context->payload.client = std::make_shared<HttpClientConnection>(std::make_shared<MockedServerRequestInterface>());
+        context->pipelineInput.inputIds = properties->pipeline->get_tokenizer().encode("Hello").input_ids;
+        context->pipelineInput.generationConfig.max_new_tokens = 8;
+        return context;
+    };
+
+    auto activeRequest = createContext();
+    ASSERT_EQ(servable.scheduleExecution(activeRequest), absl::OkStatus());
+    auto read = std::async(std::launch::async, [&]() { return servable.readCompleteExecutionResults(activeRequest); });
+    const auto readStatus = read.wait_for(std::chrono::seconds(10));
+    if (readStatus != std::future_status::ready) {
+        std::static_pointer_cast<ContinuousBatchingServableExecutionContext>(activeRequest)->generationHandle->stop();
+    }
+    ASSERT_EQ(readStatus, std::future_status::ready);
+    EXPECT_EQ(read.get().code(), absl::StatusCode::kUnavailable);
+
+    // The handle fails before the executor thread sets the failed state.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!properties->llmExecutorWrapper->isFailed() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_TRUE(properties->llmExecutorWrapper->isFailed());
+
+    auto newRequest = createContext();
+    EXPECT_EQ(servable.scheduleExecution(newRequest).code(), absl::StatusCode::kUnavailable);
+}
+
 TEST(VideoInputConfigTest, RejectsInvalidValues) {
     mediapipe::LLMCalculatorOptions options;
     VisionInputConfig config;

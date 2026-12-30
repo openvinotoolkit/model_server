@@ -15,6 +15,7 @@
 //*****************************************************************************
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -30,9 +31,11 @@
 #include "../executor_failure.hpp"
 #include "../grpc_utils.hpp"
 #include "../http_rest_api_handler.hpp"
+#include "../logging.hpp"
 #include "../status.hpp"
 #if (MEDIAPIPE_DISABLE == 0)
 #include "../audio/speech_to_text/s2t_executor.hpp"
+#include "../llm/language_model/continuous_batching/llm_executor.hpp"
 #include "../mediapipe_internal/mediapipegraphexecutor.hpp"
 #endif
 
@@ -252,5 +255,102 @@ TEST(ExecutorFailureHelperTest, FailedSttRequestCarriesExecutorFailedError) {
     failRequest(context);
     EXPECT_TRUE(finishedCalled);
     EXPECT_THROW(context.finished.get(), ExecutorFailedError);
+}
+
+namespace {
+
+class WarningCountingSink : public spdlog::sinks::base_sink<std::mutex> {
+public:
+    std::atomic<int> warnings{0};
+
+protected:
+    void sink_it_(const spdlog::details::log_msg& message) override {
+        if (message.level == spdlog::level::warn) {
+            ++warnings;
+        }
+    }
+    void flush_() override {}
+};
+
+struct FakeLLMExecutor {
+    ExecutorFailureState failure;
+    int remainingSteps{25};
+    int executedSteps{0};
+    int publishCalls{0};
+    int printCalls{0};
+    bool publishThrows{false};
+    bool printThrows{false};
+    std::function<void()> onStep = []() {};
+
+    bool hasRequests() { return remainingSteps > 0; }
+    void step() {
+        ++executedSteps;
+        onStep();
+        --remainingSteps;
+    }
+    void publishPipelineMetrics(bool, bool) {
+        ++publishCalls;
+        if (publishThrows) {
+            throw std::runtime_error("publish failed");
+        }
+    }
+    void printMetrics() {
+        ++printCalls;
+        if (printThrows) {
+            throw std::runtime_error("print failed");
+        }
+    }
+    void waitForRequests(std::atomic<bool>* receivedEndSignal) { *receivedEndSignal = true; }
+};
+
+}  // namespace
+
+class LLMExecutorLoopTest : public ::testing::Test {
+protected:
+    FakeLLMExecutor executor;
+    std::atomic<bool> stop{false};
+    std::shared_ptr<WarningCountingSink> sink = std::make_shared<WarningCountingSink>();
+
+    void SetUp() override { llm_executor_logger->sinks().push_back(sink); }
+    void TearDown() override { llm_executor_logger->sinks().pop_back(); }
+
+    void expectAllRequestsCompleted() {
+        EXPECT_FALSE(executor.failure.isFailed()) << executor.failure.getReason();
+        EXPECT_EQ(executor.remainingSteps, 0);
+        EXPECT_EQ(executor.executedSteps, 25);
+        EXPECT_TRUE(stop);
+    }
+};
+
+TEST_F(LLMExecutorLoopTest, PublishMetricsErrorKeepsExecutorRunningAndWarnsOnce) {
+    executor.publishThrows = true;
+    runLLMExecutorLoop(executor, stop);
+    expectAllRequestsCompleted();
+    EXPECT_EQ(executor.publishCalls, 26);
+    EXPECT_EQ(sink->warnings, 1);
+}
+
+TEST_F(LLMExecutorLoopTest, PrintMetricsErrorKeepsExecutorRunningAndWarnsOnce) {
+    executor.printThrows = true;
+    runLLMExecutorLoop(executor, stop);
+    expectAllRequestsCompleted();
+    EXPECT_EQ(executor.printCalls, 2);
+    EXPECT_EQ(sink->warnings, 1);
+}
+
+TEST_F(LLMExecutorLoopTest, StepErrorMarksExecutorFailedWithoutRetry) {
+    executor.onStep = []() { throw std::runtime_error("step failed"); };
+    runLLMExecutorLoop(executor, stop);
+    EXPECT_TRUE(executor.failure.isFailed());
+    EXPECT_EQ(executor.failure.getReason(), "step failed");
+    EXPECT_EQ(executor.executedSteps, 1);
+    EXPECT_FALSE(stop);
+}
+
+TEST_F(LLMExecutorLoopTest, StepErrorOfUnknownTypeMarksExecutorFailed) {
+    executor.onStep = []() { throw 1; };
+    runLLMExecutorLoop(executor, stop);
+    EXPECT_TRUE(executor.failure.isFailed());
+    EXPECT_EQ(executor.executedSteps, 1);
 }
 #endif
