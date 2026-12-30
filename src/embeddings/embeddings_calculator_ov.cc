@@ -199,6 +199,7 @@ public:
                 }
                 if (cc->Options<EmbeddingsCalculatorOVOptions>().truncate() && params.find("max_length") == params.end()) {
                     params["max_length"] = maxContextLength;
+                    params["truncation"] = true;
                 }
                 if (embeddings_session->isStatic()) {
                     params["pad_to_max_length"] = true;
