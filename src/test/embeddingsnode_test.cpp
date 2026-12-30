@@ -496,6 +496,25 @@ TEST_P(EmbeddingsHttpTest, negativeTooLongInputPair) {
     ASSERT_THAT(status.string(), ::testing::HasSubstr("longer than allowed"));
 }
 
+TEST_F(EmbeddingsHttpTest, positiveTruncatesTooLongInput) {
+    std::string words;
+    for (int i = 0; i < 600; i++) {
+        words += "hello ";
+    }
+    std::string requestBody = "{ \"model\": \"embeddings_ov_truncate\", \"input\": \"" + words + " \"}";
+
+    Status status = handler->dispatchToProcessor(endpoint, requestBody, &response, comp, responseComponents, writer, multiPartParser);
+    ASSERT_EQ(status,
+        ovms::StatusCode::OK)
+        << status.string();
+    rapidjson::Document d;
+    rapidjson::ParseResult ok = d.Parse(response.c_str());
+    ASSERT_EQ(ok.Code(), 0);
+    ASSERT_EQ(d["data"].Size(), 1);
+    ASSERT_EQ(d["data"][0]["embedding"].Size(), EMBEDDING_OUTPUT_SIZE);
+    ASSERT_EQ(d["usage"]["prompt_tokens"], 512);  // input is cut to the model context length
+}
+
 TEST_F(EmbeddingsHttpTest, relativePath) {
     std::string requestBody = R"(
         {
