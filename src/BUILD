@@ -352,6 +352,16 @@ ovms_cc_library(
     alwayslink = 1,
 )
 ovms_cc_library(
+    name = "libovms_fatal_signal_handler",
+    hdrs = ["fatal_signal_handler.hpp"],
+    srcs = ["fatal_signal_handler.cpp"],
+    deps = [
+        "libovms_ov_version",
+        "libovmslogging",
+    ],
+    visibility = ["//visibility:public",],
+)
+ovms_cc_library(
     name = "network_utils",
     hdrs = ["network_utils.hpp"],
     srcs = ["network_utils.cpp"],
@@ -509,6 +519,7 @@ ovms_cc_library(
         "customloaders",
         "executingstreamidguard",
         "//src/filesystem:libovmsfilesystem",
+        "libovms_fatal_signal_handler",
         "libovmslayout",
         "libovmslayout_configuration",
         "libovms_config",
@@ -810,6 +821,7 @@ ovms_cc_library(
             "cpp_headers",
             "//src:module_names",
             "libovms_shutdown_state",
+            "libovms_fatal_signal_handler",
             "libovms_curl_global_init",
             "ovms_header",
             "capi_backend_impl",
@@ -1995,6 +2007,7 @@ cc_test(
         #"test/custom_loader_test.cpp", # TODO remove?
         "test/deserialization_tests.cpp",
         "test/ensemble_config_change_stress.cpp",
+        "test/fatal_signal_handler_test.cpp",
         "test/standalone_http_server_test.cpp",
         "test/http_rest_api_handler_test.cpp",
         "test/kfs_metadata_test.cpp",
