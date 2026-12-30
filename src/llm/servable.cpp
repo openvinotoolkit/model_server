@@ -37,6 +37,7 @@
 #pragma warning(pop)
 
 #include "../config.hpp"
+#include "../executor_failure.hpp"
 #include "../http_payload.hpp"
 #include "../logging.hpp"
 #include "../mediapipe_internal/mediapipe_utils.hpp"
@@ -640,7 +641,7 @@ absl::Status prepareLegacyPartialResponse(std::shared_ptr<GenAiServableExecution
         // Also ensures success flag is accurate.
         legacyCtx->finished.wait();
         if (!legacyCtx->success) {
-            return absl::InvalidArgumentError("Request processing failed, check its correctness.");
+            return requestFailureStatus(*legacyCtx);
         }
         OVMS_PROFILE_SCOPE("Generation of last streaming response");
         // end() was already called by pipe->generate() internally; all deltas are

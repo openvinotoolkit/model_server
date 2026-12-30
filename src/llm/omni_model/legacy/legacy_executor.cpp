@@ -75,10 +75,14 @@ void OmniModelLegacyExecutor::waitForRequests(std::atomic<bool>* receivedEndSign
     cv.wait(lock, [this, receivedEndSignal] { return (requests.size() > 0 || *receivedEndSignal); });
 }
 
-void OmniModelLegacyExecutor::addRequest(std::shared_ptr<OmniModelLegacyServableExecutionContext> request) {
+absl::Status OmniModelLegacyExecutor::addRequest(std::shared_ptr<OmniModelLegacyServableExecutionContext> request) {
     std::lock_guard<std::mutex> guard(queueMutex);
+    if (failure.isFailed()) {
+        return absl::UnavailableError("Cannot schedule request - executor has failed: " + failure.getReason());
+    }
     requests.push(request);
     cv.notify_one();
+    return absl::OkStatus();
 }
 
 void OmniModelLegacyExecutor::notify() {
@@ -96,8 +100,8 @@ void OmniModelLegacyExecutorWrapper::run(OmniModelLegacyExecutor* executor, std:
                 executor->waitForRequests(receivedEndSignal);
             }
         } catch (std::exception& e) {
-            SPDLOG_LOGGER_ERROR(llm_executor_logger, "Error occurred in Omni executor: {}.", e.what());
-            exit(1);
+            failExecutor(llm_executor_logger, executor->failure, executor->queueMutex, executor->requests, e.what());
+            return;
         }
     }
 }
@@ -113,7 +117,15 @@ OmniModelLegacyExecutorWrapper::~OmniModelLegacyExecutorWrapper() {
     executorThread.join();
 }
 
-void OmniModelLegacyExecutorWrapper::addRequest(std::shared_ptr<OmniModelLegacyServableExecutionContext> request) {
-    executor.addRequest(request);
+absl::Status OmniModelLegacyExecutorWrapper::addRequest(std::shared_ptr<OmniModelLegacyServableExecutionContext> request) {
+    return executor.addRequest(request);
+}
+
+bool OmniModelLegacyExecutorWrapper::isFailed() const {
+    return executor.failure.isFailed();
+}
+
+std::string OmniModelLegacyExecutorWrapper::failureReason() const {
+    return executor.failure.getReason();
 }
 }  // namespace ovms

@@ -20,6 +20,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -28,6 +29,7 @@
 
 #include <openvino/genai/continuous_batching_pipeline.hpp>
 
+#include "../../../executor_failure.hpp"
 #include "../../../logging.hpp"
 #include "../../../metrics/llm_metric_reporter.hpp"
 #include "../../../profiler.hpp"
@@ -38,6 +40,7 @@ struct LLMExecutor {
     // For logging purposes we could have more information about graph and node here
     std::mutex mutex;
     std::condition_variable cv;
+    ExecutorFailureState failure;
     std::shared_ptr<ov::genai::ContinuousBatchingPipeline> pipe = nullptr;
     std::shared_ptr<LLMMetricReporter> metricReporter;
 
@@ -136,34 +139,53 @@ struct LLMExecutor {
 };
 #pragma GCC diagnostic pop
 
+template <typename ExecutorT>
+void runLLMExecutorLoop(ExecutorT& executor, std::atomic<bool>& receivedEndSignal) {
+    constexpr uint8_t metricsEveryNumberOfSteps = 10;
+    uint8_t stepCounter = 0;
+    // Metrics are not critical for generation. Only the first error is a warning, so a permanent one does not flood the log.
+    auto metricsErrorLevel = spdlog::level::warn;
+    const auto reportMetrics = [&executor, &metricsErrorLevel](bool idle, bool refreshCacheGauges, bool print) {
+        try {
+            executor.publishPipelineMetrics(idle, refreshCacheGauges);
+            if (print) {
+                executor.printMetrics();
+            }
+        } catch (const std::exception& e) {
+            SPDLOG_LOGGER_CALL(llm_executor_logger, metricsErrorLevel, "Reporting LLM executor metrics failed: {}. Next errors are logged on debug level.", e.what());
+            metricsErrorLevel = spdlog::level::debug;
+        }
+    };
+    try {
+        while (!receivedEndSignal) {
+            if (executor.hasRequests()) {
+                executor.step();
+                const bool everyNthStep = ++stepCounter == metricsEveryNumberOfSteps;
+                if (everyNthStep) {
+                    stepCounter = 0;
+                }
+                reportMetrics(false, everyNthStep, everyNthStep);
+            } else {
+                reportMetrics(true, true, false);
+                SPDLOG_LOGGER_INFO(llm_executor_logger, "All requests: {}; Scheduled requests: {};", 0, 0);
+                executor.waitForRequests(&receivedEndSignal);
+            }
+        }
+    } catch (const std::exception& e) {
+        // GenAI fails the handles of all active requests when the pipeline fails, so there is no queue to drain here.
+        failExecutor(llm_executor_logger, executor.failure, e.what());
+    } catch (...) {
+        failExecutor(llm_executor_logger, executor.failure, "unknown error");
+    }
+}
+
 class LLMExecutorWrapper {
     LLMExecutor llmExecutor;
     std::thread llmExecutorThread;
     std::atomic<bool> finishExecutorThread = false;
 
     static void run(LLMExecutor* llmExecutor, std::atomic<bool>* receivedEndSignal) {
-        constexpr uint8_t metricsEveryNumberOfSteps = 10;
-        uint8_t stepCounter = 0;
-        while (!(*receivedEndSignal)) {
-            try {
-                if (llmExecutor->hasRequests()) {
-                    llmExecutor->step();
-                    const bool refreshCacheGauges = stepCounter + 1 == metricsEveryNumberOfSteps;
-                    llmExecutor->publishPipelineMetrics(false, refreshCacheGauges);
-                    if (++stepCounter == metricsEveryNumberOfSteps) {
-                        llmExecutor->printMetrics();
-                        stepCounter = 0;
-                    }
-                } else {
-                    llmExecutor->publishPipelineMetrics(true, true);
-                    SPDLOG_LOGGER_INFO(llm_executor_logger, "All requests: {}; Scheduled requests: {};", 0, 0);
-                    llmExecutor->waitForRequests(receivedEndSignal);
-                }
-            } catch (std::exception& e) {
-                SPDLOG_LOGGER_ERROR(llm_executor_logger, "Error occurred in LLM executor: {}.", e.what());
-                exit(1);
-            }
-        }
+        runLLMExecutorLoop(*llmExecutor, *receivedEndSignal);
     }
 
 public:
@@ -186,6 +208,14 @@ public:
 
     void notifyNewRequestArrived() {
         llmExecutor.notify();
+    }
+
+    bool isFailed() const {
+        return llmExecutor.failure.isFailed();
+    }
+
+    std::string failureReason() const {
+        return llmExecutor.failure.getReason();
     }
 };
 

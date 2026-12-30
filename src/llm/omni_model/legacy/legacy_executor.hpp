@@ -21,10 +21,14 @@
 #include <memory>
 #include <mutex>
 #include <queue>
+#include <string>
 #include <thread>
 
 #include <openvino/genai/omni/pipeline.hpp>
 
+#include "absl/status/status.h"
+
+#include "../../../executor_failure.hpp"
 #include "../../../logging.hpp"
 #include "../../../profiler.hpp"
 
@@ -35,6 +39,7 @@ struct OmniModelLegacyExecutor {
     std::condition_variable cv;
     std::queue<std::shared_ptr<OmniModelLegacyServableExecutionContext>> requests;
     std::mutex queueMutex;
+    ExecutorFailureState failure;
     std::shared_ptr<ov::genai::OmniPipeline> pipe;
 
     OmniModelLegacyExecutor(std::shared_ptr<ov::genai::OmniPipeline> pipe);
@@ -43,7 +48,7 @@ struct OmniModelLegacyExecutor {
     size_t requestsQueueSize();
     void processRequest();
     void waitForRequests(std::atomic<bool>* receivedEndSignal);
-    void addRequest(std::shared_ptr<OmniModelLegacyServableExecutionContext> request);
+    absl::Status addRequest(std::shared_ptr<OmniModelLegacyServableExecutionContext> request);
     void notify();
 };
 
@@ -61,6 +66,8 @@ public:
     OmniModelLegacyExecutorWrapper(const OmniModelLegacyExecutorWrapper&) = delete;
     OmniModelLegacyExecutorWrapper& operator=(const OmniModelLegacyExecutorWrapper&) = delete;
 
-    void addRequest(std::shared_ptr<OmniModelLegacyServableExecutionContext> request);
+    absl::Status addRequest(std::shared_ptr<OmniModelLegacyServableExecutionContext> request);
+    bool isFailed() const;
+    std::string failureReason() const;
 };
 }  // namespace ovms
