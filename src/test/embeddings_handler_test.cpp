@@ -408,7 +408,7 @@ TEST(EmbeddingsSerializationNew, positiveBase64) {
     ASSERT_TRUE(status.ok());
     status = handler.parseResponse(buffer, embeddingsTensor);
     ASSERT_TRUE(status.ok());
-    std::string expectedResponse = R"({"object":"list","data":[{"object":"embedding","embedding":"AACAPwAAAEAAAEBA","index":0},{"object":"embedding","embedding":"AACAPwAAAEAAAEBA","index":1}],"usage":{"prompt_tokens":0,"total_tokens":0}})";
+    std::string expectedResponse = R"({"object":"list","data":[{"object":"embedding","embedding":"AACAPwAAAEAAAEBA","index":0},{"object":"embedding","embedding":"AACAPwAAAEAAAEBA","index":1}],"model":"embeddings","usage":{"prompt_tokens":0,"total_tokens":0}})";
     EXPECT_STREQ(buffer.GetString(), expectedResponse.c_str());
 }
 
