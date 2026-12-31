@@ -61,20 +61,20 @@ uint64_t getMaxOpenFilesLimit() {
 
 #ifdef __linux__
 
-bool isRunningInDocker() {
+bool isRunningInDocker(const std::string& rootPath) {
     // Check for /.dockerenv file
-    std::ifstream dockerenv("/.dockerenv");
+    std::ifstream dockerenv(rootPath + "/.dockerenv");
     if (dockerenv.good()) {
         return true;
     }
     // Check for /run/.containerenv file
-    std::ifstream containerenv("/run/.containerenv");
+    std::ifstream containerenv(rootPath + "/run/.containerenv");
     if (containerenv.good()) {
         return true;
     }
 
     // Check /proc/self/cgroup for docker references
-    std::ifstream cgroup("/proc/self/cgroup");
+    std::ifstream cgroup(rootPath + "/proc/self/cgroup");
     if (cgroup.is_open()) {
         std::string line;
         while (std::getline(cgroup, line)) {
@@ -87,7 +87,10 @@ bool isRunningInDocker() {
         }
     }
 
-    return false;
+    // In a private cgroup namespace (e.g. Kubernetes with containerd and cgroup v2) the cgroup path is only "/".
+    // The root cgroup of a host has no cpu.max, so this file exists here only inside of a container.
+    std::ifstream cpuMax(rootPath + "/sys/fs/cgroup/cpu.max");
+    return cpuMax.good();
 }
 
 uint16_t getCpuAffinityCount() {
