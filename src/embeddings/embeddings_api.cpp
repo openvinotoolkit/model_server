@@ -85,6 +85,11 @@ std::variant<EmbeddingsRequest, std::string> EmbeddingsRequest::fromJson(rapidjs
         request.dimensions = it->value.GetUint64();
     }
 
+    it = parsedJson->FindMember("model");
+    if (it != parsedJson->MemberEnd() && it->value.IsString()) {
+        request.model = it->value.GetString();
+    }
+
     // TODO: user (optional)
     return request;
 }
@@ -182,6 +187,11 @@ absl::Status EmbeddingsHandler::parseResponse(StringBuffer& buffer, const ov::Te
     }
 
     writer.EndArray();
+
+    if (request.model.has_value()) {
+        writer.String("model");
+        writer.String(request.model.value().c_str());
+    }
 
     writer.String("usage");
     writer.StartObject();

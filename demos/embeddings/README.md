@@ -199,6 +199,7 @@ curl http://localhost:8000/v1/embeddings -H "Content-Type: application/json" -d 
       "index": 0
     }
   ],
+  "model": "bge-base-en-v1.5-int8-ov",
   "usage":{"prompt_tokens":4,"total_tokens":4}
 }
 
