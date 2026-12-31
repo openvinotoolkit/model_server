@@ -16,6 +16,8 @@
 #pragma once
 #include <stdint.h>
 
+#include <string>
+
 namespace ovms {
 /**
  * @brief Get cpu core count on system. This can be limited by the container environment. In case of failure reading system constraints it will return total number of available cores. If it won't work the function will return 1
@@ -24,7 +26,11 @@ namespace ovms {
 uint16_t getCoreCount();
 uint64_t getMaxOpenFilesLimit();
 #ifdef __linux__
-bool isRunningInDocker();
+/**
+ * @brief Check if the process runs in a container (Docker, Podman, Kubernetes pod)
+ * @param rootPath Prefix for the checked system files, used in tests
+ */
+bool isRunningInDocker(const std::string& rootPath = "");
 /**
  * @brief Get number of CPUs available via CPU affinity mask
  * @return uint16_t Number of CPUs in the affinity mask, or total hardware concurrency if affinity is not set
