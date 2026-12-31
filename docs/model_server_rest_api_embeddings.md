@@ -40,6 +40,7 @@ curl http://localhost:8000/v1/embeddings \
       "index": 0
     }
   ],
+  "model": "gte-large",
   "usage":{"prompt_tokens":6,"total_tokens":6}
 }
 ```
