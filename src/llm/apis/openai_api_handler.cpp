@@ -800,7 +800,7 @@ absl::Status OpenAIApiHandler::parseCommonPart(std::optional<uint32_t> maxTokens
         }
     }
 
-    // include_stop_str_in_output: bool; optional - defaults to false
+    // include_stop_str_in_output: bool; optional - defaults to false (true when streaming)
     // Extension, unsupported by OpenAI API, however supported by vLLM and CB lib
 
     // If stream is true, then include stop string in output by default
@@ -812,8 +812,6 @@ absl::Status OpenAIApiHandler::parseCommonPart(std::optional<uint32_t> maxTokens
     if (it != doc.MemberEnd() && !it->value.IsNull()) {
         if (!it->value.IsBool())
             return absl::InvalidArgumentError("include_stop_str_in_output accepts values true or false");
-        if (!it->value.GetBool() && request.stream)
-            return absl::InvalidArgumentError("include_stop_str_in_output cannot be set to false if streaming is used");
         request.includeStopStrInOutput = it->value.GetBool();
     }
 

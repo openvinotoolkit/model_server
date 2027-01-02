@@ -186,17 +186,15 @@ class GenerativeAIValidationUtils:  # pylint: disable=too-many-public-methods
     @staticmethod
     def validate_stop(outputs, stop, stream, include_stop_str_in_output):
         stop = [stop] if isinstance(stop, str) else stop
-        if stream:
-            assert any(stop_value in outputs[-1] for stop_value in stop), \
-                f"None of the stop values: {stop} were found in the output: {outputs[-1]}"
-        else:
-            for output in outputs:
-                if include_stop_str_in_output:
-                    assert any(stop_value in output for stop_value in stop), \
-                        f"None of the stop values: {stop} were found in the output: {output}"
-                else:
-                    assert all(stop_value not in output for stop_value in stop), \
-                        f"Stop values: {stop} were found in the output: {output}"
+        expect_stop_in_output = bool(stream) if include_stop_str_in_output is None else bool(include_stop_str_in_output)
+        target_outputs = [outputs[-1]] if stream else outputs
+        for output in target_outputs:
+            if expect_stop_in_output:
+                assert any(stop_value in output for stop_value in stop), \
+                    f"None of the stop values: {stop} were found in the output: {output}"
+            else:
+                assert all(stop_value not in output for stop_value in stop), \
+                    f"Stop values: {stop} were found in the output: {output}"
 
     @staticmethod
     def validate_usage(endpoint, stream, raw_outputs, max_tokens=None):

@@ -7207,3 +7207,83 @@ TEST_F(HttpOpenAIHandlerParsingTest, ParsingModalitiesWorksForResponsesEndpoint)
     EXPECT_EQ(apiHandler->getRequest().audioVoice, "f245");
     EXPECT_EQ(apiHandler->getRequest().audioFormat, ovms::OpenAIRequest::AudioFormat::PCM16);
 }
+
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingIncludeStopStrInOutputFalseWithStreamingAccepted) {
+    struct Case {
+        ovms::Endpoint endpoint;
+        std::string payload;
+    };
+    const std::vector<Case> cases = {
+        {ovms::Endpoint::CHAT_COMPLETIONS, R"({"model":"llama","stream":true,"stop":"Intel","include_stop_str_in_output":false,"messages":[{"role":"user","content":"hi"}]})"},
+        {ovms::Endpoint::COMPLETIONS, R"({"model":"llama","stream":true,"stop":"Intel","include_stop_str_in_output":false,"prompt":"hi"})"},
+        {ovms::Endpoint::RESPONSES, R"({"model":"llama","stream":true,"stop":"Intel","include_stop_str_in_output":false,"input":"hi"})"},
+    };
+    for (const auto& c : cases) {
+        doc.Parse(c.payload.c_str());
+        ASSERT_FALSE(doc.HasParseError());
+        auto apiHandler = createHandler(c.endpoint);
+        ASSERT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt), absl::OkStatus());
+        EXPECT_TRUE(apiHandler->getRequest().stream);
+        ASSERT_TRUE(apiHandler->getRequest().includeStopStrInOutput.has_value());
+        EXPECT_FALSE(apiHandler->getRequest().includeStopStrInOutput.value());
+
+        auto requestResult = apiHandler->extractRequest();
+        ASSERT_TRUE(requestResult.ok()) << requestResult.status();
+        std::visit([](const auto& req) {
+            ASSERT_TRUE(req.options.generation.stopping.includeStopStrInOutput.has_value());
+            EXPECT_FALSE(req.options.generation.stopping.includeStopStrInOutput.value());
+        },
+            *requestResult);
+    }
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingIncludeStopStrInOutputDefaultsPreserved) {
+    // stream=true with parameter omitted defaults to true
+    {
+        std::string json = R"({"model":"llama","stream":true,"stop":"Intel","messages":[{"role":"user","content":"hi"}]})";
+        doc.Parse(json.c_str());
+        ASSERT_FALSE(doc.HasParseError());
+        auto apiHandler = createHandler(ovms::Endpoint::CHAT_COMPLETIONS);
+        ASSERT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt), absl::OkStatus());
+        ASSERT_TRUE(apiHandler->getRequest().includeStopStrInOutput.has_value());
+        EXPECT_TRUE(apiHandler->getRequest().includeStopStrInOutput.value());
+    }
+    // stream=true with explicit null keeps streaming default true
+    {
+        std::string json = R"({"model":"llama","stream":true,"stop":"Intel","include_stop_str_in_output":null,"messages":[{"role":"user","content":"hi"}]})";
+        doc.Parse(json.c_str());
+        ASSERT_FALSE(doc.HasParseError());
+        auto apiHandler = createHandler(ovms::Endpoint::CHAT_COMPLETIONS);
+        ASSERT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt), absl::OkStatus());
+        ASSERT_TRUE(apiHandler->getRequest().includeStopStrInOutput.has_value());
+        EXPECT_TRUE(apiHandler->getRequest().includeStopStrInOutput.value());
+    }
+    // stream=true with explicit true
+    {
+        std::string json = R"({"model":"llama","stream":true,"stop":"Intel","include_stop_str_in_output":true,"messages":[{"role":"user","content":"hi"}]})";
+        doc.Parse(json.c_str());
+        ASSERT_FALSE(doc.HasParseError());
+        auto apiHandler = createHandler(ovms::Endpoint::CHAT_COMPLETIONS);
+        ASSERT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt), absl::OkStatus());
+        ASSERT_TRUE(apiHandler->getRequest().includeStopStrInOutput.has_value());
+        EXPECT_TRUE(apiHandler->getRequest().includeStopStrInOutput.value());
+    }
+    // stream=false with parameter omitted leaves includeStopStrInOutput unset (GenAI default false)
+    {
+        std::string json = R"({"model":"llama","stream":false,"stop":"Intel","messages":[{"role":"user","content":"hi"}]})";
+        doc.Parse(json.c_str());
+        ASSERT_FALSE(doc.HasParseError());
+        auto apiHandler = createHandler(ovms::Endpoint::CHAT_COMPLETIONS);
+        ASSERT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt), absl::OkStatus());
+        EXPECT_FALSE(apiHandler->getRequest().includeStopStrInOutput.has_value());
+    }
+}
+
+TEST_F(HttpOpenAIHandlerParsingTest, ParsingIncludeStopStrInOutputInvalidTypeWithStreamingFails) {
+    std::string json = R"({"model":"llama","stream":true,"stop":"Intel","include_stop_str_in_output":"false","messages":[{"role":"user","content":"hi"}]})";
+    doc.Parse(json.c_str());
+    ASSERT_FALSE(doc.HasParseError());
+    auto apiHandler = createHandler(ovms::Endpoint::CHAT_COMPLETIONS);
+    EXPECT_EQ(apiHandler->parseRequest(std::nullopt, 0, std::nullopt),
+        absl::InvalidArgumentError("include_stop_str_in_output accepts values true or false"));
+}
