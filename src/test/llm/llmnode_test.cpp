@@ -3425,18 +3425,69 @@ TEST_P(LLMFlowHttpTestParameterized, streamCompletionsBadStopStringElementType) 
         ovms::StatusCode::PARTIAL_END);
 }
 
-TEST_P(LLMFlowHttpTestParameterized, streamCompletionsIncludeStopStrInOutputFalse) {
+static std::string collectStreamedSseContent(
+    const std::vector<std::string>& responses,
+    bool isChatCompletions,
+    std::string& lastFinishReason,
+    bool& sawDone) {
+    const std::string eventSep = "\n\n";
+    const std::string dataPrefix = "data:";
+    std::string concatenated;
+    lastFinishReason.clear();
+    sawDone = false;
+
+    for (const auto& reply : responses) {
+        size_t start = 0;
+        while (start < reply.size()) {
+            const size_t eventEnd = reply.find(eventSep, start);
+            if (eventEnd == std::string::npos)
+                break;
+            const std::string event = reply.substr(start, eventEnd - start);
+            start = eventEnd + eventSep.size();
+            if (event.size() < dataPrefix.size())
+                continue;
+            const std::string body = event.substr(dataPrefix.size());
+            if (body.find("[DONE]") != std::string::npos) {
+                sawDone = true;
+                break;
+            }
+            rapidjson::Document d;
+            rapidjson::ParseResult ok = d.Parse(body.c_str());
+            EXPECT_EQ(ok.Code(), 0) << d.GetParseError() << "\n"
+                                    << body;
+            if (ok.Code() != 0 || !d.HasMember("choices") || !d["choices"].IsArray() || d["choices"].Empty())
+                continue;
+            const auto& choice = d["choices"][0];
+            if (choice.HasMember("finish_reason") && choice["finish_reason"].IsString()) {
+                lastFinishReason = choice["finish_reason"].GetString();
+            }
+            if (isChatCompletions) {
+                if (choice.HasMember("delta") && choice["delta"].IsObject() &&
+                    choice["delta"].HasMember("content") && choice["delta"]["content"].IsString()) {
+                    concatenated += choice["delta"]["content"].GetString();
+                }
+            } else {
+                if (choice.HasMember("text") && choice["text"].IsString()) {
+                    concatenated += choice["text"].GetString();
+                }
+            }
+        }
+    }
+    return concatenated;
+}
+
+TEST_P(LLMFlowHttpTestParameterized, streamChatCompletionsIncludeStopStrInOutputFalse) {
     auto params = GetParam();
     std::string requestBody = R"(
         {
             "model": ")" + params.modelName +
                               R"(",
             "stream": true,
-            "stop": ".",
+            "temperature": 0,
+            "ignore_eos": false,
+            "max_tokens": 1000,
+            "stop": "Intel",
             "include_stop_str_in_output": false,
-            "ignore_eos": true,
-            "seed" : 1,
-            "max_tokens": 5,
             "messages": [
             {
                 "role": "user",
@@ -3446,18 +3497,159 @@ TEST_P(LLMFlowHttpTestParameterized, streamCompletionsIncludeStopStrInOutputFals
         }
     )";
 
-    EXPECT_CALL(*writer, PartialReplyWithStatus(::testing::_, ::testing::_))
-        .WillOnce([this](std::string response, ovms::HTTPStatusCode code) {
-            ASSERT_EQ(response, "{\"error\":\"Mediapipe execution failed. MP status - INVALID_ARGUMENT: CalculatorGraph::Run() failed: \\nCalculator::Process() for node \\\"llmNode1\\\" failed: include_stop_str_in_output cannot be set to false if streaming is used\"}");
-            rapidjson::Document d;
-            rapidjson::ParseResult ok = d.Parse(response.c_str());
-            ASSERT_EQ(ok.Code(), 0);
-            ASSERT_EQ(code, ovms::HTTPStatusCode::BAD_REQUEST);
+    std::vector<std::string> responses;
+    EXPECT_CALL(*writer, PartialReply(::testing::_))
+        .WillRepeatedly([&responses](std::string response) {
+            responses.push_back(response);
         });
     EXPECT_CALL(*writer, PartialReplyEnd()).Times(1);
     ASSERT_EQ(
         handler->dispatchToProcessor(endpointChatCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
         ovms::StatusCode::PARTIAL_END);
+
+    ASSERT_GT(responses.size(), params.checkHandshakeChunk ? 1u : 0u);
+    if (params.checkHandshakeChunk) {
+        assertInitialStreamChatCompletionChunk(responses[0], params.modelName);
+    }
+
+    std::string lastFinishReason;
+    bool sawDone = false;
+    const std::string streamedText = collectStreamedSseContent(responses, /*isChatCompletions=*/true, lastFinishReason, sawDone);
+    EXPECT_TRUE(sawDone);
+    if (params.checkFinishReason) {
+        EXPECT_EQ(lastFinishReason, "stop");
+    }
+    EXPECT_EQ(streamedText.find("Intel"), std::string::npos) << streamedText;
+    EXPECT_EQ(streamedText, "OpenVINO is an open-source toolkit created by");
+}
+
+TEST_P(LLMFlowHttpTestParameterized, streamCompletionsIncludeStopStrInOutputFalse) {
+    auto params = GetParam();
+    // TODO: In the next step we should break this suite into smaller ones, use proper configuration instead of skipping
+    if (params.modelName.find("vlm") != std::string::npos) {
+        GTEST_SKIP();
+    }
+    std::string requestBody = R"(
+        {
+            "model": ")" + params.modelName +
+                              R"(",
+            "stream": true,
+            "temperature": 0,
+            "ignore_eos": false,
+            "max_tokens": 1000,
+            "stop": "Intel",
+            "include_stop_str_in_output": false,
+            "prompt": "What is the weather like today?"
+        }
+    )";
+
+    std::vector<std::string> responses;
+    EXPECT_CALL(*writer, PartialReply(::testing::_))
+        .WillRepeatedly([&responses](std::string response) {
+            responses.push_back(response);
+        });
+    EXPECT_CALL(*writer, PartialReplyEnd()).Times(1);
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpointCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::PARTIAL_END);
+
+    ASSERT_GE(responses.size(), 1u);
+    std::string lastFinishReason;
+    bool sawDone = false;
+    const std::string streamedText = collectStreamedSseContent(responses, /*isChatCompletions=*/false, lastFinishReason, sawDone);
+    EXPECT_TRUE(sawDone);
+    if (params.checkFinishReason) {
+        EXPECT_EQ(lastFinishReason, "stop");
+    }
+    EXPECT_EQ(streamedText.find("Intel"), std::string::npos) << streamedText;
+    EXPECT_EQ(streamedText, "OpenVINO is an open-source toolkit created by");
+}
+
+TEST_P(LLMFlowHttpTestParameterized, streamCompletionsSpaceStopStringIncludeFalse) {
+    auto params = GetParam();
+    // TODO: In the next step we should break this suite into smaller ones, use proper configuration instead of skipping
+    if (params.modelName.find("vlm") != std::string::npos) {
+        GTEST_SKIP();
+    }
+    std::string requestBody = R"(
+        {
+            "model": ")" + params.modelName +
+                              R"(",
+            "stream": true,
+            "temperature": 0,
+            "ignore_eos": false,
+            "max_tokens": 1000,
+            "stop": " ",
+            "include_stop_str_in_output": false,
+            "prompt": "What is the weather like today?"
+        }
+    )";
+
+    std::vector<std::string> responses;
+    EXPECT_CALL(*writer, PartialReply(::testing::_))
+        .WillRepeatedly([&responses](std::string response) {
+            responses.push_back(response);
+        });
+    EXPECT_CALL(*writer, PartialReplyEnd()).Times(1);
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpointCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::PARTIAL_END);
+
+    ASSERT_GE(responses.size(), 1u);
+    std::string lastFinishReason;
+    bool sawDone = false;
+    const std::string streamedText = collectStreamedSseContent(responses, /*isChatCompletions=*/false, lastFinishReason, sawDone);
+    EXPECT_TRUE(sawDone);
+    if (params.checkFinishReason) {
+        EXPECT_EQ(lastFinishReason, "stop");
+    }
+    EXPECT_EQ(streamedText.find(' '), std::string::npos) << streamedText;
+    EXPECT_EQ(streamedText, "OpenVINO");
+}
+
+TEST_P(LLMFlowHttpTestParameterized, streamChatCompletionsStopStringDefaultIncludesStopStr) {
+    auto params = GetParam();
+    std::string requestBody = R"(
+        {
+            "model": ")" + params.modelName +
+                              R"(",
+            "stream": true,
+            "temperature": 0,
+            "ignore_eos": false,
+            "max_tokens": 1000,
+            "stop": "Intel",
+            "messages": [
+            {
+                "role": "user",
+                "content": "What is the weather like today?"
+            }
+            ]
+        }
+    )";
+
+    std::vector<std::string> responses;
+    EXPECT_CALL(*writer, PartialReply(::testing::_))
+        .WillRepeatedly([&responses](std::string response) {
+            responses.push_back(response);
+        });
+    EXPECT_CALL(*writer, PartialReplyEnd()).Times(1);
+    ASSERT_EQ(
+        handler->dispatchToProcessor(endpointChatCompletions, requestBody, &response, comp, responseComponents, writer, multiPartParser),
+        ovms::StatusCode::PARTIAL_END);
+
+    ASSERT_GT(responses.size(), params.checkHandshakeChunk ? 1u : 0u);
+    if (params.checkHandshakeChunk) {
+        assertInitialStreamChatCompletionChunk(responses[0], params.modelName);
+    }
+
+    std::string lastFinishReason;
+    bool sawDone = false;
+    const std::string streamedText = collectStreamedSseContent(responses, /*isChatCompletions=*/true, lastFinishReason, sawDone);
+    EXPECT_TRUE(sawDone);
+    if (params.checkFinishReason) {
+        EXPECT_EQ(lastFinishReason, "stop");
+    }
+    EXPECT_EQ(streamedText, "OpenVINO is an open-source toolkit created by Intel");
 }
 
 TEST_P(LLMFlowHttpTestParameterized, streamCompletionsBadIncludeStopStrInOutputType) {
